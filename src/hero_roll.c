@@ -3,6 +3,7 @@
 #include "hero_wall.h"
 #include "hero_target.h"
 #include "hero_input.h"
+#include "hero_aim_pose.h"
 #include "hero_roll.h"
 
 #include <math.h>
@@ -55,7 +56,7 @@ void hero_roll_abort(GameObject *jack)
 {
     if (!s_busy) return;
     s_busy = 0; s_acc = 0.0f;                                    /* no cooldown: that is the roll's own end (0x8c107e6e) */
-    if (jack) jack->anim_reverse = 0;                            /* ctx+0x1a0 = 0 */
+    if (jack) jack->anim_reverse = 0, jack->anim_frozen = 0;                            /* ctx+0x1a0 = 0 */
     fprintf(stderr, "[roll] abgeloest bei Bild %d\n", s_frame);
 }
 
@@ -95,6 +96,9 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             if (!b_down) s_armed = 1;                            /* 0x8c103a02 */
             if (s_cool > 0) { s_cool--; continue; }
             if (hero_crouch_busy()) continue;
+            /* (1878) 0x8c1056d0: ctx+0x188 == 0, no other action -- the port let him
+             * roll out of a stumble.  HH_ACTION_GATE_OLD=1 = alt. */
+            if (hero_action_slot_taken()) continue;
             if (!((b_down && s_armed) || s_booked)) continue;
             s_booked = 0;
             const char *name; s_mirror = 0;

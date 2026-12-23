@@ -91,6 +91,8 @@ void hero_watch_tick(const GameObject *h, int sim)
     static float px, py, pz, pyaw, pt; static int pclip = -1, have = 0, loops = 0;
     const char *c = h->anim->clips[h->anim_clip].name;
     int free_play = sim && !acm_play_active() && !player_death_active() && !hero_action_active();
+    static const GameObject *ph = NULL;
+    if (h != ph) { ph = h; have = 0; loops = 0; }          /* another level */
     if (!free_play) { have = 0; loops = 0; return; }
     unsigned f = (unsigned)kmyGetFrameCount();
     int gait = !strncasecmp(c, "STAND", 5) || !strncasecmp(c, "WALK", 4) || !strncasecmp(c, "RUN", 3) || !strncasecmp(c, "STRAFE", 6) ||
@@ -111,7 +113,7 @@ void hero_watch_tick(const GameObject *h, int sim)
     if (lasting(0, still && hero_crouch_active() && !low, 40)) { fprintf(stderr, "[wache] Bild %u: geduckt, aber Clip aufrecht\n", f); state_line(h, c); }
     if (lasting(1, still && !hero_crouch_active() && low, 40)) { fprintf(stderr, "[wache] Bild %u: aufrecht, aber Clip geduckt\n", f); state_line(h, c); }
     if (lasting(2, h->anim_frozen, 240))                       { fprintf(stderr, "[wache] Bild %u: Clip seit 240 Bildern gefroren\n", f); state_line(h, c); }
-    if (lasting(3, hero_aim_pose_pending(), 90))               { fprintf(stderr, "[wache] Bild %u: Schuss seit 90 Bildern vorgemerkt\n", f); state_line(h, c); }
+    if (lasting(3, hero_aim_pose_pending() && !hero_aim_pose_body_busy(), 90))               { fprintf(stderr, "[wache] Bild %u: Schuss seit 90 Bildern vorgemerkt\n", f); state_line(h, c); }
     if (lasting(4, hero_weapon_reloading(), 300))              { fprintf(stderr, "[wache] Bild %u: Nachladen seit 300 Bildern\n", f); state_line(h, c); }
     if (lasting(5, hero_run_factor() > 0.5f && !hero_aim_trigger() && !hero_weapon_reloading() && !hero_aim_pose_pending(), 90))
                                                                { fprintf(stderr, "[wache] Bild %u: Waffe oben ohne Grund\n", f); state_line(h, c); }

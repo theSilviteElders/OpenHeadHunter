@@ -48,6 +48,7 @@ int   hero_aim_pose_close_enemy(void);  /* (1831) ctx+0x29c: enemy index within 
 int   hero_aim_pose_gun_down(void);     /* ctx+0x108 == 0 */
 int   hero_aim_pose_gun_wall(void);     /* (1823) the gun is against a wall */
 float hero_aim_pose_body_weight(void);  /* ctx+0x188 */
+int   hero_action_slot_taken(void);     /* (1878) ctx+0x188 != 0 for a new roll or crouch */
 int   hero_aim_pose_body_clear(void);   /* (1827) none runs, not even fading */
 int   hero_aim_pose_body_busy(void);    /* (1823) a full-body action runs */
 void  hero_aim_pose_reset(void);

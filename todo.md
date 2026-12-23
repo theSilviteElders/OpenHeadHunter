@@ -80964,3 +80964,11 @@ Punkt 4 (Tod) ist (1858).
 - **ROM:** Art 2/3 uebernimmt den Aktionsplatz (0x8c10ec92..0x8c10ed32: Zustand 12, `ctx+0x1a0 = 0`). Art 0/1 kehrt bei `ctx+0x188 != 0` ohne Reaktion und Laut zurueck (0x8c10e9f0).
 - **Gebaut:** `hero_roll_abort()`, Abbruch des Hockwechsels, Bedingung in `hero_hit.c`. `HH_HIT_ABORT_OLD=1` = alt.
 - **Gemessen:** dieselben Saaten (5, 6) ohne Ortssprung; 8 Abloesungen mit `HH_FORCE_HEAVY=1` ohne Meldung.
+
+## (1878) Rolle und Hocke beginnen nur, wenn keine andere Koerperaktion laeuft
+
+- **Gefunden** mit (1876), Index 24: Jack rollte aus dem Stolpern heraus; danach lief der Rollclip als Dauerclip im Stehen, oder in der Rolle war ein Laufclip zu sehen.
+- **ROM:** Rolle (0x8c1056d0), Hinhocken (0x8c1053c8) und Aufstehen (0x8c10548c) verlangen `ctx+0x188 == 0`.
+- **Gebaut:** `hero_action_slot_taken()` in `hero_roll.c` und `hero_crouch.c`; nach einer Abloesung kehrt der Treffer zu STAND/CROUCH_STAND zurueck statt zum abgebrochenen Clip, die Einfriermarke faellt. `HH_ACTION_GATE_OLD=1` = alt.
+- **Gemessen:** Index 15, 20, 24 mit Saaten 22, 25, 31, 32, zum Teil jeder Treffer schwer: rund 100 Rollen, keine Meldung.
+- **Regression** (1877)/(1878): Index 11 und 20 je 50 s ohne Absturz.

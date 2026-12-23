@@ -8,6 +8,7 @@
 
 #include "object.h"
 #include "hero_roll.h"
+#include "hero_aim_pose.h"
 #include "footsteps.h"
 
 #define CROUCH_CLIP "CROUCH"          /* JACK.AAD 24 */
@@ -119,6 +120,7 @@ int hero_crouch_tick(GameObject *jack, int held, float dt)
 
         if (!s_busy) {
             if (hero_roll_active()) continue;          /* (1007) state 3 owns him */
+            if (hero_action_slot_taken()) continue;    /* (1878) 0x8c1053c8 / 0x8c10548c: ctx+0x188 == 0 */
             if (held && !s_crouched) {                 /* 0x8c1053a8 */
                 s_busy = 1; s_frame = 0.0f;
                 obj_blend_to_clip(jack, clip);

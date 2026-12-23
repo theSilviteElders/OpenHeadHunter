@@ -221,6 +221,13 @@ static void input_poll(void)
             } else if (frame == sev[i].at + sev[i].len) {
                 g_input.gp_left_x = g_input.gp_left_y = g_input.gp_trigger_r = 0.0f;
             }
+        {   /* (1876) HH_FUZZ: random pad input (src/hero_fuzz.c); weak, the tools link without it */
+            extern int hero_fuzz_pad(long, float *, float *, float *, float *, uint32_t *) __attribute__((weak));
+            float lx, ly, tl, tr; uint32_t bt;
+            if (hero_fuzz_pad && hero_fuzz_pad((long)frame, &lx, &ly, &tl, &tr, &bt)) {
+                g_input.gp_left_x = lx; g_input.gp_left_y = -ly; g_input.gp_trigger_l = tl; g_input.gp_trigger_r = tr; g_input.gp_buttons = bt;
+            }
+        }
     }
 
     if (g_player_input_suppressed) suppress_player_input();

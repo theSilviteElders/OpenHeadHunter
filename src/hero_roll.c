@@ -51,6 +51,14 @@ int  hero_roll_active(void) { return s_busy; }
 int  hero_roll_clip(void)   { return s_busy ? s_kind : 0; }
 void hero_roll_reset(void)  { s_busy = 0; s_cool = 0; s_armed = 1; s_booked = 0; s_acc = 0.0f; }
 
+void hero_roll_abort(GameObject *jack)
+{
+    if (!s_busy) return;
+    s_busy = 0; s_acc = 0.0f;                                    /* no cooldown: that is the roll's own end (0x8c107e6e) */
+    if (jack) jack->anim_reverse = 0;                            /* ctx+0x1a0 = 0 */
+    fprintf(stderr, "[roll] abgeloest bei Bild %d\n", s_frame);
+}
+
 static void apply_frame(GameObject *jack, const AoaClip *c, int f)
 {
     float d[3];

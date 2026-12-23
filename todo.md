@@ -80950,3 +80950,17 @@ Punkt 4 (Tod) ist (1858).
 - **Geprueft:** Index 13, Gegner 0: Neigung 0,28, Richtung 0,16. Rennende Gegner auf einer steilen Treppe in 16 Leveln à 13..16 s **nicht** angetroffen; die Wirkung (hoechstens 5 % des Rennanteils) ist nur gerechnet.
 - **Lueckenscan:** Die Posenmischer der Gegnerklassen (0x8c05df14, 0x8c062290, 0x8c068ee8, 0x8c06a304, 0x8c06d170) sind durch (1126)/(1700) abgedeckt. Die groessten nie erwaehnten Funktionen (0x8c0d1e14, 0x8c0903d4, 0x8c052e78, 0x8c099f18) sind Entwicklermenues, Zeichen- und Hilfsroutinen.
 - **Regression:** Index 13 und 23 je 50 s ohne Absturz.
+
+## (1876) Pruefhilfe: Zufallstasten und Heldenwache (`src/hero_fuzz.c`)
+
+- `HH_FUZZ=<Saat>[:<ab Bild>]` drueckt Stick, L, R, A, B, X, Y und Nachladen zufaellig (eigene Zufallsfolge, die des Spiels bleibt unberuehrt).
+- `HH_HERO_WATCH=1` (mit `HH_FUZZ` an) meldet `[wache]`: Aktionsclip als Schleife, Orts-/Hoehen-/Drehsprung, Clip passt nicht zur Hocke, gefrorener Clip, haengender Schuss, haengendes Nachladen, Waffe oben ohne Grund.
+- **Gegenprobe:** Der Fehler (1866) wird mit `HH_CROUCH_LOOP_OLD=1` sofort gemeldet.
+- **Kein Fehler:** Index 20, Saat 1, Bild 1275: Hoehensprung 109, Jack rollt im Kanal an der Stegwand; Boden "beliebig hoch" ist ROM-Regel (0x8c10a29c), in den Kanal kam er durch eine Gelaenderluecke.
+
+## (1877) Schwerer Treffer loest die laufende Aktion ab, leichter tut dann nichts
+
+- **Gefunden** mit (1876): Ortsspruenge von 70 und 75 Einheiten, wenn Jack waehrend einer Rolle schwer getroffen wird. Rolle und Stolperclip liefen gleichzeitig.
+- **ROM:** Art 2/3 uebernimmt den Aktionsplatz (0x8c10ec92..0x8c10ed32: Zustand 12, `ctx+0x1a0 = 0`). Art 0/1 kehrt bei `ctx+0x188 != 0` ohne Reaktion und Laut zurueck (0x8c10e9f0).
+- **Gebaut:** `hero_roll_abort()`, Abbruch des Hockwechsels, Bedingung in `hero_hit.c`. `HH_HIT_ABORT_OLD=1` = alt.
+- **Gemessen:** dieselben Saaten (5, 6) ohne Ortssprung; 8 Abloesungen mit `HH_FORCE_HEAVY=1` ohne Meldung.

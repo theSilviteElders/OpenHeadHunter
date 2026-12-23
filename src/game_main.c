@@ -65,6 +65,7 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
 #include "glow_draw.h"
 #include "head_look.h"
 #include "hero_fall.h"
+#include "hero_fuzz.h"
 #include "hero_gait.h"
 #include "root_motion.h"
 #include "hero_turn.h"
@@ -3297,6 +3298,7 @@ static int level_scene_update(float dt)
                     player->rot[1] = hero_wall_tick(player->pos, player->rot[1], hold, dt * 30.0f);
             }
 
+            hero_watch_tick(player, hero_sim);  /* (1876) HH_FUZZ / HH_HERO_WATCH */
             hero_trace_tick(player, hero_sim);   /* (738) wer versetzt den Helden? */
 
             /* (728) The silent takedown (hero_stealth.c): Q behind an

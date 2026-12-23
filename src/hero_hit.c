@@ -11,6 +11,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "hero_hit.h"
+#include "hero_roll.h"
+#include "hero_crouch.h"
+#include "hero_aim_pose.h"
 #include "object.h"
 #include "aoa_loader.h"
 
@@ -206,6 +209,13 @@ static int total_old(void)
     return old;
 }
 
+static int abort_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HIT_ABORT_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+
 int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int kind)
 {
     if (g_trace < 0) g_trace = getenv("HH_HERO_HIT_TRACE") ? 1 : 0;
@@ -263,6 +273,13 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
         int idx = find_clip(pl, want);
         if (idx >= 0) {
             if (g_left <= 0.0f) g_prev_clip = pl->anim_clip;
+            /* (1877) 0x8c10ec92..0x8c10ed32: state 12 takes the action over
+             * whatever runs (roll, crouch clip); the port let the roll run on
+             * and both clips moved him.  HH_HIT_ABORT_OLD=1 = alt. */
+            if (!abort_old()) {
+                hero_roll_abort(pl);
+                if (hero_crouch_busy()) hero_crouch_set(hero_crouch_active());
+            }
             obj_blend_to_clip(pl, idx);
             pl->anim_once = 1;
             /* (1677) FUN_8c10e8b6 0x8c10eb3a..0x8c10ec1a: Ziel ctx+0x2e0 =
@@ -309,6 +326,9 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
     /* (1736) 0x8c10e9dc: a light hit while the light sequence still runs
      * (ctx+0x2d4) starts nothing, no cry either */
     if (s_seq_on && light_enabled() && (kind == 0 || kind == 1)) return kind;
+    /* (1877) 0x8c10e9f0: nor while a body action runs (ctx+0x188 != 0) */
+    if (!abort_old() && (kind == 0 || kind == 1) &&
+        (hero_roll_active() || hero_crouch_busy() || hero_aim_pose_body_busy())) return kind;
     /* (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1
      * FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind",
      * ctx+0x2d8) the record's own +0x1c = 3, HitBack */

@@ -77,6 +77,10 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
 /* The current head rotation relative to the body (radians; pitch > 0 =
  * down, yaw > 0 = to the hero's left in this port's yaw sense) and its
  * blend weight. Returns 0 when the head is not overridden. */
+/* (1857) 0x8c10625a..0x8c10626c: a body action coming in (death, fall, roll, hit;
+ * all but clip 24 CROUCH) halves the weight a tick.  1 = it does, no look now.
+ * HH_HEAD_ACTION_OLD=1 = alt. */
+int head_look_body_action(const struct GameObject *hero, int action, float g);
 int head_look_get(float *pitch, float *yaw, float *weight);
 
 /* The bone slot the DC writes (6). */

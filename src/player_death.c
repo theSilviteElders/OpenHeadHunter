@@ -73,8 +73,12 @@ static void begin_dying(GameObject *jack)
     g_state = ST_DYING; g_t = 0.0f;
     int die = find_clip(jack, "DIE");           /* clip 0x4c in JACK.AAD */
     if (jack && die >= 0) {
+        /* (1858) whatever held the old clip lets go: the fall pose freezes it,
+         * the gait sets its rate, walking backwards runs it in reverse */
+        jack->anim_frozen = 0; jack->anim_reverse = 0; jack->anim_rate = 0.0f;
         obj_blend_to_clip(jack, die);
         jack->anim_once = 1;
+        jack->anim_reverse = 0;
         jack->anim_playing = 1;
     }
     kmySetPlayerInputSuppressed(1);              /* +0x80 = 0: no locomotion */

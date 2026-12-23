@@ -3330,6 +3330,8 @@ static int level_scene_update(float dt)
                 if (!bike_active() && !bike_owned)       /* (1848) he leans into the bend (ctx+0x90) */
                     player->rot[2] = hero_turn_lean_tick(peeking || wall_clip ? 0.0f : hero_aim_pose_forward(), hero_aim_pose_run(),
                                                          hero_aim_pose_body_weight(), dt * 30.0f);
+                if (!head_look_body_action(player, player_death_active() || hero_action_active() || hero_roll_active() ||
+                                           player->phys_falling, dt * 30.0f))
                 head_look_tick(player->pos, player->rot[1], moving ? tempo : 0.0f, steer, steer,
                                hero_run_factor(), dt * 30.0f, any_input);
             }
@@ -3619,7 +3621,8 @@ static int level_scene_update(float dt)
                 if (was_heavy >= 0 && hv != was_heavy) wall_changed = 1;
                 was_heavy = hv;
             }
-            if (!crate_owned && !bike_owned && !crouch_busy && player->anim &&
+            /* (1858) dying (state 0xd) keeps DIE: a stop in the same frame put STAND over it */
+            if (!crate_owned && !bike_owned && !crouch_busy && !player_death_active() && player->anim &&
                 (wall_changed || stairs_changed || moving != jack_was_moving || (moving && walking != jack_was_walking) || crouched != jack_was_crouched)) {
                 if (wall_clip) {                   /* (1025) FUN_8c10c266: clips 18/20/32/34 */
                     int w_prev = player->anim_clip;

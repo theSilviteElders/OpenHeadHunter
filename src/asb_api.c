@@ -13253,7 +13253,7 @@ static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, Game
         int run = (goal == 39);
         float speed = run ? vr : vw;
         float eye[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };   /* +0x5c, y - 50 bei y-unten */
-        float hp_[3] = { pl->pos[0], pl->pos[1] + (hero_crouch_active() ? 30.0f : 60.0f), pl->pos[2] };
+        float hp_[3] = { pl->pos[0], pl->pos[1] + (hero_crouch_active() ? 40.6f : 67.6f), pl->pos[2] };   /* (1856) 0x8c01bd2a: hip, standing - 30 */
         int clear = asb_shot_line_clear(eye, hp_);
         int r;
         if (clear) r = asb_enemy_step_towards(e, o, pl->pos, 100.0f, speed, 1, dt);
@@ -14107,7 +14107,8 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
     {
         static int on = -1;
         if (on < 0) { const char *fe = getenv("HH_FIRED_AT"); on = !(fe && fe[0] == '0'); }
-        float c[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
+        float hhc = obj_hip_height(o);                           /* (1856) +0x5c */
+        float c[3] = { o->pos[0], o->pos[1] + (hhc > 0.0f ? hhc : 80.0f), o->pos[2] };
         /* (1100) the ROM's filter: every shot without an enemy shooter
          * (fake soldiers, traps too), stun shots excepted, the projection
          * inside the segment.  HH_FIRED_AT_ROM=0 = (945)'s hero-only scan. */
@@ -14178,11 +14179,12 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
             if (st != 2) { e->mine_seen[k] = 0; e->mine_asked[k] = 0; continue; }
             if (!e->mine_asked[k]) {
                 e->mine_asked[k] = 1;
-                float a[3] = { mp[0], mp[1] + 20.0f, mp[2] }, b[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
+                float hh = obj_hip_height(o);                       /* (1856) */
+                float a[3] = { mp[0], mp[1] + 20.0f, mp[2] }, b[3] = { o->pos[0], o->pos[1] + (hh > 0.0f ? hh : 50.0f), o->pos[2] };
                 if (asb_shot_line_clear(a, b)) e->mine_seen[k] = 1;
             }
             if (!mav || !e->mine_seen[k]) continue;
-            float mx = mp[0] - o->pos[0], my = mp[1] - o->pos[1], mz = mp[2] - o->pos[2];
+            float mx = mp[0] - o->pos[0], my = mp[1] - o->pos[1] - obj_hip_height(o), mz = mp[2] - o->pos[2];
             if (mx*mx + my*my + mz*mz >= 250000.0f) continue;
             memcpy(e->danger_pos, mp, sizeof(mp));
             e->danger_kind = 2; e->danger_r2 = 302500.0f;
@@ -14203,9 +14205,10 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
                 if (!e->gr_seen[g]) continue;
                 if (e->has_dir && e->dir.category > 0 && grenade_pool_age(g) < 0.65f) continue;
             }
-            float gx = gp[0] - o->pos[0], gy = gp[1] - o->pos[1], gz = gp[2] - o->pos[2];
+            float hh = obj_hip_height(o);                           /* (1856) 0x8c0777ce: to +0x5c */
+            float gx = gp[0] - o->pos[0], gy = gp[1] - o->pos[1] - hh, gz = gp[2] - o->pos[2];
             if (gx*gx + gy*gy + gz*gz >= 250000.0f) continue;
-            float a[3] = { gp[0], gp[1] + 20.0f, gp[2] }, b[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
+            float a[3] = { gp[0], gp[1] + 20.0f, gp[2] }, b[3] = { o->pos[0], o->pos[1] + (hh > 0.0f ? hh : 50.0f), o->pos[2] };
             if (!asb_shot_line_clear(a, b)) continue;
             memcpy(e->danger_pos, gp, sizeof(gp));
             e->danger_kind = 0;                         /* 0x8c077816: +0x4d10 = 0 */
@@ -14392,7 +14395,7 @@ static void asb_enemy_throw_drop(int idx, AsbEnemySpawn *e, GameObject *o)
     e->throw_ticks = 0;
     if (!o || left <= e->throw_release || grenade_pool_init() <= 0) return;
     float sb = sinf(o->rot[1]), cb = cosf(o->rot[1]);
-    float at[3] = { o->pos[0] - 40.0f * cb - 40.0f * sb, o->pos[1] + 50.0f, o->pos[2] + 40.0f * sb - 40.0f * cb };
+    float at[3] = { o->pos[0] - 40.0f * cb - 40.0f * sb, o->pos[1] + 50.0f + obj_hip_height(o), o->pos[2] + 40.0f * sb - 40.0f * cb };   /* (1856) */
     float sp = 5.0f * 100.0f / 30.0f * 0.70710678f;       /* the unit of (979) */
     float vel[3] = { -sb * sp, sp, -cb * sp };
     int slot = grenade_pool_throw(at, vel, e->object);
@@ -16426,8 +16429,9 @@ static int asb_dodge_on(void)
 
 static float dodge_probe(const GameObject *o, const float side[2])
 {
-    float a[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
-    float b[3] = { o->pos[0] + side[0] * 265.0f, o->pos[1] + 50.0f, o->pos[2] + side[1] * 265.0f };
+    float hh = obj_hip_height(o);                /* (1856) from the pelvis to 30 under it, as the ROM */
+    float a[3] = { o->pos[0], o->pos[1] + (hh > 0.0f ? hh : 50.0f), o->pos[2] };
+    float b[3] = { o->pos[0] + side[0] * 265.0f, o->pos[1] + (hh > 0.0f ? hh - 30.0f : 50.0f), o->pos[2] + side[1] * 265.0f };
     ActHit h;
     /* (1261) FUN_8c05db10 0x8c05db7a/0x8c05dc0a: FUN_8c0470da(_col, ., ., 1,
      * rec) with rec+0x28 = 0x200 (Enemies) -> two-sided walk, that category
@@ -19792,7 +19796,9 @@ void asb_area_hazard(int src, float bx, float by, float bz, float inner, float o
             if (tmask < 0) { const char *te = getenv("HH_BLAST_TYPEMASK"); tmask = !(te && te[0] == '0'); }
             uint32_t cflags = o->aob_model ? o->aob_model->col_flags : 0u;
             if (tmask && !(cflags & 0x3000u)) continue;
-            float dx = o->pos[0] - bx, dy = o->pos[1] - by, dz = o->pos[2] - bz;
+            /* (1856) an enemy is measured at enemy+0x5c, his pelvis (0x8c06f9da) */
+            float ehip = asb_enemy_index_for_object(i) >= 0 ? obj_hip_height(o) : 0.0f;
+            float dx = o->pos[0] - bx, dy = o->pos[1] + ehip - by, dz = o->pos[2] - bz;
             float d  = sqrtf(dx*dx + dy*dy + dz*dz);
             if (d >= outer) continue;
 
@@ -19810,7 +19816,7 @@ void asb_area_hazard(int src, float bx, float by, float bz, float inner, float o
              * damage through FUN_8c05b70a. */
             if ((mask & 0x2) && asb_enemy_index_for_object(i) >= 0 &&
                 (!tmask || (cflags & 0x1000u))) {            /* (954) FUN_8c06f978 0x8c06f9c4 */
-                float eye[3] = { o->pos[0], o->pos[1] + 80.0f, o->pos[2] };
+                float eye[3] = { o->pos[0], o->pos[1] + (ehip > 0.0f ? ehip : 80.0f), o->pos[2] };
                 float at[3]  = { bx, by, bz };
                 if (asb_shot_line_clear(at, eye)) {
                     float dmg = asb_blast_damage(d, inner, outer, max_damage);
@@ -32972,10 +32978,10 @@ void asb_spider_ride_test(int frame, const float hero[3])
         static const char *be = NULL; static int bi = 0;
         if (!bi) { bi = 1; be = getenv("HH_BLAST_AT"); }
         for (const char *q = be; q && *q; ) {
-            int f; float b[3];
-            if (sscanf(q, "%d:%f:%f:%f", &f, &b[0], &b[1], &b[2]) == 4 && f == frame) {
+            int f, bm = 1; float b[3];      /* optional fifth field: the target mask (1 hero, 2 enemies, 4 objects) */
+            if (sscanf(q, "%d:%f:%f:%f:%d", &f, &b[0], &b[1], &b[2], &bm) >= 4 && f == frame) {
                 fprintf(stderr, "[test] blast at (%.0f, %.0f, %.0f), hero (%.0f, %.0f, %.0f)\n", b[0], b[1], b[2], hero[0], hero[1], hero[2]);
-                asb_area_hazard(-1, b[0], b[1], b[2], 50.0f, 150.0f, 30.0f, 1);
+                asb_area_hazard(-1, b[0], b[1], b[2], 50.0f, 150.0f, 30.0f, bm);
             }
             q = strchr(q, ','); if (q) q++;
         }

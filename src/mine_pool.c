@@ -242,13 +242,14 @@ static int   s_prev_ok[MINE_TRACK];
 static int mine_sees_mover(const GameObject *m, const GameObject *o, int track, float r, float dt)
 {
     if (!m || !o) return 0;
-    float dx = o->pos[0] - m->pos[0], dy = o->pos[1] - m->pos[1], dz = o->pos[2] - m->pos[2];
+    float dx = o->pos[0] - m->pos[0], dy = o->pos[1] + obj_hip_height(o) - m->pos[1], dz = o->pos[2] - m->pos[2];   /* (1856) */
     if (dx*dx + dy*dy + dz*dz > r*r) return 0;
     if (track < 0 || track >= MINE_TRACK || !s_prev_ok[track] || dt <= 0.0f) return 0;
     float vx = o->pos[0] - s_prev[track][0], vy = o->pos[1] - s_prev[track][1], vz = o->pos[2] - s_prev[track][2];
     if (vx*vx + vy*vy + vz*vz < (60.0f*dt) * (60.0f*dt)) return 0;
     float a[3] = { m->pos[0], m->pos[1] + 20.0f, m->pos[2] };
-    float b[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
+    float hh = obj_hip_height(o);
+    float b[3] = { o->pos[0], o->pos[1] + (hh > 0.0f ? hh : 50.0f), o->pos[2] };
     return asb_shot_line_clear(a, b);   /* (1264) FUN_8c09d03c: _dec, 0x1000, one-sided */
 }
 
@@ -339,7 +340,13 @@ static void mine_states_tick(float dt)
             }
             if (mine_trigger_check(m, 200.0f, dt)) {
                 sl->state = 2; sl->age = 0.0f;
-                fprintf(stderr, "[mine] slot %d ausgeloest\n", i);
+                {
+                    ObjectManager *mg = objman_get_global();
+                    int ps = asb_get_player_slot();
+                    GameObject *pl = (mg && ps >= 0 && ps < mg->count) ? mg->slots[ps] : NULL;
+                    fprintf(stderr, "[mine] slot %d ausgeloest (Held waagrecht %.0f)\n", i,
+                            pl && m ? hypotf(pl->pos[0] - m->pos[0], pl->pos[2] - m->pos[2]) : -1.0f);
+                }
                 /* (955) cache slot 1 = "Weapons\BombTick" (0x8c07462c),
                  * FUN_8c0d6462(.., 1.0, 0, 2000) at the mine */
                 if (m) pos_audio_emitter_start("Weapons\\BombTick", m->pos[0], m->pos[1], m->pos[2],
@@ -374,6 +381,15 @@ void mine_pool_tick(float dt)
     static int   phase;
     static float t;
 
+    {   /* HH_MINE_AT="<frame>:<x>:<y>:<z>": lay a live mine there (no detonation) */
+        static int at = -2, fr = 0; static float p[3];
+        if (at == -2) { const char *e = getenv("HH_MINE_AT"); at = -1;
+                        if (e && sscanf(e, "%d:%f:%f:%f", &at, &p[0], &p[1], &p[2]) != 4) at = -1; }
+        if (at >= 0 && ++fr >= at && mine_pool_init() > 0) {
+            fprintf(stderr, "[mine] HH_MINE_AT: Platz %d bei (%.0f, %.0f, %.0f)\n", mine_pool_lay(p), p[0], p[1], p[2]);
+            at = -1;
+        }
+    }
     mine_states_tick(dt);
 
     if (phase == 3) return;

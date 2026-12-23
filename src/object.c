@@ -1923,3 +1923,22 @@ void obj_look_at(GameObject *obj, float tx, float ty, float tz)
     obj->rot[1] = obj_yaw_for_direction(dx, dz);
     obj->rot[0] = atan2f(dy, dist);
 }
+
+#include "hero_crouch.h"
+float obj_hip_height(const GameObject *o)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HIP_OLD"); old = e && e[0] == '1'; }
+    if (old || !o) return 0.0f;
+    int ps = asb_get_player_slot();
+    if (ps >= 0 && objman_get(objman_get_global(), ps) == o) return hero_hip_height();
+    if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
+        const AoaClip *c = &o->anim->clips[o->anim_clip];
+        if (c->height_track && c->frame_count > 0) {
+            int f = (int)(o->anim_time * (float)(c->fps > 0 ? c->fps : 30)) % c->frame_count;
+            float h = c->height_track[f < 0 ? 0 : f];
+            if (h >= 5.0f && h <= 250.0f) return h;
+        }
+    }
+    return 97.6f;
+}

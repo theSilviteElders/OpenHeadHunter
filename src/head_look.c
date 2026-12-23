@@ -1,6 +1,7 @@
 /* head_look.c -- see head_look.h for the ground truth. */
 #include "head_look.h"
 #include "object.h"
+#include "acm_play.h"
 #include "agd_loader.h"
 #include "asb_vm.h"
 #include "enemy_head.h"
@@ -15,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -284,6 +286,22 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
                 tp * 180.0f / (float)M_PI, ty * 180.0f / (float)M_PI, s_idle_frames);
 }
 
+static int action_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HEAD_ACTION_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+
+int head_look_body_action(const struct GameObject *o, int action, float g)
+{
+    if (action_old() || !o || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return 0;
+    if (!action && !(o->anim_once && strcasecmp(o->anim->clips[o->anim_clip].name, "CROUCH") != 0)) return 0;
+    s_weight *= powf(0.5f, g);
+    if (s_weight < 0.01f) s_weight = 0.0f;
+    return 1;
+}
+
 int head_look_get(float *pitch, float *yaw, float *weight)
 {
     if (pitch) *pitch = s_pitch;
@@ -328,6 +346,15 @@ void head_look_bone_rotation(const struct GameObject *obj, int slot,
         return;
     }
     if (slot != HEAD_LOOK_BONE) return;
+    /* (1857) an actor of the running scene has the scene's head: his hero /
+     * enemy tick, the only caller of FUN_8c1112a0 / FUN_8c0fe79c, rests.
+     * The weight stood where it was, and the clips turn the figure in the
+     * root bone, so the head looked back over the shoulder. */
+    if (!action_old() && acm_play_active()) {
+        ObjectManager *mg = objman_get_global();
+        for (int i = 0; mg && i < mg->count; i++)
+            if (mg->slots[i] == obj) { if (acm_play_is_actor(i)) return; break; }
+    }
     /* the player's own head, or -- (719) -- an enemy's: the DC applies
      * both on bone 6 (FUN_8c1112a0 / FUN_8c0fe79c), so one hook serves
      * both and object.c needs to know about neither. */

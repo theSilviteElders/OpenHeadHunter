@@ -80768,3 +80768,25 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Index 22, aus dem Lauf 300 hoch): Schwung 568 u/s bleibt bis zum Hindernis, danach Landung; Fall und Landung im Bild angesehen. Echte Kante (Index 13, `HH_ASB_ENEMIES=0 HH_HERO_GOTO=560:-11202:199:-801:0 HH_WALK_DIR=600:760:-1:0`): Sturz von 100 auf 0 mit Schwung, danach läuft er weiter.
 - **Hinweis:** Clipnummern im ROM zählen jeden Namen der .AAD, auch vierstellige (`FALL`, `WALK`).
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1856) Becken statt Füße: Minen, Granaten, Explosionen, Ausweichsonde, vorbeifliegende Schüsse
+
+- **ROM:** `gegner+0x5c` (0x8c058e96) und `0x8c2e1a64` sind die Matrixlage, also das Becken. Daran messen Minenauslösung (`FUN_8c09d03c`), Minen- und Granatenflucht (0x8c09d82a, 0x8c0777ce), Explosion auf Gegner (0x8c06f9da), Ausweichsonde (`FUN_8c05db10`, Becken → 30 darunter), Gladiatorsicht (0x8c01bd2a), fallen gelassene Granate (`FUN_8c05b61c`).
+- **Vorher:** Der Port maß an den Füßen, mit geratenen Zuschlägen (+50, +80) nur bei den Sichtlinien.
+- **Gebaut:** `obj_hip_height()` in `object.c` (HGT_ des Clips, Held über `hero_hip_height()`). `HH_HIP_OLD=1` = alt.
+- **Prüfschalter:** `HH_MINE_AT="<Bild>:x:y:z"` legt eine scharfe Mine; `HH_BLAST_AT` nimmt als fünftes Feld die Zielmaske.
+- **Gemessen** (Index 22): Mine löst bei 169 waagrecht aus, alt bei 197 (Radius 200 zum Becken). Eine Explosion auf einen Gegner ließ sich in Index 11 nicht auslösen (in beiden Armen kein Treffer), dieser Teil ist also ungemessen.
+
+## (1857) Nutzermeldung: Jacks Kopf in der Kanalisationsszene um 180° verdreht
+
+- **Ursache:** Seit (1843) setzt der Kopfblick die Kopflage in den Achsen des Objekts. Szenenclips drehen die Figur im Wurzelknochen, und das Gewicht blieb während der Szene stehen: Der Kopf sah zurück.
+- **ROM:** `FUN_8c1112a0`/`FUN_8c0fe79c` laufen nur im Takt von Held/Gegner, und Szenenakteure ruhen. Außerdem halbiert eine einblendende Körperaktion (alle außer Clip 24) das Kopfgewicht `+0x2a4` je Takt (0x8c10625a..0x8c10626c).
+- **Gebaut:** Akteure der laufenden Szene bekommen keinen Kopfblick; `head_look_body_action()` für Tod, Sturz, Rolle, Treffer. `HH_HEAD_ACTION_OLD=1` = alt.
+- **Gemessen** (Disc 2, Index 68, `HH_ACM_FORCE=LAB_REDFIGHT.ACM`): vier Momente neu gegen alt angesehen; alt sieht der Kopf bei Bild 1120 nach hinten, neu nicht.
+
+## (1858) Nutzermeldung: Jack „glitcht“ beim Tod, statt nach vorne zu fallen
+
+- **Ursache:** Starb er in Bewegung, hielt die Eingabesperre ihn im selben Bild an, und der Gangwechsel legte `STAND` über `DIE`. Im Stehen war es richtig. Kein Fehler der letzten Runde, mit `HH_HERO_GAIT_OLD=1` genauso.
+- **Gebaut:** Kein Clipwechsel, solange er stirbt; `begin_dying()` löst Einfrieren (Sturz, (1855)), Rückwärtslauf und Rate.
+- **Gemessen** (Index 22, `HH_DIE_TEST`): Lauf, Rolle, Sturz, Hocke, Rückwärtsgang: Jack liegt am Ende, Game Over nach 137 Bildern statt 41.
+- **Regression** (1856)-(1858): Index 11, 15, 27 je 50 s ohne Absturz.

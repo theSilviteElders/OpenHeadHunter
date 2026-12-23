@@ -325,6 +325,10 @@ void      obj_stop_anim(GameObject *obj);
 int       obj_update_anim(GameObject *obj, float dt);
 int       obj_pose_model_space(GameObject *obj, float t);   /* (1641) Menuevorschau, siehe object.c */
 /* Switch to clip_idx with a smooth blend from the current pose over ANIM_BLEND_DURATION seconds. */
+/* (1856) the pelvis over the feet: the ROM's object matrix, enemy+0x5c and
+ * 0x8c2e1a64 all sit there, the port's pos is the feet.  The HGT_ of the pose
+ * (hero: 97.6 / 40.6), 97.6 without one.  HH_HIP_OLD=1 = 0. */
+float obj_hip_height(const GameObject *o);
 void      obj_blend_to_clip(GameObject *obj, int clip_idx);
 
 // --- Object system init (called once on startup) ---

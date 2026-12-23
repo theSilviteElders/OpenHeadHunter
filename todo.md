@@ -80703,3 +80703,14 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** `hero_turn_lean_tick()` in `hero_turn.c`, gesetzt als `rot[2]` (Ursprung im Port = Füße). `object.c` nimmt für den Helden die Rollfolge aus (1623). Nicht auf dem Motorrad, nicht an der Wand. `HH_HERO_LEAN=0` = alt, `HH_HERO_LEAN_TRACE=1` = Spur.
 - **Gemessen** (Index 22, 90°-Wechsel im Lauf): bis 7,5° in die Kurve, danach zurück auf 0. Links und rechts im Bild angesehen.
 - **Regression:** Index 11 und 27 je 50 s ohne Absturz.
+
+## (1849) Jacks Gehen und Rennen: ROM-Tempo, stufenloser Übergang, Auslaufen (0x8c104c40..0x8c104f46, FUN_8c10c266). KORREKTUR zu (696)/(703)/(716)/(1065)
+
+- **ROM, Werte:** x = `ctx+0x224` = Stick / 0,95. Gehwert `+0xe4` läuft auf min(1, 2x), beim Zielen auf x. Rennwert `+0xec` läuft auf 2(x − 0,5), sobald `+0xe4` = 1 ist, nicht geduckt, nicht beim Zielen. Beide steigen um 0,3 je Takt und fallen um 0,3 des Rests. Halber Stick ist also volles Gehen, darüber wächst das Rennen stufenlos.
+- **ROM, Tempo:** Gangclips laufen nicht mit 30 Bildern/s, sondern mit fester Zyklusrate: Gehen, Seitschritt, Wand und Ducken 170/((fps>>1)·120) je Takt (0x8c10c33c), Rennen 190/(…) (0x8c10d44e), also 1,417 und 1,583 Zyklen/s. `FUN_8c07ec14` skaliert den Weg mit. WALK 159,9 lang = **226 u/s** (Port bisher 120), RUN 358,5 = **567 u/s** (bisher 538).
+- **Beleg im Original:** Die Taktspitze aus (1065), 0,05278, ist genau 190/3600; die Deutung als 1/19 = 0,0526 war falsch. Mittel beim Rennen Takt 0,0493: das Modell ergibt 11,8 Weg je Bild, gemessen 13,1. Beim Gehen (Takt 0,0371) ergibt es 5,9, gemessen 4,5; der Unterschied ist nicht geklärt.
+- **Vorher:** halber Stick 60 u/s, unter Vollausschlag nie schneller als 120, bei Vollausschlag schlagartig 538; beim Loslassen stand Jack sofort.
+- **Gebaut:** `src/hero_gait.c/.h`. RUN trägt die Pose, WALK liegt mit 1 − `+0xec` darüber, STAND mit 1 − `+0xe4`, alles auf einer Phase; Hüfthöhe und Schrittlautstärke folgen. Seitschritte beim Zielen mit der Weglänge ihres Clips, Wandgleiten 229/220 u/s. SHIFT an der Tastatur = halber Stick. `HH_HERO_GAIT_OLD=1` = alt.
+- **Gemessen** (Index 22, Stick voll / 0,7 / 0,45): 568 / 345 / 162 u/s, nach dem Loslassen etwa eine Drittelsekunde Auslauf. Posen in allen drei Stufen im Bild angesehen.
+- **Offen:** Das Mischen der Treppenclips (Rate 145..190, 0x8c10d582) ist nicht gebaut, sie laufen mit der Gangrate. Der Faktor 1,5 − 0,5·`+0xfc` (792) gehört zum Drehschritt in der Hocke, nicht zum Gehen, und ist hier entfallen.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

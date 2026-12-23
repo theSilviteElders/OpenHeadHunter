@@ -230,6 +230,7 @@ static void wig_step(float *x, float t, float g)
     if (*x > t) { *x += (k > 1.0f ? 1.0f : k) * (t - *x); if (t == 0.0f && *x < 0.01f) *x = 0.0f; }
     else        { *x += k; if (*x > t) *x = t; }
 }
+#include "hero_gait.h"
 static void wiggle_tick(const GameObject *hero, float g)
 {
     const AoaClip *c = (hero->anim && hero->anim_clip >= 0 && hero->anim_clip < hero->anim->clip_count)
@@ -250,6 +251,7 @@ static void wiggle_tick(const GameObject *hero, float g)
     wig_step(&s_wig_fwd, tf, g);
     wig_step(&s_wig_side, ts, g);
     wig_step(&s_wig_run, tr, g);
+    if (hero_gait_on() && tf > 0.0f) { s_wig_fwd = hero_gait_walk(); s_wig_run = hero_gait_run(); }   /* (1849) the values themselves */
 }
 
 float hero_aim_pose_side(void)    { return s_wig_side; }

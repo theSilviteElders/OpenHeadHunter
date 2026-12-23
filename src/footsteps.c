@@ -1,5 +1,6 @@
 /* (658) Jack's footsteps -- see footsteps.h. */
 #include "footsteps.h"
+#include "hero_gait.h"
 #include "positional_audio.h"
 #include "ahf_manager.h"
 #include "object.h"
@@ -270,6 +271,8 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
         if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] Ausloeser %s Phase %.3f\n", c->name, p);
         material = hero_ground_material(o, material);
         float rate = 1.0f / (n - 1.0f);                       /* one pass per cycle */
+        if (o->anim_rate > 0.0f && hero_gait_on())            /* (1849) the real step a tick, S[0x4ac] */
+            rate = o->anim_rate * (float)c->fps / n / 30.0f;
         float gain = rate * (30.0f * 120.0f / 190.0f) * 0.5f; /* 0x8c106940, fps>>1 = 30 */
         if (gain > 1.0f) gain = 1.0f;
         play_step(material, o->pos, gain);

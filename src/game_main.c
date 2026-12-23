@@ -62,6 +62,8 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
 #include "hero_input.h"
 #include "glow_draw.h"
 #include "head_look.h"
+#include "hero_gait.h"
+#include "root_motion.h"
 #include "hero_turn.h"
 #include "hero_wall.h"
 #include "hero_action.h"
@@ -260,6 +262,15 @@ static int jack_clip_index(const GameObject *pl, const char *base)
         for (int k = 0; pl->anim && k < pl->anim->clip_count; k++)
             if (strcasecmp(pl->anim->clips[k].name, base) == 0) return k;
     return 0;
+}
+
+/* (1849) the way one cycle of a clip covers (POS2 slot 0), 0 = none */
+static float jack_cycle_len(const GameObject *pl, const char *base)
+{
+    if (!pl || !pl->anim || pl->anim->clip_count <= 0) return 0.0f;
+    float t[3];
+    if (root_motion_clip_total(&pl->anim->clips[jack_clip_index(pl, base)], t) <= 0) return 0.0f;
+    return sqrtf(t[0] * t[0] + t[2] * t[2]);
 }
 
 static volatile int g_save_screenshot_flag = 0;
@@ -2924,6 +2935,22 @@ static int level_scene_update(float dt)
                  * DC's walk runs at (1.5 - 0.5 f) / 1.5 of its pace */
                 speed = (120.0f * tempo * (1.0f - port_run) + 538.0f * port_run) *
                         ((1.5f - 0.5f * f) / 1.5f) * dt;
+                if (hero_gait_on()) {                   /* (1849) hero_gait.h */
+                    int cr = hero_crouch_active();
+                    float x = kb_move ? (shift ? 0.5f : 1.0f) : tempo;
+                    if (!hero_sim || bike_active() || player_death_active() || hero_wall_cover_active() ||
+                        hero_aim_pose_body_busy() || hero_roll_active()) hero_gait_reset();
+                    else hero_gait_tick(x, f, cr, dt * 30.0f);
+                    float wl = jack_cycle_len(player, cr ? "CROUCH_WALK" : "WALK"), rl = jack_cycle_len(player, "RUN");
+                    if (wl <= 0.0f) wl = 159.9f;
+                    if (rl <= 0.0f) rl = 358.5f;
+                    hero_gait_set_clips(jack_clip_index(player, "WALK"), jack_clip_index(player, "STAND"));
+                    walking = !hero_gait_wants_run_clip();
+                    speed = hero_gait_speed(wl, rl) * dt;
+                    port_run = hero_gait_run();
+                    if (dx == 0.0f && dz == 0.0f && f <= 0.0f && hero_gait_walk() > 0.1f)
+                        obj_forward_from_yaw(player->rot[1], &dx, &dz);      /* he runs out */
+                }
                 /* HH_HERO_INPUT_TRACE=1: tempo, factors and speed every 15th frame while moving */
                 static int tr = -1, trn = 0;
                 if (tr < 0) tr = getenv("HH_HERO_INPUT_TRACE") ? 1 : 0;
@@ -3051,6 +3078,7 @@ static int level_scene_update(float dt)
                 obj_forward_from_yaw(y, &fx, &fz);
                 float fwd = hero_wall_cover_forward();
                 float sv = side > 0.0f ? 151.0f : 145.0f;    /* STRAFE_LEFT/RIGHT_WALL, 161.5/155.1 in 32 frames */
+                if (hero_gait_on()) sv = HERO_GAIT_WALK_CPS * (side > 0.0f ? 161.5f : 155.1f);   /* (1849) */
                 if (fabsf(side) < 0.1f) side = 0.0f;
                 /* (1844) 0x8c103b5a..0x8c103bce: crouched where the wall ends
                  * (ctx+0x338), less than a full push away from the end is
@@ -3128,6 +3156,10 @@ static int level_scene_update(float dt)
                     int rv = 0;
                     const char *scl = jack_strafe_clip(player, &rv);
                     float k = (pace_on && scl && strcmp(scl, "WALK") != 0) ? 1.25f : 1.0f;
+                    if (hero_gait_on() && k != 1.0f) {               /* (1849) the clip's own way a cycle */
+                        float wl = jack_cycle_len(player, "WALK"), sl = jack_cycle_len(player, scl);
+                        if (wl > 0.0f && sl > 0.0f) k = sl / wl;
+                    }
                     player->pos[0] += dx * speed * k;
                     player->pos[2] += dz * speed * k;
                 } else {
@@ -3592,6 +3624,16 @@ static int level_scene_update(float dt)
                     obj_blend_to_clip(player, jack_clip_index(player, "STAND"));
                 }
             }
+            if (hero_gait_on() && player->anim && !crate_owned && !bike_owned && !player->anim_once) {   /* (1849) */
+                float cps = 0.0f;
+                if (moving && player->anim_clip >= 0 && player->anim_clip < player->anim->clip_count &&
+                    gait_clip_name(player, player->anim_clip)) {
+                    const AoaClip *gc = &player->anim->clips[player->anim_clip];
+                    cps = wall_clip ? HERO_GAIT_WALK_CPS : hero_gait_cycles();
+                    if (cps < 0.05f) cps = 0.05f;
+                    player->anim_rate = gc->fps > 0 ? cps * (float)gc->frame_count / (float)gc->fps : 0.0f;
+                } else player->anim_rate = 0.0f;
+            } else if (hero_gait_on()) player->anim_rate = 0.0f;
             jack_was_moving = moving;
             jack_was_walking = walking;
             jack_was_stairs = stairs;

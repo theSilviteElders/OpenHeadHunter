@@ -190,6 +190,7 @@ GameObject *objman_create_from_aob(ObjectManager *mgr, const char *aob_path,
  * invariant is a property of the skeletal rig, not of which container
  * format supplied the rotation, and IANI's translation values were never
  * Ghidra-confirmed either. */
+#include "hero_gait.h"
 static void kf_to_matrix(float *m, const AoaBoneKeyframe *kf)
 {
     float x = kf->qx, y = kf->qy, z = kf->qz, w = kf->qw;
@@ -450,6 +451,7 @@ int obj_update_anim(GameObject *obj, float dt)
              * this object is the player */
             /* (794) the hero's weapon layer, slots 0..14 (FUN_8c10fc30) */
             bike_rider_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (912) */
+            hero_gait_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1849) */
             hero_aim_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
             asb_enemy_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1101) */
             head_look_bone_rotation(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
@@ -496,6 +498,7 @@ int obj_update_anim(GameObject *obj, float dt)
                 float h = clip->height_track[frame_a] + frac * (clip->height_track[frame_b] - clip->height_track[frame_a]);
                 h -= crate_push_clip_rise(obj, obj->anim_clip);                  /* (1698) */
                 h = asb_enemy_gait_hip(obj, h);                                  /* (1700) */
+                h = hero_gait_hip(obj, h);                                       /* (1849) */
                 if (blending && old_clip && old_clip->height_track && old_clip->frame_count > 0) {
                     int of = (int)(obj->blend_prev_time * (float)(old_clip->fps > 0 ? old_clip->fps : 30));
                     of %= old_clip->frame_count; if (of < 0) of += old_clip->frame_count;

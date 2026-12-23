@@ -3274,6 +3274,9 @@ static int level_scene_update(float dt)
                 /* (718) the steer value now exists: it leans the head into
                  * the turn (ctx+0xe0 / ctx+0xe8 on the DC) */
                 float steer = hero_turn_steer();
+                if (!bike_active() && !bike_owned)       /* (1848) he leans into the bend (ctx+0x90) */
+                    player->rot[2] = hero_turn_lean_tick(peeking || wall_clip ? 0.0f : hero_aim_pose_forward(), hero_aim_pose_run(),
+                                                         hero_aim_pose_body_weight(), dt * 30.0f);
                 head_look_tick(player->pos, player->rot[1], moving ? tempo : 0.0f, steer, steer,
                                hero_run_factor(), dt * 30.0f, any_input);
             }

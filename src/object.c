@@ -850,7 +850,8 @@ void objman_update_all(ObjectManager *mgr, float dt)
                      * HH_BIKE_ROLL_LOCAL=0 = alt. */
                     static int rl = -1;
                     if (rl < 0) { const char *e = getenv("HH_BIKE_ROLL_LOCAL"); rl = !(e && e[0] == '0'); }
-                    if (rl && obj->rot[2] != 0.0f && (bike_ridden_by(obj) || bike_is_vehicle(obj))) {
+                    if (rl && obj->rot[2] != 0.0f && (bike_ridden_by(obj) || bike_is_vehicle(obj) ||
+                                                    obj == objman_get(objman_get_global(), asb_get_player_slot()))) {   /* (1848) */
                         const float Z[3][3] = { { cc, sc, 0 }, { -sc, cc, 0 }, { 0, 0, 1 } };
                         const float X[3][3] = { { 1, 0, 0 }, { 0, ca, sa }, { 0, -sa, ca } };
                         const float Y[3][3] = { { cb, 0, -sb }, { 0, 1, 0 }, { sb, 0, cb } };

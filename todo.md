@@ -80665,7 +80665,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** `head_look_bone_rotation()` sammelt die Kette der Knochen 0..5 und setzt Knochen 6. Die Keyframes liegen konjugiert vor (Zeilenvektoren). `HH_HEAD_ADD_OLD=1` = alt.
 - **Adam2/Adam3 (Klassen 5/6):** Ihre eigenen Zwillinge `FUN_8c0615d8`/`FUN_8c063190` setzen `+0x280` als Erstes auf 0. Sie drehen den Kopf nie; der Port schaltet ihn für sie ab (`HH_ADAM_HEAD_OLD=1` = alt). Index 63, je 32 s: 0 Kopfdrehungen in der Spur, alt 376.
 - **Gemessen:** Gezeichneter Kopf gegen Soll bei vollem Gewicht auf 1° genau, Index 22 (Stehen) und 13 (Wand, Gegner). Bilder in beiden Lagen angesehen.
-- **Bosse:** Adam1 (Disc 2, Index 59) und Adam2 (Disc 2, Index 63) laufen ohne Absturz. Adam3 ist nicht gelaufen. `HH_ENEMY_HEAD_TEST` umgeht die Sperre für Adam2/3.
+- **Bosse:** Adam1 (Disc 2, Index 59) und Adam2 (Disc 2, Index 63) laufen ohne Absturz. Adam3 lief im selben Level mit (`HH_FORCE_IN_PLAY=1` ist dort Adam3): Ziele 46/47, Hiebe treffen Jack, der Kopf bleibt gerade. `HH_ENEMY_HEAD_TEST` umgeht die Sperre für Adam2/3.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
 
 ## (1844) Hocke am Wandende: halbe Ausschläge von der Kante weg fallen weg, der volle wirkt sofort (0x8c103b5a..0x8c103ce0)
@@ -80695,3 +80695,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen:** Index 12, Gegner 3, je 50 s: Wurfweite fast unverändert (rund 10 bis 40 weiter), beide Fassungen rollen über `d` hinaus. Index 13, Gegner 2: Jack hinter der Kiste, der Bogenwurf greift. Mit echtem Gegnerverhalten ist kein Wurf gelaufen.
 - **Offen:** Der Port fragt vor dem Wurf weiter seine eigene Bahnprüfung (`grenade_arc_pick`); sie kann einen Bogenwurf verhindern, den das ROM macht. Das ROM wirft in Körperrichtung, der Port genau auf Jack.
 - **Regression (1844)–(1847):** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1848) Jack legt sich in die Kurve (`ctx+0x90`, 0x8c109e8a..0x8c10a08e)
+
+- **ROM:** Ist der Vorwärtswert `ctx+0xe4` über 0,7, ist die Zielneigung = Lenkwert `+0xe0` · 5° · (`+0xe4` − 0,7) / 0,3 · (1 + 1,5 · `+0xec`) · (1 − Körperaktion `+0x188`), höchstens also 12,5° im vollen Lauf. `FUN_8c0feff8`: ein Mittelwert folgt mit höchstens 1° je Takt, die Neigung diesem mit 0,4. `FUN_8c09a85a` rollt ihn um die eigene Längsachse, das Becken rückt um sin(Änderung) · Höhe zur Seite: Die Füße bleiben stehen.
+- **Vorher:** fehlte ganz, er rannte senkrecht um jede Ecke.
+- **Gebaut:** `hero_turn_lean_tick()` in `hero_turn.c`, gesetzt als `rot[2]` (Ursprung im Port = Füße). `object.c` nimmt für den Helden die Rollfolge aus (1623). Nicht auf dem Motorrad, nicht an der Wand. `HH_HERO_LEAN=0` = alt, `HH_HERO_LEAN_TRACE=1` = Spur.
+- **Gemessen** (Index 22, 90°-Wechsel im Lauf): bis 7,5° in die Kurve, danach zurück auf 0. Links und rechts im Bild angesehen.
+- **Regression:** Index 11 und 27 je 50 s ohne Absturz.

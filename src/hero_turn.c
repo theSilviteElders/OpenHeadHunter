@@ -24,6 +24,7 @@
 static float s_target = 0.0f;
 static int   s_have_target = 0;
 static float s_steer = 0.0f;
+static float s_lean, s_lean_mid;         /* ctx+0x90 and its middle value */
 static float s_fwd_cap = 1.0f;
 
 /* FUN_8c0fee98: fold an angle into [-pi, pi] */
@@ -37,7 +38,7 @@ static float wrap_pi(float a)
 void hero_turn_reset(void)
 {
     s_have_target = 0;
-    s_steer = 0.0f;
+    s_steer = 0.0f; s_lean = s_lean_mid = 0.0f;
     s_fwd_cap = 1.0f;
 }
 
@@ -98,6 +99,26 @@ float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
                     step * 57.2958f, s_steer, s_fwd_cap);
     }
     return yaw;
+}
+
+
+
+float hero_turn_lean_tick(float fwd, float run, float action, float g)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_HERO_LEAN"); on = !(e && e[0] == '0'); }
+    if (!on) return 0.0f;
+    float t = 0.0f;
+    if (fwd > 0.7f) t = s_steer * 0.08726646f * (fwd - 0.7f) / 0.3f * (1.0f + 1.5f * run) * (1.0f - action);
+    float d = t - s_lean_mid, cap = 0.01745329f * g, k = 0.4f * g;
+    s_lean_mid = fabsf(d) > cap ? s_lean_mid + (d > 0.0f ? cap : -cap) : t;
+    s_lean += (s_lean_mid - s_lean) * (k > 1.0f ? 1.0f : k);
+    if (getenv("HH_HERO_LEAN_TRACE")) {
+        static int n = 0;
+        if (fabsf(s_lean) > 0.004f && (n++ % 6) == 0)
+            fprintf(stderr, "[lean] Lenkung %+.2f vor %.2f rennen %.2f: %.1f Grad\n", s_steer, fwd, run, s_lean * 57.2958f);
+    }
+    return s_lean;
 }
 
 float hero_turn_steer(void)       { return s_steer; }

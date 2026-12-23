@@ -61,4 +61,15 @@ float hero_turn_forward_cap(void);
  * next tick adopts the hero's yaw as the target. */
 void hero_turn_reset(void);
 
+/* (1848) HE LEANS INTO THE BEND, ctx+0x90 (0x8c109e8a..0x8c10a08e): while the
+ * forward value ctx+0xe4 is over 0.7,
+ *   target = steer * 5 deg * (fwd - 0.7) / 0.3 * (1 + 1.5 * run) * (1 - body
+ *   action weight), i.e. 12.5 degrees at a full run in a full turn;
+ * a middle value follows it by at most 1 degree a tick and ctx+0x90 that one by
+ * 0.4 (FUN_8c0feff8).  FUN_8c09a85a rolls him about his own length axis, and
+ * the pelvis moves aside by sin(change) * height: the feet stay where they are
+ * -- in the port simply rot[2], its origin being the feet.
+ * Returns the roll (> 0 = to his right).  HH_HERO_LEAN=0 = alt. */
+float hero_turn_lean_tick(float fwd, float run, float action, float g);
+
 #endif

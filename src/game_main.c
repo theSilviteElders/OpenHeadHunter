@@ -161,6 +161,7 @@ static int hh_aim_test_now(void)
  * 16 STRAFE_RIGHT, reversed for the left -- JACK.AAD has no STRAFE_LEFT;
  * straight back WALK reversed.  HH_JACK_STRAFE=0 = alt. */
 static float jack_strafe_dir[2];
+static int g_level_main_script = -1;   /* (1880) the level's own .ASB among g_level_scripts, -1 = the only one */
 static int jack_strafe_mode(void)
 {
     static int on = -1;
@@ -1721,6 +1722,7 @@ static void level_reload_scripts(void)
             if (ll > 4 && strcasecmp(level + ll - 4, ".AHF") == 0) level[ll - 4] = '\0';
         }
         int parked = 0, main_found = 0;
+        g_level_main_script = -1;
         for (int i = 0; i < g_level_scripts.count; i++) {
             asb_script_t *sc = g_level_scripts.scripts[i];
             if (!sc || !sc->name) continue;
@@ -1740,6 +1742,7 @@ static void level_reload_scripts(void)
                 size_t nl = strlen(nb), ll = strlen(level);
                 int is_main = nl == ll + 4 && strncasecmp(nb, level, ll) == 0 &&
                               strcasecmp(nb + ll, ".ASB") == 0;
+                if (is_main) g_level_main_script = i;            /* (1880) G_8c151de8 */
                 if (!is_main) { sc->yielded = 1; parked++; }
             }
         }
@@ -3433,6 +3436,30 @@ static int level_scene_update(float dt)
                 int bb = g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_B));
                 int r = licence_test_tick(dt, nav != prev_nav ? nav : 0, ok && !prev_ok, bb && !prev_b);
                 prev_nav = nav; prev_ok = ok; prev_b = bb;
+                {   /* HH_LICENCE_RESTART=<frame>: Retry from the outside */
+                    static int at = -2;
+                    if (at == -2) { const char *e = getenv("HH_LICENCE_RESTART"); at = e ? atoi(e) : -1; }
+                    if (at >= 0 && (int)kmyGetFrameCount() >= at) { at = -1; r = LICENCE_TEST_RESTART; }
+                }
+                /* (1880) 0x8c094116..0x8c094134 / 0x8c0931b6: FUN_8c0dcc50 (the
+                 * checkpoint in place, event 7), FUN_8c09568c (the entry), then
+                 * event 1 at the level script.  Nothing is rebuilt: the script
+                 * remembers that it has loaded, so after the port's rebuild
+                 * there was no collision, no entry place and no enemy.
+                 * HH_LICENCE_REBUILD=1 = alt. */
+                if (r == LICENCE_TEST_RESTART && !getenv("HH_LICENCE_REBUILD") && asb_checkpoint_restore()) {
+                    int n = 0;
+                    for (int i = 0; i < g_level_scripts.count; i++)
+                        if (g_level_scripts.scripts[i] && (g_level_main_script < 0 || i == g_level_main_script) &&
+                            asb_script_fire(g_level_scripts.scripts[i], 1, 0, 0)) n++;
+                    fprintf(stderr, "[licence] restart in place: event 1 to %d script(s)\n", n);
+                    hero_roll_abort(player);
+                    hero_crouch_reset(); hero_roll_reset(); hero_hit_reset(); hero_wall_cover_leave();
+                    player->anim_frozen = 0; player->anim_reverse = 0; player->anim_once = 0;
+                    if (!bike_active()) obj_blend_to_clip(player, jack_clip_index(player, "STAND"));
+                    jack_was_moving = 0;
+                    return 1;
+                }
                 if (r == LICENCE_TEST_RESTART) {
                     level_scene_shutdown();
                     level_scene_init();

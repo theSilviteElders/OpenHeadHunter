@@ -188,6 +188,7 @@ void          asb_enemy_post_all(uint32_t bits);
 void          asb_checkpoint_save(void);
 void          asb_checkpoint_refresh_on_start(void);   /* (1520) */
 int           asb_checkpoint_bomb_continue(void);                /* (1775) 1 = level change to S52_FA staged */
+void          asb_checkpoint_keep_flags(void);   /* (1880) */
 int           asb_checkpoint_restore(void);      /* 0 = nothing saved */   /* (667) FUN_8c05cb68: one message to every enemy */
 int           asb_camera_query_segment(const float a[3], const float b[3], ActHit *out);   /* (656) the _cam layer */
 int           asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);   /* (1257) _dec, ROM walk */

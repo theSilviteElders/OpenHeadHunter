@@ -80984,5 +80984,14 @@ Punkt 4 (Tod) ist (1858).
 
 **Zufallsrunde vom 23.12. (1876), Rest:**
 - Mit Sterben und Continue (Index 20, 24) und auf Disc 2 (Index 68) keine Meldung.
-- **Offen:** Disc 2, `LICENCE_AA02` (VRRANGE01): Beim Eintritt steht Jack bei (194, 458) ohne GBSP-Boden, faellt rund 200 und landet auf y 0. Startplatz gegen das Original pruefen.
-- Drehsprung 62 Grad (Index 24, Saat 72, Bild 4573): Spaehen beginnt, waehrend er sich noch zur Wand dreht.
+- Disc 2, `LICENCE_AA02`: Start neben dem Boden nach Retry, behoben mit (1880).
+- Drehsprung 62 Grad (Index 24, Saat 72, Bild 4573): Spaehen beginnt, waehrend er sich noch zur Wand dreht. **Original:** 0x8c109b7e setzt die Gier dort hart.
+
+## (1880) VR-Lizenzen: Retry und PLAY AGAIN setzen an Ort und Stelle zurueck
+
+- **Gefunden** mit (1876): Nach Retry fehlten Kollision, Startplatz und alle Gegner.
+- **Ursache:** Der Port baute das Level neu auf. Das Skript merkt sich aber, dass es geladen hat, und ueberspringt seine Ladebefehle.
+- **ROM:** Retry (0x8c094116..0x8c094134) und VR-Pause (0x8c0931b6): `FUN_8c0dcc50` (Stand zurueck, Ereignis 7), `FUN_8c09568c` (Eingangslage), Ereignis 1 an das Levelskript `G_8c151de8`. PLAY AGAIN (0x8c093dfa) uebernimmt vorher die aktuellen Flaggen in den Stand.
+- **Gebaut:** `game_main.c` (Weg des Tod-Continue plus Ereignis 1 nur ans Hauptskript), `asb_checkpoint_keep_flags()`. `HH_LICENCE_REBUILD=1` = alt, `HH_LICENCE_RESTART=<Bild>` loest Retry aus.
+- **Geprueft:** Index 34, 35, 38, 39, 46 (zu Fuss) und Disc 2 Index 40: Startplatz, Gegner und Zeit wie beim ersten Mal; 33 und 45 (Motorrad): zurueck am Start mit Tempo 0. PLAY AGAIN nach bestandener Pruefung **nicht** getestet.
+- **Regression:** Index 11 und 20 je 50 s ohne Absturz.

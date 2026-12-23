@@ -216,6 +216,7 @@ static int commit(int row)
     }
     result_mode(0);
     if (row == 0) {
+        if (g.rows[0] == 105) asb_checkpoint_keep_flags();        /* (1880) */
         g.pending = LICENCE_TEST_RESTART;
         fprintf(stderr, "[licence] %s -> restart\n", g.rows[0] == 105 ? "PLAY AGAIN" : "Retry");
     } else {

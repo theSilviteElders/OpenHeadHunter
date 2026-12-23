@@ -10559,6 +10559,15 @@ static void checkpoint_entry_moved(const float pos[3], float yaw_rad)
     g_ck_cam = camera_slot_get_active();
 }
 
+/* (1880) 0x8c093dfa..0x8c093e06: PLAY AGAIN keeps the flags the cleared test
+ * has set -- they go into the snapshot before it is laid back */
+void asb_checkpoint_keep_flags(void)
+{
+    if (!g_ck_valid) return;
+    memcpy(g_ck_cond, g_asb_cond_flags, sizeof(g_ck_cond));
+    memcpy(g_ck_numbered, g_asb_numbered_flags, sizeof(g_ck_numbered));
+}
+
 void asb_checkpoint_save(void)
 {
     if (asb_cond_flag_get(0xbc, 0)) {

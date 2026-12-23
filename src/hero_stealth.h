@@ -74,6 +74,9 @@ int  hero_stealth_target(const struct GameObject *hero);
  * next hero_stealth_tick() pushes or kills him. */
 void hero_stealth_press(int i);
 
+/* (1832) hero state 4/5 runs: the stick does not move him */
+int  hero_stealth_owns(void);
+
 /* Ein Bild. `pressed` = die Taste in diesem Bild neu gedrueckt.
  * Gibt den getroffenen Gegner zurueck oder -1. */
 int  hero_stealth_tick(const struct GameObject *hero, int pressed);

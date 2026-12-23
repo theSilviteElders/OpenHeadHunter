@@ -2982,6 +2982,7 @@ static int level_scene_update(float dt)
             if (hero_sim && !player_death_active() && hero_action_tick(player, dt)) {
                 moving = 0; dx = dz = 0.0f; crate_owned = 1;
             }
+            if (hero_sim && hero_stealth_owns()) { moving = 0; dx = dz = 0.0f; }   /* (1832) states 4/5 */
             if (hero_sim && a3f_hero_tick(player, dt)) {    /* (1725) Adam's gun */
                 obj_use_tick(NULL);                         /* no target, no hint */
                 moving = 0; dx = dz = 0.0f; crate_owned = 1;
@@ -3245,10 +3246,10 @@ static int level_scene_update(float dt)
                 if (bto < 0) { const char *e = getenv("HH_BIKE_TURN_OLD"); bto = (e && e[0] == '1'); }
                 if (!moving && (bto || !bike_active()))
                     player->rot[1] = hero_turn_tick(player->rot[1], 0, 0.0f,
-                                                    hero_lock_yaw(player, &lock_yaw), lock_yaw,
+                                                    hero_lock_yaw(player, &lock_yaw) && !hero_stealth_owns(), lock_yaw,   /* (1832) */
                                                     /* (1715) 0x8c10703a: on the wall the target IS his
                                                      * yaw; run > 0.1 would keep the old stick direction */
-                                                    hero_wall_holds_yaw() ? 0.0f : hero_run_factor(), dt * 30.0f);
+                                                    hero_wall_holds_yaw() || hero_stealth_owns() ? 0.0f : hero_run_factor(), dt * 30.0f);
                 /* (718) the steer value now exists: it leans the head into
                  * the turn (ctx+0xe0 / ctx+0xe8 on the DC) */
                 float steer = hero_turn_steer();

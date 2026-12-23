@@ -7,6 +7,7 @@
 #include "object.h"
 #include "asb_level.h"
 #include "hero_crouch.h"
+#include "hud_radar.h"
 
 /* (733) Der Weg ueber das Postfach braucht `asb_enemy_stealth_attack()`
  * aus `asb_api.c`. Diese Datei gehoert dem Nutzer und wird nicht
@@ -22,10 +23,26 @@ static int   g_clip_prev = -1;
 static int   g_push_target = -1;      /* (1009) Zustand 4: Gegner, der bei Bild 5 stolpert */
 static float g_push_t = 0.0f;         /* Sekunden seit dem Stoss */
 
+/* (1832) hero states 4/5, the shared body 0x8c1083c8..0x8c108630: no walking;
+ * state 5 glides (ctx+0x300 == 0, clip frame < ctx+0x304 = 60) by 0.5 a tick
+ * onto ctx+0x360/364/368 = the spot 62.205 behind and 14.735 beside the
+ * enemy, facing as he does (0x8c10f1c2..0x8c10f2aa); over when the frame is
+ * past clip - 4.  And the silent attack needs alert level 0 or 1
+ * (G_8c235594, 0x8c10f116).  HH_STEALTH_STATE_OLD=1 = alt. */
+static float g_glide_t = -1.0f, g_glide_to[3];
+static int state_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_STEALTH_STATE_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+int hero_stealth_owns(void) { return !state_old() && g_clip_left > 0.0f; }
+
 /* (729) Jacks Zustand 75 spielt eine eigene Animation, und sie liegt als
  * Datei da: assets/HERO/OBJECT/JACK/STEALTH_ATTACK.AOA. Abgespielt wie in
  * player_fire.c -- Clip suchen, hineinblenden, nach seiner Laufzeit
  * zurueck. */
+static float wrap_pi(float a);
 static void attack_anim_start_clip(GameObject *pl, const char *name)
 {
     if (!pl->anim) return;
@@ -36,7 +53,9 @@ static void attack_anim_start_clip(GameObject *pl, const char *name)
     if (g_clip_left <= 0.0f) g_clip_prev = pl->anim_clip;
     obj_blend_to_clip(pl, idx);
     const AoaClip *c = &pl->anim->clips[idx];
-    g_clip_left = (c->fps > 0) ? (float)c->frame_count / (float)c->fps : 0.7f;
+    int fr = c->frame_count - (state_old() || c->frame_count < 4 ? 0 : 3);
+    g_clip_left = (c->fps > 0) ? (float)fr / (float)c->fps : 0.7f;
+    g_glide_t = -1.0f;
     fprintf(stderr, "[stealth] %s: Clip %d, %.2f s\n", name, idx, (double)g_clip_left);
 }
 static void attack_anim_start(GameObject *pl) { attack_anim_start_clip(pl, HERO_STEALTH_CLIP); }
@@ -53,8 +72,20 @@ void hero_stealth_anim_tick(GameObject *pl, float dt)
         }
     }
     if (g_clip_left <= 0.0f) return;
+    if (pl && g_glide_t >= 0.0f) {
+        float k = 0.5f * dt * 30.0f;
+        if (k > 1.0f) k = 1.0f;
+        pl->pos[0] += (g_glide_to[0] - pl->pos[0]) * k;
+        pl->pos[2] += (g_glide_to[1] - pl->pos[2]) * k;
+        pl->rot[1] = wrap_pi(pl->rot[1] + wrap_pi(g_glide_to[2] - pl->rot[1]) * k);
+        g_glide_t += dt * 30.0f;
+        if (g_glide_t >= 60.0f) g_glide_t = -1.0f;
+    }
     g_clip_left -= dt;
     if (g_clip_left > 0.0f) return;
+    if (pl && getenv("HH_HERO_STEALTH_TRACE"))
+        fprintf(stderr, "[stealth] Ende bei (%.1f, %.1f) Gier %.2f, Punkt (%.1f, %.1f) %.2f\n",
+                pl->pos[0], pl->pos[2], pl->rot[1], g_glide_to[0], g_glide_to[1], g_glide_to[2]);
     if (pl && pl->anim && g_clip_prev >= 0 && g_clip_prev < pl->anim->clip_count)
         obj_blend_to_clip(pl, g_clip_prev);
     g_clip_prev = -1;
@@ -70,7 +101,8 @@ static int slot_of(const GameObject *o)
     return -1;
 }
 
-void hero_stealth_reset(void) { g_last = -1; g_clip_left = 0.0f; g_clip_prev = -1; g_push_target = -1; }
+static int g_press;
+void hero_stealth_reset(void) { g_last = -1; g_clip_left = 0.0f; g_clip_prev = -1; g_push_target = -1; g_press = -1; g_glide_t = -1.0f; }
 
 /* (1009) Zustand 4: der Gegner vor ihm, der ihn ANSIEHT (0x8c10f06a: in
  * den Gierwerten des DC, aiobj+0x74 = Blickgier + pi, unter 60 Grad --
@@ -226,11 +258,25 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
         }
     }
     if (t < 0) return -1;
+    if (!state_old() && hud_radar_get_alert() > 1) {     /* 0x8c10f116 */
+        fprintf(stderr, "[stealth] Alarmstufe %d: kein lautloser Angriff\n", hud_radar_get_alert());
+        return -1;
+    }
 
     GameObject *e = asb_enemy_spawn_object(t);
     if (!e) return -1;
     float from[3] = { hero->pos[0], hero->pos[1], hero->pos[2] };
     attack_anim_start((GameObject *)hero);
+    if (!state_old() && g_clip_left > 0.0f) {
+        float th = e->rot[1], s = sinf(th), c = cosf(th);
+        g_glide_to[0] = e->pos[0] + 62.205f * s + 14.735f * c;
+        g_glide_to[1] = e->pos[2] + 62.205f * c - 14.735f * s;
+        g_glide_to[2] = th;
+        g_glide_t = 0.0f;
+        if (getenv("HH_HERO_STEALTH_TRACE"))
+            fprintf(stderr, "[stealth] Beginn bei (%.1f, %.1f) Gier %.2f, Gegner (%.1f, %.1f), Alarm %d\n",
+                    hero->pos[0], hero->pos[2], hero->rot[1], e->pos[0], e->pos[2], hud_radar_get_alert());
+    }
     /* (733) Erst der Weg des DC: `FUN_8c05cb50` setzt das Postfachbit
      * 0x1000, und die `.PPF` des Gegners antwortet mit `Stealth_Attacked`
      * -> Subgoal 41 -> Tod (`case 0x29` im Subgoalverteiler des Ports).

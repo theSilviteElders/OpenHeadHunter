@@ -80538,3 +80538,16 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Grenze:** Steht Jack genau mittig, geht die Strecke durch einen 3 Einheiten breiten Spalt zwischen den Beinquadern, knapp unter dem Rumpfquader. Dann hebt er die Waffe wieder und schießt mit großem Fehlwinkel (gemessen: 123°). Beim Zielen dreht er sich auf die Gegnermitte, der Fall ist also nicht selten. Ob das Original dort auch danebengreift, ist nicht geprüft (Flycast).
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz (Bild 13200, 5040, 10800).
 - Probe: `HH_STEALTH_NOPRESS=1` stellt Jack nur hin, `HH_STEALTH_SIDE=<Einheiten>` versetzt ihn seitlich.
+
+## (1832) Heldenzustände 4/5: Jack gleitet hinter den Gegner, läuft dabei nicht, und bei Alarm gibt es keinen lautlosen Angriff
+
+- **ROM:** Beide Zustände teilen den Rumpf 0x8c1083c8..0x8c108630 (Sprungweite 0x449c in 0x8c103f2c).
+  - **Alarm:** `STEALTH_ATTACK` nur bei `G_8c235594` 0 oder 1 (0x8c10f116). Der Port prüfte das nie.
+  - **Anfahrpunkt** (0x8c10f1c2..0x8c10f2aa): Gegnerlage + 62,205 hinter ihm + 14,735 zur Seite, θ = seine Blickrichtung. In den ersten 60 Clipbildern (`ctx+0x304`) gleiten Ort und Gier mit 0,5 je Takt dorthin. Beim Stoß ist `+0x304` = 0, also kein Gleiten.
+  - **Ende:** Clipbild > Clipbilder − 4. Eine Drehung zum Aufschaltziel oder Stickbewegung steht im Rumpf nicht.
+- **Gebaut:** `hero_stealth.c` (Gleiten, Alarmstufe, Ende), `hero_stealth_owns()` sperrt in `game_main.c` Laufen und Drehen. `HH_STEALTH_STATE_OLD=1` = alt.
+- **Gemessen** (je ein Lauf):
+  - Index 22, Alarm 0: Ende 2,1 neben dem Anfahrpunkt, Gier −3,14 = θ. Alt: 41,6 daneben, Gier −2,81.
+  - Index 20, Alarm 3: kein Angriff. Dieselbe Bedingung gilt auch für Q.
+- **Regression:** Index 11 und 27 je 50 s ohne Absturz.
+- Der Rest von 2,1 ist nicht untersucht (vermutlich der Körperabstand zum Gegner). Die Stickbewegung selbst ist kopflos nicht gemessen.

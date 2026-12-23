@@ -48,8 +48,12 @@ void hero_gait_tick(float x, float aim, int crouched, float g)
 
 float hero_gait_speed(float walk_len, float run_len)
 {
-    float w = HERO_GAIT_WALK_CPS * walk_len * s_walk, r = HERO_GAIT_RUN_CPS * run_len;
-    return w + (r - w) * s_run;
+    /* (1851) FUN_8c07e924 lerps pose and phase step by the weight, but the WAY by
+     * weight * mixed step / step of the faster layer: STAND -> WALK gives the
+     * square of ctx+0xe4.  Measured in the original (1065): step 0.0371 (e4 =
+     * 0.785) goes with 4.5 units a tick; 7.55 * 0.785^2 = 4.7. */
+    float w = HERO_GAIT_WALK_CPS * walk_len * s_walk * s_walk, r = HERO_GAIT_RUN_CPS * run_len;
+    return w + (r - w) * s_run * hero_gait_cycles() / HERO_GAIT_RUN_CPS;
 }
 
 float hero_gait_cycles(void)

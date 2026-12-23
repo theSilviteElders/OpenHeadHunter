@@ -17,7 +17,8 @@
  * WALK, the strafes and the wall and crouch walks at 170 / ((fps>>1) * 120) a
  * tick (0x8c10c33c), RUN at 190 / (...) (0x8c10d44e) = 1.417 and 1.583 cycles a
  * second.  FUN_8c07ec14 scales the root motion by rate * frames, and the layers
- * blend pose, rate and way alike: STAND -> WALK by ctx+0xe4, -> RUN by ctx+0xec.
+ * blend pose and rate by STAND -> WALK ctx+0xe4, -> RUN ctx+0xec, the way by the
+ * weight times mixed rate / faster rate (1851).
  * WALK is 159.9 long, RUN 358.5: 226 and 567 units a second, not 120 and 538.
  * Measured in the original (1065): the phase step peaks at 0.05278 = 190/3600.
  *

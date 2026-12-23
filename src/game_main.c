@@ -3086,6 +3086,7 @@ static int level_scene_update(float dt)
                  * dropped -- the full one gets him up (1842) */
                 if (hero_crouch_active() && !getenv("HH_CROUCH_RISE_OLD") &&
                     ((hero_wall_side() == 1 && side > 0.0f && side < 0.95f) || (hero_wall_side() == -1 && side < 0.0f && side > -0.95f))) side = 0.0f;
+                if (hero_gait_on()) sv *= fabsf(side);           /* (1851) */
                 player->pos[0] += (lx * side * sv + fx * fwd * 120.0f) * dt;
                 player->pos[2] += (lz * side * sv + fz * fwd * 120.0f) * dt;
                 player->rot[1] = hero_turn_tick(player->rot[1], 0, 0.0f, 0, 0.0f, 0.0f, dt * 30.0f);
@@ -3169,6 +3170,10 @@ static int level_scene_update(float dt)
                         float wl = jack_cycle_len(player, "WALK");
                         if (w > 0.0f && wl > 0.0f)
                             k = (jack_cycle_len(player, kc[hero_gait_strafe_ground()]) * (1.0f - w) + jack_cycle_len(player, kc[hero_gait_strafe_diag()]) * w) / wl;
+                    }
+                    if (hero_gait_on()) {                       /* (1851) the stick's size is in the speed already */
+                        float dl = sqrtf(dx * dx + dz * dz);
+                        if (dl > 0.01f) k /= dl;
                     }
                     player->pos[0] += dx * speed * k;
                     player->pos[2] += dz * speed * k;

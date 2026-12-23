@@ -80708,7 +80708,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 
 - **ROM, Werte:** x = `ctx+0x224` = Stick / 0,95. Gehwert `+0xe4` läuft auf min(1, 2x), beim Zielen auf x. Rennwert `+0xec` läuft auf 2(x − 0,5), sobald `+0xe4` = 1 ist, nicht geduckt, nicht beim Zielen. Beide steigen um 0,3 je Takt und fallen um 0,3 des Rests. Halber Stick ist also volles Gehen, darüber wächst das Rennen stufenlos.
 - **ROM, Tempo:** Gangclips laufen nicht mit 30 Bildern/s, sondern mit fester Zyklusrate: Gehen, Seitschritt, Wand und Ducken 170/((fps>>1)·120) je Takt (0x8c10c33c), Rennen 190/(…) (0x8c10d44e), also 1,417 und 1,583 Zyklen/s. `FUN_8c07ec14` skaliert den Weg mit. WALK 159,9 lang = **226 u/s** (Port bisher 120), RUN 358,5 = **567 u/s** (bisher 538).
-- **Beleg im Original:** Die Taktspitze aus (1065), 0,05278, ist genau 190/3600; die Deutung als 1/19 = 0,0526 war falsch. Mittel beim Rennen Takt 0,0493: das Modell ergibt 11,8 Weg je Bild, gemessen 13,1. Beim Gehen (Takt 0,0371) ergibt es 5,9, gemessen 4,5; der Unterschied ist nicht geklärt.
+- **Beleg im Original:** Die Taktspitze aus (1065), 0,05278, ist genau 190/3600; die Deutung als 1/19 = 0,0526 war falsch. Mittel beim Rennen Takt 0,0493: das Modell ergibt 11,8 Weg je Bild, gemessen 13,1. Beim Gehen (Takt 0,0371) ergab es 5,9, gemessen 4,5; geklärt in (1851).
 - **Vorher:** halber Stick 60 u/s, unter Vollausschlag nie schneller als 120, bei Vollausschlag schlagartig 538; beim Loslassen stand Jack sofort.
 - **Gebaut:** `src/hero_gait.c/.h`. RUN trägt die Pose, WALK liegt mit 1 − `+0xec` darüber, STAND mit 1 − `+0xe4`, alles auf einer Phase; Hüfthöhe und Schrittlautstärke folgen. Seitschritte beim Zielen mit der Weglänge ihres Clips, Wandgleiten 229/220 u/s. SHIFT an der Tastatur = halber Stick. `HH_HERO_GAIT_OLD=1` = alt.
 - **Gemessen** (Index 22, Stick voll / 0,7 / 0,45): 568 / 345 / 162 u/s, nach dem Loslassen etwa eine Drittelsekunde Auslauf. Posen in allen drei Stufen im Bild angesehen.
@@ -80725,3 +80725,10 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Index 22, `HH_AIM_TEST=1`): −51°, 144° und 77° je rund 228 u/s; Posen im Bild angesehen.
 - **Offen:** Der Weg folgt weiter genau dem Stick, im ROM der gemischten Wurzelspur (wenige Grad Unterschied).
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1851) Der Weg mischt sich anders als die Pose (FUN_8c07e924): halber Gehwert = ein Viertel Tempo
+
+- **ROM:** Pose, Hüfthöhe und Takt werden mit dem Gewicht w gemischt, der Weg dagegen mit w · Mischtakt / Takt des schnelleren Clips. STAND → WALK ergibt damit das Quadrat von `ctx+0xe4`.
+- **Beleg im Original:** Takt 0,0371 aus (1065) heißt `+0xe4` = 0,785, also 7,55 · 0,785² = 4,7 je Bild; gemessen 4,5. Der offene Rest aus (1849) ist damit geklärt.
+- **Gebaut:** `hero_gait_speed()`, ebenso Wandgleiten. Beim Seitwärtsgehen ging der Stickbetrag zusätzlich über die Richtung ein; behoben.
+- **Gemessen** (Index 22, Stick 0,45 / 0,7 / 1): 116 / 337 / 567 u/s, beim Zielen mit 0,7: 103.

@@ -80892,6 +80892,7 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `hero_body_offset_tick()` in `hero_body.c`, vor dem Sweep. Fall 6 fehlt (die Kletteraktion fuehrt ihn selbst). `HH_BODY_OFFSET_OLD=1` = alt.
 - **Gemessen** (Index 27): Vorwaertsrolle gegen die Wand endet bei z -371 statt -396; geduckt an der Wand z -378 statt -385; Deckung im Stehen gleich.
 - **Regression:** Index 11 und 20 je 50 s ohne Absturz.
+- **Folgefehler, behoben mit (1879):** eingeklemmt zwischen Gelaender und Wand schob der wachsende Versatz Jack vom Steg.
 
 ## (1870) Nachladen und ein vorgemerkter Schuss halten die Waffe oben, auch ohne R
 
@@ -80956,7 +80957,7 @@ Punkt 4 (Tod) ist (1858).
 - `HH_FUZZ=<Saat>[:<ab Bild>]` drueckt Stick, L, R, A, B, X, Y und Nachladen zufaellig (eigene Zufallsfolge, die des Spiels bleibt unberuehrt).
 - `HH_HERO_WATCH=1` (mit `HH_FUZZ` an) meldet `[wache]`: Aktionsclip als Schleife, Orts-/Hoehen-/Drehsprung, Clip passt nicht zur Hocke, gefrorener Clip, haengender Schuss, haengendes Nachladen, Waffe oben ohne Grund.
 - **Gegenprobe:** Der Fehler (1866) wird mit `HH_CROUCH_LOOP_OLD=1` sofort gemeldet.
-- **Kein Fehler:** Index 20, Saat 1, Bild 1275: Hoehensprung 109, Jack rollt im Kanal an der Stegwand; Boden "beliebig hoch" ist ROM-Regel (0x8c10a29c), in den Kanal kam er durch eine Gelaenderluecke.
+- Index 20, Saat 1, Bild 1275: Hoehensprung 109, siehe (1879).
 
 ## (1877) Schwerer Treffer loest die laufende Aktion ab, leichter tut dann nichts
 
@@ -80972,3 +80973,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `hero_action_slot_taken()` in `hero_roll.c` und `hero_crouch.c`; nach einer Abloesung kehrt der Treffer zu STAND/CROUCH_STAND zurueck statt zum abgebrochenen Clip, die Einfriermarke faellt. `HH_ACTION_GATE_OLD=1` = alt.
 - **Gemessen:** Index 15, 20, 24 mit Saaten 22, 25, 31, 32, zum Teil jeder Treffer schwer: rund 100 Rollen, keine Meldung.
 - **Regression** (1877)/(1878): Index 11 und 20 je 50 s ohne Absturz.
+
+## (1879) Zwei Folgefehler von heute, gefunden mit (1876)
+
+- **Vormerker bei Granate, Koeder, Mine** (Folge von (1870)): Der Druck wurde als Schuss vorgemerkt, ging nie ab und hielt die Waffe oben. ROM loescht ihn bei 7..9 sofort (0x8c10f4d6..0x8c10f520). Behoben in `player_fire.c`.
+- **Sturz durch den Steg** (Folge von (1869), Index 20, Saat 41, `HH_WEAPON=9`): Zwischen Gelaender und Wand steht die Kollisionskugel fest. Waechst der Versatz von 20 auf 27, rutscht Jack 7 Einheiten zurueck, wo kein GBSP-Boden mehr liegt. Gleiche Ursache: Rolle im Kanal zog ihn 109 hoch auf den Steg.
+- **Gebaut** (`hero_body.c`): Bewegt sich der Koerperpunkt nicht, darf der Versatz allein ihn nicht auf fehlenden oder um mehr als 20 anderen Boden bringen. **PORT-Sicherung, nicht aus dem ROM gelesen.** Offen: wie das Original die Lage loest; messbar in Flycast (geduckt zwischen Gelaender und Wand bei -1895/27260, `ctx+0x40/0x48` und `ctx+0x34`).
+- **Gemessen:** Saaten 1, 41, 51 ohne Meldung; Rolle gegen die Wand endet weiter bei z -371.
+- **Regression:** Index 15 und 27 je 50 s ohne Absturz.

@@ -313,6 +313,23 @@ static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
         if (said++ < 100000) fprintf(stderr, "[sweep] %s '%s' (%.1f %.1f) -> (%.1f %.1f): %s (%.1f %.1f)\n", tag, o->name,
                                  from[0], from[2], to[0], to[2], slid ? "geglitten" : "gestoppt", res[0], res[2]);
     }
+    if (hero && s_boff_set && bvalid && o->phys_last_safe_valid) {
+        /* PORT (1879), not read in the ROM: hemmed in between a rail and a wall
+         * the sphere stands still, and a growing or turning offset moves HIM --
+         * off the walkway (no ground at 7 units further back) or up onto one 109
+         * higher.  When the body point did not move, the offset alone may not
+         * take him to other ground: he stays, and the offset stays with him. */
+        float mx = res[0] - from[0], mz = res[2] - from[2];
+        if (mx * mx + mz * mz < 0.25f && from[0] == px && from[2] == pz) {
+            float nx = res[0] - ox, nz = res[2] - oz, g0, g1; int s0, s1;
+            if ((nx != o->phys_last_safe_x || nz != o->phys_last_safe_z) &&
+                asw_ground_probe(o->phys_last_safe_x, o->pos[1], o->phys_last_safe_z, &g0, &s0) &&
+                (!asw_ground_probe(nx, o->pos[1], nz, &g1, &s1) || fabsf(g1 - g0) > 20.0f)) {
+                ox = s_boff[0] = res[0] - o->phys_last_safe_x;
+                oz = s_boff[1] = res[2] - o->phys_last_safe_z;
+            }
+        }
+    }
     if (hero) { bprev[0] = res[0]; bprev[1] = res[2]; bvalid = 1; }
     if (hero) {   /* (1278) HH_BODY_LOG=<file>: the sphere centre per frame, in the
                    * format of .claude/work/flycast_walk/dcrec.py (body = centre + 20 y) */

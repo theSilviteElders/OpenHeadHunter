@@ -46,6 +46,18 @@ void hero_gait_tick(float x, float aim, int crouched, float g)
     else { s_run -= 0.3f * g; if (s_run < 0.01f) s_run = 0.0f; }
 }
 
+static int   s_sclip = -1, s_sup, s_srev;    /* (1852) the stair layer */
+static float s_sw, s_slen;
+static int   s_st_ground;                    /* (1850) the strafe mix */
+static float s_st_on, s_st_a;
+
+static float flat_cycles(void)
+{
+    float w = HERO_GAIT_WALK_CPS * s_walk;
+    return w + (HERO_GAIT_RUN_CPS - w) * s_run;
+}
+static float stair_cps(void) { return (145.0f + 45.0f * s_run) / 120.0f; }
+
 float hero_gait_speed(float walk_len, float run_len)
 {
     /* (1851) FUN_8c07e924 lerps pose and phase step by the weight, but the WAY by
@@ -53,13 +65,41 @@ float hero_gait_speed(float walk_len, float run_len)
      * square of ctx+0xe4.  Measured in the original (1065): step 0.0371 (e4 =
      * 0.785) goes with 4.5 units a tick; 7.55 * 0.785^2 = 4.7. */
     float w = HERO_GAIT_WALK_CPS * walk_len * s_walk * s_walk, r = HERO_GAIT_RUN_CPS * run_len;
-    return w + (r - w) * s_run * hero_gait_cycles() / HERO_GAIT_RUN_CPS;
+    float c = flat_cycles(), v = w + (r - w) * s_run * c / HERO_GAIT_RUN_CPS;
+    if (s_sw > 0.0f) {                                         /* (1852) */
+        float cs = stair_cps(), vs = cs * s_slen, m = c + (cs - c) * s_sw;
+        v = c > cs ? vs + (v - vs) * (1.0f - s_sw) * m / c : v + (vs - v) * s_sw * m / cs;
+    }
+    return v;
 }
 
 float hero_gait_cycles(void)
 {
-    float w = HERO_GAIT_WALK_CPS * s_walk;
-    return w + (HERO_GAIT_RUN_CPS - w) * s_run;
+    float c = flat_cycles();
+    return c + (stair_cps() - c) * s_sw;
+}
+
+int hero_gait_stairs_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_STAIRS_LAYER"); on = !(e && e[0] == '0'); }
+    return on && hero_gait_on();
+}
+
+void hero_gait_stairs(int clip, float len, float slope, int up, int crouched)
+{
+    s_sclip = clip; s_slen = len; s_sup = up; s_sw = 0.0f; s_srev = 0;
+    if (clip < 0 || crouched) return;
+    float f = s_walk, side = 0.0f;
+    if (s_st_on > 0.0f) { f = s_walk * cosf(s_st_a); side = fabsf(s_walk * sinf(s_st_a)); if (s_st_ground) f = 0.0f; }
+    s_srev = f < 0.0f;
+    f = f >= 0.0f ? f * (0.7f + 0.3f * (1.0f - (side < 0.1f ? 0.0f : side))) : -f * 0.7f;
+    s_sw = slope * f * (1.0f - 0.5f * s_run);
+    if (s_sw > 1.0f) s_sw = 1.0f;
+    if (getenv("HH_HERO_GAIT_TRACE") && s_sw > 0.0f) {
+        static int n = 0;
+        if ((n++ % 15) == 0) fprintf(stderr, "[gait] Treppe %s%s: Gewicht %.2f (Gefaelle %.2f, Rennen %.2f)\n", up ? "auf" : "ab", s_srev ? " rueckwaerts" : "", s_sw, slope, s_run);
+    }
 }
 
 void hero_gait_set_clips(int walk, int stand) { s_clip_walk = walk; s_clip_stand = stand; }
@@ -95,8 +135,8 @@ static float s_last_phase;
 float hero_gait_last_phase(void) { return s_last_phase; }
 void  hero_gait_note(const GameObject *o) { s_last_phase = hero_gait_phase(o); }
 
-static int   s_st_clip[5] = { -1, -1, -1, -1, -1 }, s_st_ground, s_st_diag, s_st_grev, s_st_drev, s_st_side;
-static float s_st_on, s_st_w, s_f0, s_f_prev;
+static int   s_st_clip[5] = { -1, -1, -1, -1, -1 }, s_st_diag, s_st_grev, s_st_drev, s_st_side;
+static float s_st_w, s_f0, s_f_prev;
 static int   s_f4;
 int hero_gait_strafe_ground(void) { return s_st_ground; }
 int hero_gait_strafe_diag(void)   { return s_st_diag; }
@@ -109,6 +149,7 @@ float hero_gait_strafe(int on, float a, const int clips[5], const GameObject *o,
     if (!on) { s_st_on -= 0.2f * g; if (s_st_on < 0.0f) s_st_on = 0.0f; return 0.0f; }
     s_st_on += 0.2f * g; if (s_st_on > 1.0f) s_st_on = 1.0f;
     for (int i = 0; i < 5; i++) s_st_clip[i] = clips[i];
+    s_st_a = a;
     float aa = fabsf(a), q = 0.78539816f, f;
     s_st_ground = aa > q && aa < 3.0f * q;
     s_st_grev = s_st_ground ? a < 0.0f : aa >= 3.0f * q;
@@ -139,6 +180,13 @@ float hero_gait_strafe(int on, float a, const int clips[5], const GameObject *o,
                                      s_st_drev ? " rueckwaerts" : "", s_st_w, s_f0, p);
     }
     return s_st_w;
+}
+
+static int gait_plays(const GameObject *o)
+{
+    if (o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return 0;
+    const char *n = o->anim->clips[o->anim_clip].name;
+    return strncasecmp(n, "RUN", 3) == 0 || strncasecmp(n, "WALK", 4) == 0 || (strncasecmp(n, "STRAFE", 6) == 0 && !strstr(n, "WALL"));
 }
 
 static int gait_sample(const GameObject *o, int slot, int ci, float p, int rev, float q[4])
@@ -179,7 +227,7 @@ static int layers(const GameObject *o, float *walk, float *stand, float *phase)
     return *walk > 0.0f || *stand > 0.0f;
 }
 
-void hero_gait_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw)
+static void flat_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw)
 {
     float w, st, p, q[4];
     if (slot >= 0 && s_st_on > 0.0f && hero_gait_on() && obj && obj->anim &&
@@ -210,7 +258,37 @@ void hero_gait_bone(const GameObject *obj, int slot, float *qx, float *qy, float
     *qx = cur[0]; *qy = cur[1]; *qz = cur[2]; *qw = cur[3];
 }
 
+static int is_hero(const GameObject *o)
+{
+    int ps = asb_get_player_slot();
+    return o && o->anim && ps >= 0 && objman_get(objman_get_global(), ps) == o && gait_plays(o);
+}
+
+void hero_gait_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw)
+{
+    flat_bone(obj, slot, qx, qy, qz, qw);
+    float q[4], out[4], cur[4] = { *qx, *qy, *qz, *qw };
+    if (slot < 0 || s_sw <= 0.0f || !hero_gait_stairs_on() || !is_hero(obj) ||
+        !gait_sample(obj, slot, s_sclip, hero_gait_phase(obj), s_srev, q)) return;
+    pose_slerp(out, cur, q, s_sw);
+    *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+}
+
+static float flat_hip(const GameObject *obj, float h);
 float hero_gait_hip(const GameObject *obj, float h)
+{
+    h = flat_hip(obj, h);
+    if (s_sw <= 0.0f || !hero_gait_stairs_on() || !is_hero(obj) || s_sclip < 0 || s_sclip >= obj->anim->clip_count) return h;
+    const AoaClip *c = &obj->anim->clips[s_sclip];
+    if (!c->height_track || c->frame_count < 2) return h;
+    int f = (int)(hero_gait_frac(c->name, c->frame_count, hero_gait_phase(obj), s_srev) * (float)c->frame_count);
+    if (f >= c->frame_count) f = c->frame_count - 1;
+    float hs = c->height_track[f];
+    if (!s_srev) hs += (s_sup ? -42.0f : 42.0f) * (float)(f == 0 ? c->frame_count - 1 : f - 1) / (float)(c->frame_count - 1);
+    return h + (hs - h) * s_sw;
+}
+
+static float flat_hip(const GameObject *obj, float h)
 {
     float w, st, p;
     if (!layers(obj, &w, &st, &p)) return h;

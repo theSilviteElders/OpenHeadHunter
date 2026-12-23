@@ -64,3 +64,6 @@ const char *hero_stairs_tick(const struct GameObject *o, float dt)
     if (g_steep == 0.0f) return NULL;
     return g_dir < 0.0f ? "WALK_STAIRS_UP" : "WALK_STAIRS_DOWN";
 }
+
+float hero_stairs_steep(void) { return g_steep; }
+float hero_stairs_dir(void)   { return g_dir; }

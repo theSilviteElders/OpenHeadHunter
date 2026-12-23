@@ -80712,7 +80712,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Vorher:** halber Stick 60 u/s, unter Vollausschlag nie schneller als 120, bei Vollausschlag schlagartig 538; beim Loslassen stand Jack sofort.
 - **Gebaut:** `src/hero_gait.c/.h`. RUN trägt die Pose, WALK liegt mit 1 − `+0xec` darüber, STAND mit 1 − `+0xe4`, alles auf einer Phase; Hüfthöhe und Schrittlautstärke folgen. Seitschritte beim Zielen mit der Weglänge ihres Clips, Wandgleiten 229/220 u/s. SHIFT an der Tastatur = halber Stick. `HH_HERO_GAIT_OLD=1` = alt.
 - **Gemessen** (Index 22, Stick voll / 0,7 / 0,45): 568 / 345 / 162 u/s, nach dem Loslassen etwa eine Drittelsekunde Auslauf. Posen in allen drei Stufen im Bild angesehen.
-- **Offen:** Das Mischen der Treppenclips (Rate 145..190, 0x8c10d582) ist nicht gebaut, sie laufen mit der Gangrate. Der Faktor 1,5 − 0,5·`+0xfc` (792) gehört zum Drehschritt in der Hocke, nicht zum Gehen, und ist hier entfallen.
+- Treppen: siehe (1852). Der Faktor 1,5 − 0,5·`+0xfc` (792) gehört zum Drehschritt in der Hocke, nicht zum Gehen, und ist hier entfallen.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
 
 ## (1850) Eine Gangphase für alle Clips (Synchronnummern) und stufenloses Gehen in jede Richtung mit Waffe (FUN_8c07ec14, 0x8c10c8e8..0x8c10d342). Schließt die offene Frage aus (1132)
@@ -80732,3 +80732,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Beleg im Original:** Takt 0,0371 aus (1065) heißt `+0xe4` = 0,785, also 7,55 · 0,785² = 4,7 je Bild; gemessen 4,5. Der offene Rest aus (1849) ist damit geklärt.
 - **Gebaut:** `hero_gait_speed()`, ebenso Wandgleiten. Beim Seitwärtsgehen ging der Stickbetrag zusätzlich über die Richtung ein; behoben.
 - **Gemessen** (Index 22, Stick 0,45 / 0,7 / 1): 116 / 337 / 567 u/s, beim Zielen mit 0,7: 103.
+
+## (1852) Treppenclips liegen als Schicht über dem Gang, statt ihn zu ersetzen (0x8c10d454..0x8c10d9d8)
+
+- **ROM:** Gewicht = |`ctx+0xd8`| · `+0xdc` · Vorwärtsanteil · (1 − 0,5 · `+0xec`). Vorwärtsanteil = `+0xe4` · (0,7 + 0,3 · (1 − |Seite|)), rückwärts 0,7 · |`+0xe4`| mit dem `_AIR`-Clip rückwärts, zwischen 45° und 135° und geduckt 0. Takt 145 bis 190 / 120 je nach Rennwert. Die Hüftspur der Vorwärtsclips enthält 42 Anstieg je Durchlauf, der herausgerechnet wird (−42 auf, +42 ab).
+- **Vorher:** Der Port spielte auf jeder Schräge nur den Treppenclip, auch im vollen Lauf. Seit (1850) fehlte zudem der Rückwärtsclip aus (1135).
+- **Gebaut:** `hero_gait_stairs()` in `hero_gait.c`, `hero_stairs_steep/dir()`. `HH_STAIRS_LAYER=0` = alt.
+- **Gemessen** (Index 23): hoch gerannt Gewicht 0,5 und 333 u/s, danach eben wieder 567; rückwärts hinunter mit Waffe Gewicht 0,7 und 114 u/s. Beide im Bild angesehen.
+- **Regression (1851)/(1852):** Index 11, 15, 27 je 50 s und Angela (Disc 2, Index 59) ohne Absturz.

@@ -65,6 +65,16 @@ void  hero_gait_note(const struct GameObject *o);
 float hero_gait_strafe(int on, float a, const int clips[5], const struct GameObject *o, float g);
 int   hero_gait_strafe_ground(void);           /* 0 WALK, 1 STRAFE_RIGHT */
 int   hero_gait_strafe_diag(void);             /* 2..4, the clip that leads */
+
+/* (1852) THE STAIRS ARE A LAYER over whatever he does (0x8c10d454..0x8c10d9d8):
+ * weight = |ctx+0xd8| * ctx+0xdc * fwd * (1 - 0.5 * ctx+0xec), fwd = ctx+0xe4 *
+ * (0.7 + 0.3 * (1 - |side|)) ahead, 0.7 * |ctx+0xe4| backwards (then the _AIR
+ * clip, reversed), 0 between 45 and 135 degrees and crouched; its rate is
+ * 145 -> 190 / 120 by ctx+0xec.  The hip track of the forward clips carries the
+ * climb of 42 a cycle, which is taken out (-42 up, +42 down).  The port played
+ * the stair clip alone.  clip -1 = level.  HH_STAIRS_LAYER=0 = alt. */
+int   hero_gait_stairs_on(void);
+void  hero_gait_stairs(int clip, float len, float slope, int up, int crouched);
 #define HERO_GAIT_WALK_CPS (170.0f / 120.0f)
 #define HERO_GAIT_RUN_CPS  (190.0f / 120.0f)
 #endif

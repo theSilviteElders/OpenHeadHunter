@@ -3587,6 +3587,18 @@ static int level_scene_update(float dt)
             /* (1067) the slope of the GBSP ground picks the stair clips */
             static const char *jack_was_stairs = NULL;
             const char *stairs = hero_stairs_tick(player, dt);
+            if (hero_gait_stairs_on()) {                   /* (1852) a layer, not a clip of its own */
+                int up = hero_stairs_dir() < 0.0f, ci = -1;
+                const char *sn = NULL;
+                if (stairs && moving) {
+                    float ddx = jack_strafe_dir[0], ddz = jack_strafe_dir[1], yy = player->rot[1];
+                    int back = jack_strafe_mode() && ddx * -sinf(yy) + ddz * -cosf(yy) < 0.0f;
+                    sn = up ? (back ? "WALK_STAIRS_UP_AIR" : "WALK_STAIRS_UP") : (back ? "WALK_STAIRS_DOWN_AIR" : "WALK_STAIRS_DOWN");
+                    ci = jack_clip_index(player, sn);
+                }
+                hero_gait_stairs(ci, sn ? jack_cycle_len(player, sn) : 0.0f, fabsf(hero_stairs_dir()) * hero_stairs_steep(), up, crouched);
+                stairs = NULL;
+            }
             int stairs_changed = moving && !crouched && stairs != jack_was_stairs;
             {   /* (1133) a new strafe sector re-picks the clip too */
                 static const char *was_sc = NULL; int rv = 0;

@@ -28,5 +28,7 @@ struct GameObject;
 const char *hero_stairs_tick(const struct GameObject *hero, float dt);
 
 void hero_stairs_reset(void);
+float hero_stairs_steep(void);   /* ctx+0xdc */
+float hero_stairs_dir(void);     /* ctx+0xd8 */
 
 #endif

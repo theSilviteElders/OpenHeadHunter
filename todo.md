@@ -80740,3 +80740,12 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** `hero_gait_stairs()` in `hero_gait.c`, `hero_stairs_steep/dir()`. `HH_STAIRS_LAYER=0` = alt.
 - **Gemessen** (Index 23): hoch gerannt Gewicht 0,5 und 333 u/s, danach eben wieder 567; rückwärts hinunter mit Waffe Gewicht 0,7 und 114 u/s. Beide im Bild angesehen.
 - **Regression (1851)/(1852):** Index 11, 15, 27 je 50 s und Angela (Disc 2, Index 59) ohne Absturz.
+
+## (1853) Bossgang mit ROM-Raten: Greywolf, Ramirez, Adam2 (offen aus (1700))
+
+- **ROM:** Zyklen je Sekunde Gang / Lauf: Greywolf 174 / 240 durch 120 (0x8c06a89c, 0x8c06ac1c), Ramirez 108 / 204 (0x8c06d708, 0x8c06d7f4), Adam2 92,8 ohne Lauf (0x8c05f8c0). Clips: .AAD-Platz 1 (Gang) und 6 (Lauf), kein eigener Waffengang. Sonst wie die Fußsoldaten.
+- **Vorher:** Clips mit 30 Bildern/s, Greywolf ging 153 und lief 545 u/s.
+- **Gebaut:** `k_boss_gait` in `asb_api.c`. `HH_BOSS_RATE=0` = alt, `HH_BOSS_GAIT_TRACE=1` = Spur. Gladiator, Adam1 und Adam3 haben eigenen Code.
+- **Gemessen** (Index 16, `HH_FORCE_IN_PLAY=0`): Greywolf geht 237 und läuft 473 u/s (Laufanteil 0,55 bei Tempo 1,55).
+- **Nicht gelaufen:** Ramirez und Adam2 gingen im Test nicht.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

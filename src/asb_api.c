@@ -11973,11 +11973,29 @@ static int asb_enemy_gait_mix_on(void)
     return on;
 }
 static const float k_gait_rate[3] = { 90.0f / 120.0f, 146.0f / 120.0f, 212.5f / 120.0f };
+/* (1853) the bosses the same way, .AAD rows 1 (walk) and 6 (run), no weapon walk:
+ * Greywolf 174 / 240 (0x8c06a89c, 0x8c06ac1c), Ramirez 108 / 204 (0x8c06d708,
+ * 0x8c06d7f4), Adam2 92.8 (0x8c05f8c0).  HH_BOSS_RATE=0 = alt (their clips' fps).
+ * Gladiator, Adam1 and Adam3 have their own code. */
+static const struct { int walk, run; float rate[3]; } k_boss_gait[3] = {
+    { 1, 6, { 174.0f / 120.0f, 0.0f, 240.0f / 120.0f } }, { 1, 6, { 108.0f / 120.0f, 0.0f, 204.0f / 120.0f } },
+    { 1, -1, { 92.8f / 120.0f, 0.0f, 0.0f } } };
+static int asb_boss_gait_row(const AsbEnemySpawn *e)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_BOSS_RATE"); on = !(v && v[0] == '0'); }
+    return !on ? -1 : e->behaviour == 1 ? 0 : e->behaviour == 2 ? 1 : e->behaviour == 5 ? 2 : -1;
+}
+static float asb_gait_rate(const AsbEnemySpawn *e, int k)
+{
+    int b = asb_boss_gait_row(e);
+    return b < 0 ? k_gait_rate[k] : k_boss_gait[b].rate[k];
+}
 
 /* which of the three the object plays now, -1 = none */
 static int asb_enemy_gait_base(const AsbEnemySpawn *e, const GameObject *o)
 {
-    if (!asb_enemy_gait_mix_on() || e->behaviour != 0 || !e->gait_tried || !o || !o->anim || o->anim_frozen ||
+    if (!asb_enemy_gait_mix_on() || (e->behaviour != 0 && asb_boss_gait_row(e) < 0) || !e->gait_tried || !o || !o->anim || o->anim_frozen ||
         o->anim_reverse || o->anim_once || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return -1;
     for (int k = 0; k < 3; k++)
         if (e->gait_clip[k][0] && strcasecmp(o->anim->clips[o->anim_clip].name, e->gait_clip[k]) == 0) return k;
@@ -12005,11 +12023,11 @@ static float asb_enemy_gait_mix(const AsbEnemySpawn *e, const GameObject *o, flo
     int b = asb_enemy_gait_base(e, o), k = 0;
     if (b < 0) return 0.0f;
     const AoaClip *cb = &o->anim->clips[o->anim_clip];
-    float w = 0.0f, step = k_gait_rate[b], v = asb_enemy_clip_path_len(cb) * step;
+    float w = 0.0f, step = asb_gait_rate(e, b), v = asb_enemy_clip_path_len(cb) * step;
     const AoaClip *cl = asb_enemy_gait_layer(e, o, b, &w, &k);
     if (cl) {
-        float vl = asb_enemy_clip_path_len(cl) * k_gait_rate[k];
-        float wr = b == 2 ? 1.0f - w : w, sr = k_gait_rate[2], sw = b == 2 ? k_gait_rate[k] : step;
+        float vl = asb_enemy_clip_path_len(cl) * asb_gait_rate(e, k);
+        float wr = b == 2 ? 1.0f - w : w, sr = asb_gait_rate(e, 2), sw = b == 2 ? asb_gait_rate(e, k) : step;
         float vr = b == 2 ? v : vl, vw = b == 2 ? vl : v;
         step = sw + wr * (sr - sw);
         v = vw + wr * step / sr * (vr - vw);
@@ -12019,13 +12037,14 @@ static float asb_enemy_gait_mix(const AsbEnemySpawn *e, const GameObject *o, flo
 }
 static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
 {
-    if (!asb_enemy_gait_mix_on() || e->behaviour != 0 || !o || !o->anim) return;
+    if (!asb_enemy_gait_mix_on() || (e->behaviour != 0 && asb_boss_gait_row(e) < 0) || !o || !o->anim) return;
     if (!e->gait_tried) {
         e->gait_tried = 1;
         const char *model = asb_named_res_ahf_path(e->res_handle);
         static const int k_idx[3] = { 2, 3, 8 };
         for (int k = 0; k < 3; k++) {
-            const char *path = model ? objtype_find_clip_index_t(e->res_handle, model, k_idx[k]) : NULL;
+            int bg = asb_boss_gait_row(e), row = bg < 0 ? k_idx[k] : k == 0 ? k_boss_gait[bg].walk : k == 2 ? k_boss_gait[bg].run : -1;
+            const char *path = model && row >= 0 ? objtype_find_clip_index_t(e->res_handle, model, row) : NULL;
             e->gait_clip[k][0] = 0;
             if (!path || !strstr(path, k < 2 ? "WALK" : "RUN")) continue;
             snprintf(e->gait_path[k], sizeof e->gait_path[k], "%s", path);
@@ -12072,7 +12091,9 @@ static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
         if (e->gait_clip[k][0] && asb_enemy_clip_index(o, e->gait_clip[k]) < 0) obj_append_anim_clip(o, e->gait_path[k]);
     const AoaClip *c = &o->anim->clips[o->anim_clip];
     float cyc = 0.0f;
-    asb_enemy_gait_mix(e, o, &cyc);
+    float bv = asb_enemy_gait_mix(e, o, &cyc);
+    if (e->behaviour != 0 && getenv("HH_BOSS_GAIT_TRACE") && (unsigned)kmyGetFrameCount() % 30u == 0u)
+        fprintf(stderr, "[bossgang] Klasse %d %s: %.2f Zyklen/s, %.0f u/s, Laufanteil %.2f (%s / %s)\n", e->behaviour, c->name, cyc, bv, e->gait_wr, e->gait_clip[0], e->gait_clip[2]);
     if (cyc > 0.0f && c->fps > 0) o->anim_rate = cyc * (float)c->frame_count / (float)c->fps;
 }
 static float asb_enemy_gait_phase(const GameObject *o)

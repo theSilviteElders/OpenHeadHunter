@@ -78,6 +78,7 @@ int glow_pool_add(int obj, int lightmap, float radius, float uv_scale,
         s->active   = 1;                          /* +0x00 */
         s->obj      = obj;                        /* +0x04 */
         s->age      = 0;                          /* +0x22 */
+        s->gun      = 0;                          /* (1833) */
         s->life     = (int)(unsigned short)life;  /* +0x20, ebenfalls u16 */
         s->rate     = rate;                       /* +0x24 */
         s->accel    = accel;                      /* +0x28 */
@@ -115,10 +116,14 @@ int glow_lightmap_named(const char *name)
     return name && g_lightmap_count < GLOW_LIGHTMAP_MAX ? glow_lightmap_load(name) : -1;
 }
 
-void glow_muzzle(const float pos[3], float peak, int life)
+int asb_object_muzzle(int slot, float pos[3]);
+void glow_muzzle(int owner, const float pos[3], float peak, int life)
 {
     int map = glow_lightmap_named("LightMap");
-    if (map >= 0) glow_pool_add_at(pos, map, 300.0f, 0.002f, life, 40.0f * peak, -5.0f * peak, peak / 6.0f);
+    int i = map >= 0 ? glow_pool_add_at(pos, map, 300.0f, 0.002f, life, 40.0f * peak, -5.0f * peak, peak / 6.0f) : -1;
+    static int stay = -1;
+    if (stay < 0) { const char *e = getenv("HH_MUZZLE_LIGHT_STAY"); stay = e && e[0] == '1'; }
+    if (i >= 0 && !stay) g_slot[i].gun = owner + 1;       /* (1833) */
 }
 
 int glow_pool_add_seconds(int obj, int lightmap, float radius, float uv_scale,
@@ -148,7 +153,7 @@ void glow_pool_tick(void)
             float p[3];
             if (s->obj >= 0 && g_pos_fn && g_pos_fn(s->obj, p)) {
                 s->pos[0] = p[0]; s->pos[1] = p[1]; s->pos[2] = p[2];
-            }
+            } else if (s->gun > 0 && asb_object_muzzle(s->gun - 1, p)) memcpy(s->pos, p, sizeof p);
             s->value += s->rate;
             s->rate  += s->accel;
             if (0.0f > s->value) s->value = 0.0f;

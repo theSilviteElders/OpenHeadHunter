@@ -449,7 +449,7 @@ void player_fire_tick(int pressed)
         float m[12];
         if (w != 0 && (w < 7 || w > 9) && hero_weapon_muzzle(pl, m)) {
             float at[3] = { m[3], m[7], m[11] };
-            glow_muzzle(at, 1.0f, life);
+            glow_muzzle(slot, at, 1.0f, life);
             muzzle_light(slot, at, rgb, 1.0f, 0, 0, life);
         }
     }

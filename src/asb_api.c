@@ -12923,7 +12923,7 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
          * flash light; colour, peak, ticks = row +0x2c, +0x38, +0x3c, the same
          * in all three rows */
         static const float rgb[3] = { 1.0f, 0.847f, 0.0f };
-        glow_muzzle(muzzle, 1.0f, 5);
+        glow_muzzle(e->object, muzzle, 1.0f, 5);
         muzzle_light(e->object, muzzle, rgb, 1.0f, 0, 0, 5);
     }
     asb_enemy_weapon_flame(e, o, 1);                       /* (1076) 0x8c0680c4 */

@@ -89,6 +89,7 @@ typedef struct {
     int   age;         /* +0x22 */
     float rate;        /* +0x24 */
     float accel;       /* +0x28 */
+    int   gun;         /* (1833) port: obj slot + 1 whose muzzle it follows; the DC keeps the matrix pointer in +0x04 */
 } GlowSlot;
 
 /* FUN_8c0958e4. */
@@ -129,7 +130,7 @@ int  glow_pool_add_at(const float pos[3], int lightmap, float radius, float uv_s
 /* (1751) life 1, made anew every tick by the ROM: refreshes its own slot. */
 int  glow_pool_keep(int obj, int lightmap, float radius, float uv_scale, float value);
 int  glow_lightmap_named(const char *name);      /* look up, else load; -1 = full */
-void glow_muzzle(const float pos[3], float peak, int life);   /* 0x8c067fd0..0x8c068018, 0x8c1007b6..0x8c1007fe */
+void glow_muzzle(int owner, const float pos[3], float peak, int life);   /* 0x8c067fd0..0x8c068018, 0x8c1007b6..0x8c1007fe */
 
 void glow_pool_tick(void);
 

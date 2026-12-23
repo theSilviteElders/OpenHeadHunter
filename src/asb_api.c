@@ -10229,6 +10229,7 @@ typedef struct {
     int   weapon_ready;         /* (664) subgoal 7 Ready Weapon: STAND_WEAPON / WALK_WEAPON clips */
     int   run;                  /* (664) combat goals run (_RUN clip) instead of walking */
     char  stand_clip[128];      /* the idle clip from the spawn, to come back to after sitting */
+    int   fire_line;            /* (1824) enemy+0xf0 (crouching +0xf4), the line of FIRE, on the same slot */
     int   los_cached;           /* (823) enemy+0xe8, the sight line, refreshed on the enemy's 8-tick slot */
     int   sphere_cached;        /* (823) enemy+0xec, the sight sphere, same slot */
     uint32_t perc_acc;          /* (824) perception ORed over the frames between two AI ticks */
@@ -10653,7 +10654,7 @@ int asb_checkpoint_restore(void)
         /* (1800) FUN_8c056dd8: enemy+0xe8/+0xec = 0, the cached sight line
          * and sphere.  Kept, they "saw" the hero from the spawn point until
          * the enemy's next 8-tick scan.  HH_CK_SIGHT_OLD=1 = old. */
-        if (!getenv("HH_CK_SIGHT_OLD")) { e->los_cached = 0; e->sphere_cached = 0; }
+        if (!getenv("HH_CK_SIGHT_OLD")) { e->los_cached = 0; e->sphere_cached = 0; e->fire_line = 0; }
         if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
         reset++;
     }
@@ -12140,8 +12141,47 @@ static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
 }
 
 /* per frame: +0xd0, the aim pose spring and +0x23c */
+/* ai+0x310 == 0: the gun is against a wall, see (1530) */
+static int asb_enemy_gun_wall(const AsbEnemySpawn *e, const GameObject *o)
+{
+    float ux, uz, yaw = e->yaw_init ? e->yaw_cur : o->rot[1];
+    obj_forward_from_yaw(yaw, &ux, &uz);
+    float a[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
+    float b[3] = { o->pos[0] + ux * 100.0f, o->pos[1] + 50.0f, o->pos[2] + uz * 100.0f };
+    ActHit h; memset(&h, 0, sizeof h);
+    return asb_dec_query_segment_rom(a, b, 1, 0x1000u, &h) != 0;
+}
+/* (1824) THE LINE OF FIRE enemy+0xf0 / +0xf4, FUN_8c01e0c4: from a fixed
+ * point of the body where the gun is held, standing (+0xf8) or crouching
+ * (+0x104), set by weapon in the constructor (0x8c0574ea..0x8c0575d4), to
+ * the hero's record (hip + 40) against _dec, mask 0x1000.  0 at once while
+ * the gun is against a wall.  Get_Within_Firing_Range (0x8c0dd84e) and the
+ * Normal Attack (0x8c06445c) want it BESIDE the sight line, which starts at
+ * the eyes: an enemy who sees Jack over an edge his gun does not clear
+ * moves on instead of shooting into it.  HH_FIRE_LINE_OLD=1 = alt (always). */
+static int asb_enemy_fire_line(int i, const AsbEnemySpawn *e, const GameObject *o, const GameObject *pl)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_FIRE_LINE_OLD"); old = (v && v[0] == '1'); }
+    int w = asb_enemy_weapon_raw(e);
+    if (old || e->behaviour != 0 || w < 1 || w > 3) return 1;
+    int wall = asb_enemy_gun_wall(e, o), clear = 0;
+    if (!wall) {
+        float lx = w == 1 ? -7.0f : -25.0f, ly = e->ap_crouched ? 70.0f : w == 1 ? 145.0f : w == 2 ? 100.0f : 138.0f, lz = -80.0f;
+        float y = e->yaw_init ? e->yaw_cur : o->rot[1], c = cosf(y), n = sinf(y);
+        float a[3] = { o->pos[0] + lx*c + lz*n, o->pos[1] + ly, o->pos[2] - lx*n + lz*c };
+        float b[3] = { pl->pos[0], pl->pos[1] + hero_hip_height() + 40.0f, pl->pos[2] };
+        ActHit h; memset(&h, 0, sizeof h);
+        clear = !asb_dec_query_segment_rom(a, b, 1, 0x1000u, &h);
+    }
+    if (clear != e->fire_line && getenv("HH_FIRE_LINE_TRACE"))
+        fprintf(stderr, "[ai] Gegner %d Schusslinie %d (Wand %d, Sicht im vorigen Raster %d/%d, Ziel %d, hockt %d, Bild %u) bei (%.0f %.0f %.0f)\n", i, clear, wall,
+                e->los_cached, e->sphere_cached, e->dir.goal, e->ap_crouched, (unsigned)kmyGetFrameCount(), o->pos[0], o->pos[1], o->pos[2]);
+    return clear;
+}
 static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
 {
+    if (pl && asb_enemy_scan_due(i)) e->fire_line = asb_enemy_fire_line(i, e, o, pl);   /* (1824) */
     (void)i;
     float ticks = projectile_last_dt() * asb_tick_hz();
     e->aim_full = e->aim_up >= 1.0f;                     /* (1822) */
@@ -14569,12 +14609,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
             static int mold = -1;
             if (mold < 0) { const char *v = getenv("HH_MUZZLE_WALL_OLD"); mold = (v && v[0] == '1'); }
             if (!mold) {
-                float ux, uz, yaw = e->yaw_init ? e->yaw_cur : o->rot[1];
-                obj_forward_from_yaw(yaw, &ux, &uz);
-                float a0[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };
-                float b0[3] = { o->pos[0] + ux * 100.0f, o->pos[1] + 50.0f, o->pos[2] + uz * 100.0f };
-                ActHit mh; memset(&mh, 0, sizeof mh);
-                if (asb_dec_query_segment_rom(a0, b0, 1, 0x1000u, &mh)) {
+                if (asb_enemy_gun_wall(e, o)) {
                     e->fire_pend = 0;
                     if (getenv("HH_ENEMY_SHOT_TRACE"))
                         fprintf(stderr, "[asb] enemy %d Fire ohne Schuss: Waffe an der Wand (ai+0x310 = 0)\n", c->idx);
@@ -15367,7 +15402,7 @@ void asb_laser_render(void)
  * sonst A* (FUN_8c01e5d2) zum AKTUELLEN Heldenort 0x8c2e1a64 -- von Knoten
  * zu Knoten; liefert die Suche den eigenen Knoten, endet der Schritt (kein
  * gerades Endstueck), bei -1 Fehlschlag +0x148.
- * Im Port: +0xf0 ist nicht modelliert (als gesetzt genommen). Die
+ * Im Port: +0xf0 = fire_line, seit (1824). Die
  * Waffenart ist record+0x22 aus API[172] (asb_enemy_weapon): 2 = Wp_Spas,
  * die Schrotflinte, bekommt 320 (930). Kontrollarm HH_GOAL2=0 = der alte
  * FindHero-Ersatz. */
@@ -16000,7 +16035,10 @@ static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObj
     }
     float range = (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
                    g_asb_enemy_profiles[e->profile].weapon == 2) ? ENEMY_FIRING_RANGE_SPAS : ENEMY_FIRING_RANGE;
-    if (d < range && e->los_cached && e->sphere_cached) {
+    if (d < range && e->los_cached && e->sphere_cached && !e->fire_line && getenv("HH_FIRE_LINE_TRACE") && asb_enemy_scan_due(i))
+        fprintf(stderr, "[ai] Gegner %d sieht Jack, aber die Waffe nicht: rueckt nach (%.0f weit, Bild %u) bei (%.0f %.0f)\n", i, d,
+                (unsigned)kmyGetFrameCount(), o->pos[0], o->pos[2]);
+    if (d < range && e->los_cached && e->sphere_cached && e->fire_line) {   /* (1824) +0xf0 */
         if (e->g2_approach) {                      /* (970) Get_Within fertig: die Schlangen sind leer */
             e->g2_approach = 0;
             if (getenv("HH_AP_TRACE"))

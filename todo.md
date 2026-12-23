@@ -80461,3 +80461,19 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Startpunkt (−4954, −32, 29169), Wand 95 entfernt: Gier 0 → „an der Wand: gesenkt“, Gier 3,14 → bleibt oben.
   - Regression 11/15/27 err=0.
 - **Nicht gebaut:** die erste Probe derselben Funktion (0x8c10ef82, 90 nach vorn auf Hüfthöhe, Maske 0x1000). Sie leitet den Schleichangriff ein (`ctx+0x29c`, Clips 74/75); ob der Port sie anders abdeckt, ist nicht geprüft.
+
+## (1824) Schusslinie der Gegner `gegner+0xf0` neben der Sichtlinie (FUN_8c01e0c4), bisher „als gesetzt genommen“
+
+- **ROM:** `FUN_8c058dcc` prüft sie alle 8 Takte, ein Raster nach der Sicht. Start ist ein fester Punkt im Körperraum dort, wo die Waffe gehalten wird; Ziel ist Jacks Satz (Hüfte + 40); `_dec`-Baum, Maske 0x1000. Liegt die Waffe an einer Wand (`ai+0x310` = 0, (1530)), ist sie sofort 0.
+
+  | Waffe | stehend `+0xf8` (→ `+0xf0`) | hockend `+0x104` (→ `+0xf4`) |
+  |---|---|---|
+  | 1 Pistole | (−7, 145, −80) | (−7, 70, −80) |
+  | 2 Spas | (−25, 100, −80) | (−25, 70, −80) |
+  | 3 MP5 | (−25, 138, −80) | (−25, 70, −80) |
+
+  `Get_Within_Firing_Range` (0x8c0dd84e) und der Normal Attack verlangen sie zusätzlich zur Sicht, die an den Augen beginnt. Wer Jack über eine Kante sieht, an der seine Waffe nicht vorbeikommt, rückt nach.
+- **Gebaut (`asb_api.c`):** `asb_enemy_gun_wall()` (aus (1530) herausgelöst), `asb_enemy_fire_line()`, Bedingung im Normal Attack. `HH_FIRE_LINE_OLD=1` = alt, Spur `HH_FIRE_LINE_TRACE=1`.
+- **Gemessen:** Katalog 29, 676 Schüsse: 4 Mal „sieht Jack, aber die Waffe nicht“, jeweils nur ein Raster lang, danach geht der Kampf weiter. In 20 ändert sich nichts (134 Schüsse in beiden Armen), in 12 und 22 kam der Fall nicht vor. Regression 11/12/15/16/27/32/47/52 err=0 (52 = S14_FA hat keine `.ASW`, wie zuvor).
+- **Port-Näherungen:** Der Port rechnet Sicht und Schusslinie im selben Raster. Höhenbezug ist der Boden unter dem Gegner (`ai+0x50` so gelesen).
+- **Nicht gebaut:** `+0x4ca0`/`+0x4ca4` (ein Kamerad steht in der Schusslinie, `FUN_8c05b92a`): Das ROM weicht dann über `FUN_8c01f7c0` aus.

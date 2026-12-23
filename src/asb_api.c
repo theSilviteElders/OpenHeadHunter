@@ -10229,6 +10229,10 @@ typedef struct {
     int   weapon_ready;         /* (664) subgoal 7 Ready Weapon: STAND_WEAPON / WALK_WEAPON clips */
     int   run;                  /* (664) combat goals run (_RUN clip) instead of walking */
     char  stand_clip[128];      /* the idle clip from the spawn, to come back to after sitting */
+    int   mate, mate_side;      /* (1826) enemy+0x4ca0 (+0x4ca4 crouching): a comrade in the line of fire; +0x4ca8 */
+    int   side_on, side_left;   /* (1826) the sidestep Go_To of FUN_8c01f7c0: running, ticks left of 100 */
+    float side_pt[3];
+    int   g2_frames_last;       /* (1826) dir.frames of the last goal-2 tick: smaller now = the goal began anew */
     int   fire_line;            /* (1824) enemy+0xf0 (crouching +0xf4), the line of FIRE, on the same slot */
     int   los_cached;           /* (823) enemy+0xe8, the sight line, refreshed on the enemy's 8-tick slot */
     int   sphere_cached;        /* (823) enemy+0xec, the sight sphere, same slot */
@@ -10645,7 +10649,7 @@ int asb_checkpoint_restore(void)
             e->hp = g_asb_enemy_profiles[e->profile].ppf.max_health;
         e->reacting = 0; o->anim_once = 0;
         e->mag_drawn = 0; e->reload_on = 0;              /* (1075) a fresh weapon */
-        e->fire_delay = 0.0f; e->target_latch = 0; e->fire_pend = 0; e->aim_hold = 0; e->turn_kind = 0;   /* (1525)/(1512)/(1508)/(1818) */
+        e->fire_delay = 0.0f; e->target_latch = 0; e->fire_pend = 0; e->aim_hold = 0; e->turn_kind = 0; e->side_on = 0; e->mate = 0;   /* (1525)/(1512)/(1508)/(1818) */
         if (e->stand_clip[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
         if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
         e->walking = 0; e->walk_active = 0; e->nav_wp_valid = 0; e->patrol_idx = -2;
@@ -12151,6 +12155,12 @@ static int asb_enemy_gun_wall(const AsbEnemySpawn *e, const GameObject *o)
     ActHit h; memset(&h, 0, sizeof h);
     return asb_dec_query_segment_rom(a, b, 1, 0x1000u, &h) != 0;
 }
+static int asb_mate_line_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_MATE_LINE_OLD"); old = (v && v[0] == '1'); }
+    return old;
+}
 /* (1824) THE LINE OF FIRE enemy+0xf0 / +0xf4, FUN_8c01e0c4: from a fixed
  * point of the body where the gun is held, standing (+0xf8) or crouching
  * (+0x104), set by weapon in the constructor (0x8c0574ea..0x8c0575d4), to
@@ -12159,13 +12169,13 @@ static int asb_enemy_gun_wall(const AsbEnemySpawn *e, const GameObject *o)
  * Normal Attack (0x8c06445c) want it BESIDE the sight line, which starts at
  * the eyes: an enemy who sees Jack over an edge his gun does not clear
  * moves on instead of shooting into it.  HH_FIRE_LINE_OLD=1 = alt (always). */
-static int asb_enemy_fire_line(int i, const AsbEnemySpawn *e, const GameObject *o, const GameObject *pl)
+static int asb_enemy_fire_line(int i, AsbEnemySpawn *e, const GameObject *o, const GameObject *pl)
 {
     static int old = -1;
     if (old < 0) { const char *v = getenv("HH_FIRE_LINE_OLD"); old = (v && v[0] == '1'); }
     int w = asb_enemy_weapon_raw(e);
     if (old || e->behaviour != 0 || w < 1 || w > 3) return 1;
-    int wall = asb_enemy_gun_wall(e, o), clear = 0;
+    int wall = asb_enemy_gun_wall(e, o), clear = 0, mate = 0;
     if (!wall) {
         float lx = w == 1 ? -7.0f : -25.0f, ly = e->ap_crouched ? 70.0f : w == 1 ? 145.0f : w == 2 ? 100.0f : 138.0f, lz = -80.0f;
         float y = e->yaw_init ? e->yaw_cur : o->rot[1], c = cosf(y), n = sinf(y);
@@ -12173,7 +12183,18 @@ static int asb_enemy_fire_line(int i, const AsbEnemySpawn *e, const GameObject *
         float b[3] = { pl->pos[0], pl->pos[1] + hero_hip_height() + 40.0f, pl->pos[2] };
         ActHit h; memset(&h, 0, sizeof h);
         clear = !asb_dec_query_segment_rom(a, b, 1, 0x1000u, &h);
+        /* (1826) mode 0x8001: with the way clear of the level the moving
+         * bodies follow (FUN_8c1166ac), all but himself and the hero.  One
+         * that is an enemy (FUN_8c05b92a) sets +0x4ca0. */
+        if (clear && !asb_mate_line_old()) {
+            int hit = projectile_body_on_segment(a, b, 0x1000u, e->object, g_asb_player_slot);
+            if (hit >= 0) { clear = 0; mate = asb_enemy_index_for_object(hit) >= 0; }
+            if (mate && !e->mate && getenv("HH_FIRE_LINE_TRACE"))
+                fprintf(stderr, "[ai] Gegner %d: Kamerad %d in der Schusslinie (Bild %u)\n", i,
+                        asb_enemy_index_for_object(hit), (unsigned)kmyGetFrameCount());
+        }
     }
+    e->mate = mate;
     if (clear != e->fire_line && getenv("HH_FIRE_LINE_TRACE"))
         fprintf(stderr, "[ai] Gegner %d Schusslinie %d (Wand %d, Sicht im vorigen Raster %d/%d, Ziel %d, hockt %d, Bild %u) bei (%.0f %.0f %.0f)\n", i, clear, wall,
                 e->los_cached, e->sphere_cached, e->dir.goal, e->ap_crouched, (unsigned)kmyGetFrameCount(), o->pos[0], o->pos[1], o->pos[2]);
@@ -12715,6 +12736,13 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
                         laser_detect_level(i), (unsigned)kmyGetFrameCount(), e->dir.goal);
             return;
         }
+    }
+    /* (1826) FUN_8c0ddda4's head: a comrade in the line ends the Fire at
+     * once (not built: crouching with only the low line blocked he stands up). */
+    if (what && strcmp(what, "the player") == 0 && e->mate && e->behaviour == 0) {
+        if (getenv("HH_FIRE_LINE_TRACE"))
+            fprintf(stderr, "[ai] Gegner %d: kein Schuss, Kamerad davor (Ziel %d, Bild %u)\n", i, e->dir.goal, (unsigned)kmyGetFrameCount());
+        return;
     }
     if (asb_enemy_reload_gate(i, e, o)) return;           /* (1075) */
     const char *model = asb_named_res_ahf_path(e->res_handle);
@@ -15954,9 +15982,51 @@ static void asb_enemy_fire_forever_step(int i, AsbEnemySpawn *e, GameObject *o, 
     }
 }
 
+/* (1826) FUN_8c01f7c0: 100 to one side (his own frame, 30 under the hip),
+ * straight, tolerance 30, at most 100 ticks -- to the left while +0x4ca8 is
+ * 0; if the _col tree (mask 0x200, mode 1) blocks that, the other side, and
+ * +0x4ca8 keeps the choice.  Both blocked: he stays.  1 = he is on his way. */
+static int asb_enemy_sidestep(int i, AsbEnemySpawn *e, GameObject *o, int start, float dt)
+{
+    if (!e->side_on) {
+        if (!start) return 0;
+        float y = e->yaw_init ? e->yaw_cur : o->rot[1], c = cosf(y), n = sinf(y);
+        float hy = o->pos[1] + 98.0f;                    /* +0x5c, the hip */
+        for (int k = 0; k < 2 && !e->side_on; k++) {
+            float lx = e->mate_side ? 100.0f : -100.0f;
+            float a[3] = { o->pos[0], hy, o->pos[2] };
+            float b[3] = { o->pos[0] + lx * c, hy - 30.0f, o->pos[2] - lx * n };
+            ActHit h; memset(&h, 0, sizeof h);
+            if (asb_collision_query_segment_rom(a, b, 1, 0x200u, &h)) { e->mate_side = !e->mate_side; continue; }
+            e->side_pt[0] = b[0]; e->side_pt[1] = o->pos[1]; e->side_pt[2] = b[2];
+            e->side_on = 1; e->side_left = 100;
+            e->stuck_best = 0.0f; e->stuck_frames = 0; e->nav_wp_valid = 0;
+        }
+        if (getenv("HH_FIRE_LINE_TRACE"))
+            fprintf(stderr, "[ai] Gegner %d weicht dem Kameraden aus: %s (%.0f %.0f) -> (%.0f %.0f), Bild %u\n", i,
+                    !e->side_on ? "beide Seiten zu" : e->mate_side ? "Seite +x" : "Seite -x", o->pos[0], o->pos[2],
+                    e->side_pt[0], e->side_pt[2], (unsigned)kmyGetFrameCount());
+        if (!e->side_on) return 0;
+    }
+    e->side_left -= asb_ai_ticks();
+    if (e->side_left <= 0 || asb_enemy_step_towards(e, o, e->side_pt, 30.0f, ENEMY_WALK_SPEED, 0, dt) != 0) {
+        e->side_on = 0;
+        asb_enemy_set_walk(e, o, 0);
+        return 0;
+    }
+    return 1;
+}
+
 static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
 {
     if (!pl || player_hp_get() <= 0.0f) { asb_enemy_set_walk(e, o, 0); return; }
+    /* (1826) the Normal Attack plans with empty queues: when the goal starts
+     * (anew, every 120 ticks) or while he is walking up -- then a comrade in
+     * the line sends him aside (0x8c06442c).  Under a running FIRE_FOREVER
+     * he only holds his fire. */
+    int fresh = e->dir.frames < e->g2_frames_last; e->g2_frames_last = e->dir.frames;
+    if (e->tactic != 1 && e->throw_ticks <= 0 && e->behaviour == 0 &&
+        asb_enemy_sidestep(i, e, o, e->mate && (fresh || e->g2_approach), dt)) return;
     if (asb_ap_on() && e->throw_ticks <= 0) {
         /* (970) Der Verteiler FUN_8c059f84 ruft den Zielhandler nur bei vier
          * LEEREN Schlangen (+0x4b60[q]).  Normal Attack in Reichweite reiht
@@ -16038,7 +16108,7 @@ static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObj
     if (d < range && e->los_cached && e->sphere_cached && !e->fire_line && getenv("HH_FIRE_LINE_TRACE") && asb_enemy_scan_due(i))
         fprintf(stderr, "[ai] Gegner %d sieht Jack, aber die Waffe nicht: rueckt nach (%.0f weit, Bild %u) bei (%.0f %.0f)\n", i, d,
                 (unsigned)kmyGetFrameCount(), o->pos[0], o->pos[2]);
-    if (d < range && e->los_cached && e->sphere_cached && e->fire_line) {   /* (1824) +0xf0 */
+    if (d < range && e->los_cached && e->sphere_cached && (e->fire_line || (e->mate && !e->g2_approach))) {   /* (1824) +0xf0, (1826) */
         if (e->g2_approach) {                      /* (970) Get_Within fertig: die Schlangen sind leer */
             e->g2_approach = 0;
             if (getenv("HH_AP_TRACE"))
@@ -16882,6 +16952,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                  * tolerance 109) and Gun_Attack; d <= 110 -> Gun_Attack only,
                  * the BLOW -- no shot; else Fire / the MP5 burst.
                  * HH_CC_RANGE_OLD=1 = fire at every range (alt). */
+                if (asb_enemy_sidestep(i, e, o, e->mate && e->behaviour == 0, dt)) break;   /* (1826) 0x8c06560e, 0x8c064f14 */
                 static int crold = -1;
                 if (crold < 0) { const char *v = getenv("HH_CC_RANGE_OLD"); crold = (v && v[0] == '1'); }
                 float cdy = pl->pos[1] - o->pos[1];
@@ -17720,7 +17791,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->has_dir  = 0;
     e->walk_active = 0; e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0;
     e->last_seen_valid = 0; e->hit_window_frames = 0; e->hit_window_count = 0;
-    e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0; e->target_latch = 0; e->aim_hold = 0; e->turn_kind = 0;
+    e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0; e->target_latch = 0; e->aim_hold = 0; e->turn_kind = 0; e->side_on = 0; e->mate = 0; e->mate_side = 0;
     e->gun_hit_wait = 0; e->gun_busy = 0;         /* (1533) */
     e->fire_delay = 0.0f;                         /* (1525) gegner+0x7c */
     e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0;

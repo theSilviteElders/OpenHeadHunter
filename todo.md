@@ -80486,3 +80486,14 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Allein wirken das stehende Drehziel (1818) und die Laufausrichtung (1821), Schusslinie und Waffenhöhe dagegen kaum.
   - Der Mehrweg ist Laufen in FindHero (Ziel 1) und Alerted (Ziel 19), nachdem der Gegner Jack verloren hat, dazu Seitwärtsgänge zwischen Deckungspunkten. Danach steht er wieder mit Sicht und Schusslinie im Angriff.
 - **Offen:** Wird nur eine der beiden Änderungen eingeschaltet, pendelt Gegner 1 lange zwischen Ziel 1 und 19 (der Kamerad alarmiert ihn immer wieder), ohne den stehenden Jack zu finden. Ob das Original das auch tut, ist nicht geprüft.
+
+## (1826) Gegner schießen nicht durch Kameraden, sie treten zur Seite (FUN_8c01f7c0, `+0x4ca0`)
+
+- **ROM:**
+  - Die Schusslinie aus (1824) läuft im Modus 0x8001: Ist der `_dec`-Baum frei, folgen die beweglichen Körper mit 0x1000-Hülle (`FUN_8c1166ac`), ausgenommen er selbst und Jack (Liste auf dem Stapel, 0x8c01e0e8..0x8c01e0f2). Gehört der getroffene Körper einem Gegner (`FUN_8c05b92a`), wird `+0x4ca0` = 1.
+  - Fire (`FUN_8c0ddda4`) endet dann sofort ohne Schuss.
+  - Normal Attack, Close_Combat und Shot_Fight_Object rufen `FUN_8c01f7c0`: Go_To 100 zur Seite (Körperraum (∓100, −30, 0), Toleranz 30, höchstens 100 Takte). Sperrt der `_col`-Baum (Maske 0x200), kommt die andere Seite; `+0x4ca8` merkt sie sich.
+- **Gebaut:** `projectile_body_on_segment()` (`projectile.c`), `mate`, `asb_enemy_sidestep()` (`asb_api.c`). Unter laufendem FIRE_FOREVER hält er nur das Feuer; ausgewichen wird beim Zielbeginn (alle 120 Takte) oder im Heranlauf. `HH_MATE_LINE_OLD=1` = alt, Spur `HH_FIRE_LINE_TRACE=1`.
+- **Gemessen** (Katalog 20, Jack bei (−1794, −32, 27500), bis Bild 6000): 19 Ausweichschritte, 1 statt 3 Treffer auf Kameraden. Schüsse auf Jack 223 gegen 126; das ist je ein Lauf und keine belastbare Zunahme. In 29 kam der Fall nicht vor. Regression 11/15 err=0.
+- **Port-Näherungen:** Hüfthöhe fest 98; das Seitwärtsziel wird nur gegen `_col` geprüft, nicht gegen bewegliche Körper.
+- **Nicht gebaut:** Hockend und nur die tiefe Linie verdeckt (`+0x4ca4` ohne `+0x4ca0`): Das ROM steht dann erst auf (`FUN_8c0e1980`). Der Port hält hockend das Feuer.

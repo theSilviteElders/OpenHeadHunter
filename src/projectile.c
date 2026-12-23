@@ -604,6 +604,28 @@ int projectile_hull_on_segment(const float a[3], const float b[3], unsigned mask
     return best;
 }
 
+int projectile_body_on_segment(const float a[3], const float b[3], unsigned mask, int skip1, int skip2)
+{
+    ObjectManager *mgr = objman_get_global();
+    float mid[3], len2 = 0.0f;
+    for (int k = 0; k < 3; k++) { mid[k] = 0.5f * (a[k] + b[k]); len2 += (b[k] - a[k]) * (b[k] - a[k]); }
+    float half = 0.5f * sqrtf(len2);
+    int found = -1;
+    s_hull_mask = mask;
+    for (int i = 0; mgr && i < mgr->count && found < 0; i++) {
+        const GameObject *o = mgr->slots[i];
+        if (!o || i == skip1 || i == skip2 || !(o->flags & OBJ_FLAG_ACTIVE) || !(o->flags & OBJ_FLAG_VISIBLE) || o->hit_off) continue;
+        if (!o->aob_model || !(o->aob_model->col_flags & mask)) continue;
+        float dx = o->pos[0] - mid[0], dy = o->pos[1] - mid[1], dz = o->pos[2] - mid[2];
+        float reach = half + (o->anim ? 250.0f : o->aob_model->radius + 250.0f);
+        if (dx*dx + dy*dy + dz*dz > reach * reach) continue;
+        float t;
+        if ((o->anim ? hit_boxes(o, a, b, &t) : prop_hull_hit(o, a, b, &t)) == 1) found = i;
+    }
+    s_hull_mask = 0;
+    return found;
+}
+
 /* (1748) the first object on a segment, boxes and hulls -- the dynamic
  * phase of a `_dec` query */
 int projectile_object_on_segment(const float a[3], const float b[3], float *t)

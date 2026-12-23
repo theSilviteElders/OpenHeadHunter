@@ -80380,3 +80380,23 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **ROM (1712):** Fire wartet auf `+0xbc == 1` (0x8c0dde3e, 0x8c0fbf1a), unabhängig vom Ziel.
 - **Nächster Schritt:** die Wartebedingung auf Skriptziele ausdehnen, ohne die Drehung zu Jack. Dann die Sonde `HH_ENEMY_PTSHOT=1` erneut messen (Dosentreffer zählen) und gegebenenfalls zur Vorgabe machen.
 - **Gebaut:** nur die Spur. `HH_ENEMY_SHOT_TRACE` druckt jetzt auch `aim_up`, `aim_layered` und `aim_height`. Keine Regression nötig: Die Änderung liegt nur im Ausgabezweig der Sonde; gebaut ohne Warnung.
+
+## (1818) Gegner heben die Waffe vor Schüssen auf Skriptpunkte und schießen den Lauf entlang; „Turn Towards“ dreht fertig (Befund aus (1815)–(1817))
+
+- **ROM, Ziel des Schusses:** 0x8c067d00 und der Höhenwinkel `FUN_8c068be8` fragen beide `gegner+0xb0`, den besten Wahrnehmungssatz (`FUN_8c05cf60`). Die Dosen melden sich nur beim Spieler an (`DSO_XMUSTCAN.ASB`, API[330] Klasse 4, Publikum 1). Für einen Gegner ist `+0xb0` daher immer Jack. Ein Schuss auf einen Skriptpunkt hat also **kein** Ziel im 5°-Kegel und fliegt 5000 weit den Lauf entlang; die Dose trifft er nur, weil der Körper auf sie zeigt.
+- **ROM, Warten:** Fire (`FUN_8c0ddda4`) verlangt `+0xbc` == 1 und `+0xb0` == 1 für jedes Ziel und setzt sonst die Riegel `+0x320`/`+0x324`. Aim (1) setzt beide, UnReady/Remove Aim löscht `+0x324`.
+- **Ursache der falschen Richtung:** Die Biker standen 100–125° neben der Dose. `Turn Towards` setzte `rot[1]` einmal, der Drehfilter aus (1114) schrieb seine Istgier darüber, und das Ziel war nach einem Schritt verloren.
+  - ROM: `ai+0x318` ist ein stehendes Ziel. `Turn Towards` (`FUN_8c0de2d8`) und `Quick Turn Towards` (`FUN_8c0de348`) enden erst unter 3° Rest. Quick dreht mit dem Profilpaar +0x48/+0x4c (Tag 18).
+  - Zeile 4 („Quick Turn Towards (hero)“, **320-mal** im Profilkorpus) hat keinen eigenen Ausführer (Tabelle 0x8c05a594 → Vorgabe): Sie ist Typ 3 mit Zeiger auf die letzte bekannte Lage.
+  - Der Filter steht, solange ein Ganzkörperclip läuft (`+0x108` ≠ 0, 0x8c0fbfba). Stolpern und Sturz setzen die Istgier `+0x74` hart mit (0x8c0df056, 0x8c0de0e8).
+- **Gebaut (`asb_api.c`):**
+  - `asb_enemy_point_wait()`, `asb_enemy_fire_at_point()`, `aim_hold` (= `+0x324` als Riegel). `HH_POINT_FIRE_OLD=1` = alt (gerade Linie ab Füße + 120). Die Sonde `HH_ENEMY_PTSHOT` entfällt.
+  - `asb_enemy_turn_to()` / `_tick()`: beide Drehteilziele laufen bis 3°. `HH_TURN_TO_OLD=1` = alt.
+  - `yaw_tgt`/`yaw_out`: stehendes Drehziel für alle Gegner, Filterhalt im Körperclip, `asb_enemy_yaw_snap()`. `HH_YAW_LATCH_OLD=1` = alt.
+  - Spur `HH_TURN_TRACE=1`; `HH_ENEMY_SHOT_TRACE` druckt auch Zielgier, Istgier und Lage.
+- **Gemessen:**
+  - S22_GS (12), `HH_SCENE_BLIND=1 HH_GOD=1`, bis Bild ≈ 8100: Waffe oben (1,00), Lauf nach den ersten Schüssen meist 0,7–1,2° neben der Zielhilfe. 12 Dosentreffer bei 105 Schüssen; mit `HH_POINT_FIRE_OLD=1` 4 bei 96, ganz alt 3 bei 85. (Gemessen vor Filterhalt und Istgier-Sprung.)
+  - Endstand, Katalog 22 mit `HH_FIRE_TEST=1`: 5 von 5 Quick Turns enden. Regression 11/15/27 err=0.
+- **Verhalten ändert sich in allen Levels mit Gegnern:** Patrouillen drehen am Wegpunkt weiter, statt ein Bild stehen zu bleiben. In Katalog 22 verschiebt das die Begegnung im `HH_FIRE_TEST` reproduzierbar (Gegner 1 steht beim ersten Schuss 3041 statt 3053 entfernt, Gegner 0 sieht Jack nicht sofort).
+- **Port-Näherungen:** `aim_hold` fällt beim Zielwechsel (im ROM löschen es die Zielhandler). Aim (1) wartet nicht selbst, das Warten übernimmt Fire.
+- **Offen:** Nicht am Original verglichen, wie oft die Biker dort treffen.

@@ -10203,6 +10203,9 @@ typedef struct {
     int   last_seen_valid;
     int   head_lastseen;      /* (1536) Set Head Mode 5: head on +0x4bb0 */
     int   align_on, align_queue;  /* (1545) subgoal 0x0e Align with dir */
+    int   turn_kind, turn_quick, turn_queue;   /* (1818) Turn / Quick Turn Towards running: 1 = turn_pt, 2 = last_seen */
+    float turn_pt[3];
+    float yaw_tgt, yaw_out;     /* (1818) ai+0x318 as a latch: the last target, and what the filter left in rot[1] */
     int   wander;                 /* (1548) goal 20: random walk on the path graph */
     float gw_charge;              /* (1722) ticks until Greywolf's bolt leaves, 0 = not charging */
     int   gw_ap, gw_stage;        /* (1557) goal 27 Greywolf_GotoActionPoint */
@@ -10292,6 +10295,8 @@ typedef struct {
     int   last_shot_valid;      /* (1508) s_tick30 of the last shot that left the magazine */
     uint32_t last_shot_tick;
     int   aim_req;              /* (1712) ai+0x324: a Fire waits for the gun to come up */
+    int   aim_hold, aim_hold_goal;  /* (1818) ai+0x324 as the latch it is, for Aim (1) and a Fire at a script's point */
+    int   fire_pend_point;      /* (1818) the waiting Fire is for aim_point, not the hero */
     float aim_up;               /* (1098) aiobj+0xbc, the aim pose 0..1 (velocity +0xc0) */
     RootMotionState clip_rm;    /* (1109) root motion of the non-gait clips */
     int   clip_rm_done;         /* (1118) the clip has wrapped: its path is laid */
@@ -10636,7 +10641,7 @@ int asb_checkpoint_restore(void)
             e->hp = g_asb_enemy_profiles[e->profile].ppf.max_health;
         e->reacting = 0; o->anim_once = 0;
         e->mag_drawn = 0; e->reload_on = 0;              /* (1075) a fresh weapon */
-        e->fire_delay = 0.0f; e->target_latch = 0; e->fire_pend = 0;   /* (1525)/(1512)/(1508) */
+        e->fire_delay = 0.0f; e->target_latch = 0; e->fire_pend = 0; e->aim_hold = 0; e->turn_kind = 0;   /* (1525)/(1512)/(1508)/(1818) */
         if (e->stand_clip[0]) snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
         if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);
         e->walking = 0; e->walk_active = 0; e->nav_wp_valid = 0; e->patrol_idx = -2;
@@ -12150,12 +12155,16 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
         e->fire_frame += ticks;
         if (e->fire_frame >= (float)(e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 5)) e->fire_frame = -1.0f;
     }
+    if (e->aim_hold && (e->dir.goal != e->aim_hold_goal || e->dead)) e->aim_hold = 0;   /* (1818) PORT: the goal handlers' own clears */
     /* FIRE_FOREVER raises it in asb_enemy_fire_forever_step (once a tick) */
-    if (e->aim_layered && !e->fire_forever && ((e->fire_frame >= 0.0f && e->sees_player) || e->aim_req)) {   /* (1712) */
+    if (e->aim_layered && !e->fire_forever && ((e->fire_frame >= 0.0f && e->sees_player) || e->aim_req || e->aim_hold)) {   /* (1712), (1818) */
         e->aim_up += 0.2f * ticks;                       /* 0x8c06851e: +0x324 holds it up */
         if (e->aim_up > 1.0f) e->aim_up = 1.0f;
     }
-    if (pl && e->sees_player) {
+    /* (1818) the pitch goes to gegner+0xb0, the best perception record; the
+     * hero's (class 0) scores 1 or 100 and the cans register for the player
+     * only (API[330] audience 1), so it is the hero, seen or not. */
+    if (pl && (e->sees_player || e->aim_hold)) {
         float fy = o->pos[1] + 120.0f;
         float ty = pl->pos[1] + (asb_enemy_weapon(e) == 2 ? 0.0f : 120.0f);
         float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2];
@@ -12397,15 +12406,46 @@ static void asb_enemy_focus_gait(AsbEnemySpawn *e, GameObject *o, const GameObje
         fprintf(stderr, "[asb] Fokus: Weg %.0f Grad zum Blick -> %s%s\n", a, clip, o->anim_reverse ? " rueckwaerts" : "");
 }
 
+static int asb_yaw_latch_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_YAW_LATCH_OLD"); old = (v && v[0] == '1'); }
+    return old;
+}
+/* (1818) stumble and fall write ai+0x318 AND ai+0x74 (0x8c0df056,
+ * 0x8c0df07c, 0x8c0de0e8, 0x8c0de12a): the yaw is there at once.  +0x7c
+ * stays as it was. */
+static void asb_enemy_yaw_snap(AsbEnemySpawn *e, const GameObject *o)
+{
+    if (asb_yaw_latch_old() || !e->yaw_init) return;
+    e->yaw_cur = e->yaw_out = e->yaw_tgt = asb_wrap_pi(o->rot[1]);
+}
 static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
 {
     static int on = -1;
     if (on < 0) { const char *v = getenv("HH_ENEMY_TURN"); on = !(v && v[0] == '0'); }
     float tgt = o->rot[1];
+    /* (1818) ai+0x318 is a latch: nobody wrote a new target since the filter
+     * left its output here, so the old one still stands.  HH_YAW_LATCH_OLD=1 = alt. */
+    int lold = asb_yaw_latch_old();
+    if (!lold && e->yaw_init && tgt == e->yaw_out) {
+        if (getenv("HH_TURN_TRACE") && fabsf(asb_wrap_pi(e->yaw_tgt - tgt)) > 0.0523599f)
+            fprintf(stderr, "[gier] Gegner Objekt %d Bild %u: stehendes Ziel %.2f, Gier %.2f, Ziel %d gehend %d Gang %d Clip %d Reaktion %d\n",
+                    e->object, (unsigned)kmyGetFrameCount(), e->yaw_tgt, tgt, e->dir.goal, e->walking, e->walk_active, o->anim_clip, e->reacting);
+        tgt = e->yaw_tgt;
+    }
+    e->yaw_tgt = tgt;
     float jx = o->pos[0] - e->yaw_pos[0], jz = o->pos[2] - e->yaw_pos[1];
     e->yaw_pos[0] = o->pos[0]; e->yaw_pos[1] = o->pos[2];
     if (!on || !e->yaw_init || jx*jx + jz*jz > 150.0f * 150.0f || dt <= 0.0f) {
-        e->yaw_cur = e->yaw_mid = tgt; e->yaw_init = 1; e->yaw_left = 0.0f;
+        e->yaw_cur = e->yaw_mid = tgt; e->yaw_init = 1; e->yaw_left = 0.0f; e->yaw_out = o->rot[1] = tgt;
+        return;
+    }
+    /* (1818) 0x8c0fbfba: no turning at all while a full-body clip runs
+     * (ai+0x108 != 0: stumble, falls, rolls); the target keeps standing. */
+    if (!lold && (e->reacting || e->other_w > 0.0f)) {
+        e->yaw_left = asb_wrap_pi(tgt - e->yaw_cur);
+        o->rot[1] = e->yaw_out = e->yaw_cur;
         return;
     }
     float sc = 0.07f, deg = 8.0f;                       /* walk, record+0x38/0x3c */
@@ -12419,6 +12459,12 @@ static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
         sc  = g_asb_enemy_profiles[e->profile].ppf.pair[set][0];
         deg = g_asb_enemy_profiles[e->profile].ppf.pair[set][1];
     }
+    if (e->turn_kind && e->turn_quick && e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
+        g_asb_enemy_profiles[e->profile].ppf_loaded &&
+        g_asb_enemy_profiles[e->profile].ppf.pair[2][1] > 0.0f) {   /* (1818) 0x8c0de370 */
+        sc  = g_asb_enemy_profiles[e->profile].ppf.pair[2][0];
+        deg = g_asb_enemy_profiles[e->profile].ppf.pair[2][1];
+    }
     float T = dt * asb_tick_hz();                               /* logic ticks this frame */
     float k = sc * T; if (k < 0.0f) k = 0.0f; if (k > 1.0f) k = 1.0f;
     float rate = deg * T * 0.01745329f;
@@ -12427,7 +12473,7 @@ static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
     else e->yaw_mid = tgt;
     e->yaw_cur = asb_wrap_pi(e->yaw_cur + asb_wrap_pi(e->yaw_mid - e->yaw_cur) * k);
     e->yaw_left = asb_wrap_pi(tgt - e->yaw_cur);
-    o->rot[1] = e->yaw_cur;
+    o->rot[1] = e->yaw_out = e->yaw_cur;
 }
 
 /* (1116) THE ARC.  The DC walks an enemy along its own axes -- the root
@@ -12579,6 +12625,12 @@ static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S
     return 1;
 }
 
+static int asb_enemy_point_fire_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_POINT_FIRE_OLD"); old = (v && v[0] == '1'); }
+    return old;
+}
 static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const float at[3], const char *what, float spread)
 {
     /* (1097) FUN_8c0fb6f0 0x8c0fbf10: no shot before the detection level
@@ -12632,13 +12684,11 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
      * the barrel, 5000 far (0x8c067e24).  PORT: only shots at the hero -- a
      * script's aim point stays a direct line. */
     float mS[3], mF[3];
-    /* (1815) the same code serves a script's aim point (the cans in S22_GS):
-     * 0x8c067d00 takes the target from the latch whatever it is.
-     * NOT MEASURED YET (the target practice does not start, todo (1815)):
-     * opt-in with HH_ENEMY_PTSHOT=1 until it is; default = the direct line
-     * from feet + 120 as before. */
-    static int pt_old = -1;
-    if (pt_old < 0) { const char *v = getenv("HH_ENEMY_PTSHOT"); pt_old = !(v && v[0] == '1'); }
+    /* (1815)/(1818) the same code serves a script's aim point (the cans in
+     * S22_GS).  The 5-degree cone asks for gegner+0xb0, which is the hero's
+     * record and never the can: at a point the shot always follows the
+     * barrel.  HH_POINT_FIRE_OLD=1 = the direct line from feet + 120. */
+    int pt_old = asb_enemy_point_fire_old();
     int is_hero = strcmp(what, "the player") == 0;
     if ((is_hero || !pt_old) && asb_enemy_muzzle(e, o, mS, mF)) {
         float ty = at[1];                                  /* the hero's record: his matrix (hip) + 40 */
@@ -12649,13 +12699,14 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         float dl = sqrtf(D[0]*D[0] + D[1]*D[1] + D[2]*D[2]);
         float c = dl > 1e-3f ? (D[0]*mF[0] + D[1]*mF[1] + D[2]*mF[2]) / dl : 1.0f;
         c = c < -1.0f ? -1.0f : c > 1.0f ? 1.0f : c;
-        int aimed = acosf(c) < 0.08726646f;
+        int aimed = is_hero && acosf(c) < 0.08726646f;     /* (1818) */
         memcpy(muzzle, mS, sizeof muzzle);
         for (int k = 0; k < 3; k++) dir[k] = aimed ? D[k] : mF[k] * 5000.0f;
         if (getenv("HH_ENEMY_SHOT_TRACE"))
-            fprintf(stderr, "[asb] Gegner %d Schuss (%s) Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit, oben %.2f Schicht %d Hoehe %.2f\n",
+            fprintf(stderr, "[asb] Gegner %d Schuss (%s) Bild %u: Muendung (%+.0f, %+.0f, %+.0f), Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit, oben %.2f Schicht %d Hoehe %.2f, Gier Ziel %.2f ist %.2f Hinweis (%.0f %.0f %.0f)\n",
                     i, what, (unsigned)kmyGetFrameCount(), mS[0] - o->pos[0], mS[1] - o->pos[1], mS[2] - o->pos[2],
-                    mF[0], mF[1], mF[2], dl > 0 ? D[0]/dl : 0, dl > 0 ? D[1]/dl : 0, dl > 0 ? D[2]/dl : 0, acosf(c) * 57.29578f, dl, e->aim_up, e->aim_layered, e->aim_height);
+                    mF[0], mF[1], mF[2], dl > 0 ? D[0]/dl : 0, dl > 0 ? D[1]/dl : 0, dl > 0 ? D[2]/dl : 0, acosf(c) * 57.29578f, dl, e->aim_up, e->aim_layered, e->aim_height,
+                    o->rot[1], e->yaw_cur, o->pos[0], o->pos[1], o->pos[2]);
     }
     float d = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
     int ps;
@@ -14238,6 +14289,7 @@ static int asb_enemy_stumble_clip(int idx, AsbEnemySpawn *e, GameObject *o)
         while (d < -3.14159265f) d += 6.28318531f;
         if (fabsf(d) > 1.5707963f) { o->rot[1] = a + 3.14159265f; clip = 37; }
         else                       { o->rot[1] = a;               clip = 50; }
+        asb_enemy_yaw_snap(e, o);
     }
     static int said = 0;
     if (said < 8) { said++; fprintf(stderr, "[ai] enemy %d stumble: clip %d (%s)\n", idx, clip,
@@ -14286,6 +14338,7 @@ static int asb_enemy_fall_down_start(AsbEnemySpawn *e, GameObject *o)
         while (d < -3.14159265f) d += 6.28318531f;
         if (fabsf(d) > 1.5707963f) { e->fall_clip = heavy ? 9 : 12; o->rot[1] = a + 3.14159265f; }
         else                       { e->fall_clip = heavy ? 15 : 14; o->rot[1] = a; }
+        asb_enemy_yaw_snap(e, o);
         e->shot_dir_valid = 0;
     } else {
         int front = 1;
@@ -14336,6 +14389,80 @@ static int asb_enemy_raise_wait(AsbEnemySpawn *e, GameObject *o)
     return 1;
 }
 
+/* (1818) Turn Towards (FUN_8c0de2d8) and Quick Turn Towards (FUN_8c0de348)
+ * write ai+0x318 every tick and are done once the yaw is within 3 degrees
+ * (0x8c0de344 = 0.0523599).  The quick one turns at the profile's third
+ * pair (+0x48/+0x4c, tag 18).  Row type 4 has no executor of its own
+ * (table 0x8c05a594 -> default): it is type 3 with a pointer to the last
+ * known place.  The port set rot[1] once, the yaw filter overwrote it, and
+ * the enemy turned a single step.  HH_TURN_TO_OLD=1 = alt.  Returns 1 when
+ * the subgoal runs on. */
+static int asb_enemy_turn_to(AsbEnemySpawn *e, int kind, int quick, int queue, const float pt[3])
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_TURN_TO_OLD"); old = (v && v[0] == '1'); }
+    if (old || queue < 0 || queue >= ED_QUEUES) return 0;
+    e->turn_kind = kind; e->turn_quick = quick; e->turn_queue = queue;
+    if (pt) memcpy(e->turn_pt, pt, sizeof e->turn_pt);
+    return 1;
+}
+/* before the yaw filter: the target holds; done under 3 degrees */
+static void asb_enemy_turn_to_tick(int i, AsbEnemySpawn *e, GameObject *o)
+{
+    if (!e->turn_kind) return;
+    if (e->dir.busy[e->turn_queue] != -1) { e->turn_kind = 0; return; }   /* cleaned up with its goal */
+    float yaw = e->yaw_init ? e->yaw_cur : o->rot[1];
+    asb_enemy_face_point(o, e->turn_kind == 2 ? e->last_seen : e->turn_pt);
+    float left = asb_wrap_pi(o->rot[1] - yaw);
+    if (fabsf(left) < 0.0523599f) {
+        if (getenv("HH_TURN_TRACE"))
+            fprintf(stderr, "[ai] Gegner %d %s fertig, Rest %.1f Grad (Bild %u)\n", i,
+                    e->turn_quick ? "Quick Turn" : "Turn", left * 57.29578f, (unsigned)kmyGetFrameCount());
+        e->turn_kind = 0;
+        enemy_directive_queue_done(&e->dir, e->turn_queue);
+    }
+}
+/* (1818) 1 while a Fire at a script's point has to wait: running clip, +0x7c,
+ * the gun not up (+0xbc), the level not full (+0xb0). */
+static int asb_enemy_point_wait(int idx, AsbEnemySpawn *e, GameObject *o)
+{
+    return e->reload_on || asb_enemy_clip_running(e) || asb_enemy_fire_delay_wait(e) ||
+           asb_enemy_raise_wait(e, o) || laser_detect_level(idx) < 1.0f;
+}
+/* A script Fire at the point its Turn Towards named. */
+static void asb_enemy_fire_at_point(int idx, AsbEnemySpawn *e, GameObject *o)
+{
+    float at[3];
+    /* The profile's points carry y = 0 where the floor is at 624
+     * (S22_GS) -- ppf_find_spawn's "needs a floor snap" -- and the
+     * cans stand 44 units above the biker's feet.  What the point
+     * names is the OBJECT there: the nearest dynamic object within
+     * 150 units in XZ is the target, aimed at the middle of its
+     * sphere; with none, the point at the enemy's own height. */
+    ObjectManager *mgr = objman_get_global();
+    int best = -1; float bd = 150.0f * 150.0f;
+    for (int k = 0; mgr && k < mgr->count; k++) {
+        GameObject *t = mgr->slots[k];
+        if (!t || k == e->object || !(t->flags & OBJ_FLAG_ACTIVE) || (t->flags & OBJ_FLAG_STATIC)) continue;
+        if (!(t->flags & OBJ_FLAG_VISIBLE) || t->render_mode == 2 || !t->aob_model) continue;
+        float dx = t->pos[0] - e->aim_point[0], dz = t->pos[2] - e->aim_point[2];
+        if (dx*dx + dz*dz < bd) { bd = dx*dx + dz*dz; best = k; }
+    }
+    if (best >= 0) {
+        GameObject *t = mgr->slots[best];
+        at[0] = t->pos[0] + t->aob_model->center[0];
+        /* half a radius above the middle: the shot must clear the
+         * shelf top the can stands on (a line at the middle grazed
+         * it 22 units short) */
+        at[1] = t->pos[1] + t->aob_model->center[1] + t->aob_model->radius * 1.3f;
+        at[2] = t->pos[2] + t->aob_model->center[2];
+    } else {
+        float ay = (fabsf(e->aim_point[1] - o->pos[1]) > 300.0f) ? o->pos[1] : e->aim_point[1];
+        at[0] = e->aim_point[0]; at[1] = ay + 15.0f; at[2] = e->aim_point[2];
+    }
+    asb_enemy_shoot_spread(idx, e, o, at, best >= 0 ? mgr->slots[best]->name : "the aim point", 0.005f);
+}
+
 static int enemy_op_push(void *vctx, const PpfBlockRow *row)
 {
     EnemyCtx *c = (EnemyCtx *)vctx;
@@ -14369,16 +14496,15 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         }
         return -1;
     case 0x02:                                 /* Turn Towards (x, y, z) */
-        if (na >= 3) { memcpy(e->aim_point, pos, sizeof(pos)); e->aim_point_set = 1; e->aim_at_player = 0;
-                       asb_enemy_face_point(o, pos); }
-        return 15;
     case 0x03:                                 /* Quick Turn Towards (x, y, z) */
         if (na >= 3) { memcpy(e->aim_point, pos, sizeof(pos)); e->aim_point_set = 1; e->aim_at_player = 0;
-                       asb_enemy_face_point(o, pos); }
-        return 0;
+                       asb_enemy_face_point(o, pos);
+                       if (asb_enemy_turn_to(e, 1, type == 0x03, queue, pos)) return -1; }
+        return type == 0x02 ? 15 : 0;
     case 0x04:                                 /* Quick Turn Towards the hero's last-known position */
         if (e->last_seen_valid) asb_enemy_face_point(o, e->last_seen);
         e->aim_at_player = 1;
+        if (e->last_seen_valid && asb_enemy_turn_to(e, 2, 1, queue, NULL)) return -1;
         return 0;
     case 0x05: {                               /* Fire */
         float at[3];
@@ -14413,45 +14539,28 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
             (asb_enemy_clip_running(e) || asb_enemy_fire_delay_wait(e) || asb_enemy_raise_wait(e, o)) &&   /* (1525) +0x7c, (1712) +0xbc too */
             queue >= 0 && queue < ED_QUEUES) {
             asb_enemy_face_point(o, pl->pos);          /* (1508) wait for the clip's end */
-            e->fire_pend = 1; e->fire_pend_queue = queue;
+            e->fire_pend = 1; e->fire_pend_queue = queue; e->fire_pend_point = 0;
             if (getenv("HH_ENEMY_SHOT_TRACE"))
                 fprintf(stderr, "[asb] enemy %d Fire wartet: Feuerclip laeuft noch (%u von %d Takten)\n", c->idx,
                         (unsigned)(s_tick30 - e->last_shot_tick), e->fire_clip_ticks);
             return -1;
+        }
+        if (!(pl && (e->aim_at_player || e->sees_player)) && e->aim_point_set &&
+            !asb_enemy_point_fire_old() && queue >= 0 && queue < ED_QUEUES) {
+            /* (1818) FUN_8c0ddda4 asks for +0xbc == 1 and +0xb0 == 1 whatever
+             * the target, and raises both latches while they are not */
+            e->aim_hold = 1; e->aim_hold_goal = e->dir.goal;
+            if (asb_enemy_point_wait(c->idx, e, o)) {
+                e->fire_pend = 1; e->fire_pend_queue = queue; e->fire_pend_point = 1;
+                return -1;
+            }
         }
         if (pl && (e->aim_at_player || e->sees_player)) {
             at[0] = pl->pos[0]; at[1] = pl->pos[1] + 120.0f; at[2] = pl->pos[2];
             asb_enemy_face_point(o, pl->pos);
             asb_enemy_shoot(c->idx, e, o, at, "the player");
         } else if (e->aim_point_set) {
-            /* The profile's points carry y = 0 where the floor is at 624
-             * (S22_GS) -- ppf_find_spawn's "needs a floor snap" -- and the
-             * cans stand 44 units above the biker's feet.  What the point
-             * names is the OBJECT there: the nearest dynamic object within
-             * 150 units in XZ is the target, aimed at the middle of its
-             * sphere; with none, the point at the enemy's own height. */
-            ObjectManager *mgr = objman_get_global();
-            int best = -1; float bd = 150.0f * 150.0f;
-            for (int k = 0; mgr && k < mgr->count; k++) {
-                GameObject *t = mgr->slots[k];
-                if (!t || k == e->object || !(t->flags & OBJ_FLAG_ACTIVE) || (t->flags & OBJ_FLAG_STATIC)) continue;
-                if (!(t->flags & OBJ_FLAG_VISIBLE) || t->render_mode == 2 || !t->aob_model) continue;
-                float dx = t->pos[0] - e->aim_point[0], dz = t->pos[2] - e->aim_point[2];
-                if (dx*dx + dz*dz < bd) { bd = dx*dx + dz*dz; best = k; }
-            }
-            if (best >= 0) {
-                GameObject *t = mgr->slots[best];
-                at[0] = t->pos[0] + t->aob_model->center[0];
-                /* half a radius above the middle: the shot must clear the
-                 * shelf top the can stands on (a line at the middle grazed
-                 * it 22 units short) */
-                at[1] = t->pos[1] + t->aob_model->center[1] + t->aob_model->radius * 1.3f;
-                at[2] = t->pos[2] + t->aob_model->center[2];
-            } else {
-                float ay = (fabsf(e->aim_point[1] - o->pos[1]) > 300.0f) ? o->pos[1] : e->aim_point[1];
-                at[0] = e->aim_point[0]; at[1] = ay + 15.0f; at[2] = e->aim_point[2];
-            }
-            asb_enemy_shoot_spread(c->idx, e, o, at, best >= 0 ? mgr->slots[best]->name : "the aim point", 0.005f);
+            asb_enemy_fire_at_point(c->idx, e, o);
         } else {
             at[0] = o->pos[0] - sinf(o->rot[1]) * 1000.0f; at[1] = o->pos[1] + 120.0f;
             at[2] = o->pos[2] - cosf(o->rot[1]) * 1000.0f;
@@ -14481,6 +14590,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
     case 0x07: {                               /* UnReady (0) / Ready Weapon: FUN_8c0e06a8's argument */
         int ready = na >= 1 && a[0] != 0;
         e->target_latch = ready;               /* (1512) FUN_8c0ddcb8(e, arg): +0x320 = arg */
+        if (!ready) e->aim_hold = 0;           /* (1818) and +0x324 = 0 */
         if (ready != e->weapon_ready) {
             e->weapon_ready = ready;
             if (!e->sit_clip) {
@@ -14496,6 +14606,8 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
     }
     case 0x08:                                 /* Remove Aim (0) / Aim (nonzero) */
         e->aim_at_player = (na >= 1 && a[0] != 0) ? 1 : 0;
+        e->aim_hold = e->aim_at_player && !asb_enemy_point_fire_old(); e->aim_hold_goal = e->dir.goal;   /* (1818) +0x324 = arg */
+        if (e->aim_hold) asb_enemy_raise_wait(e, o);   /* appends the FIRE_* layer */
         if (e->aim_at_player) e->target_latch = 1;   /* (1512) FUN_8c0ddd2c(e,1) sets +0x320 too; (e,0) only +0x324 */
         return 0;
     case 0x09:                                 /* Get Within Firing Range */
@@ -14508,7 +14620,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
          * clears the fire state (+0xd0/+0xd4), the aim pose (+0xbc/+0xc0)
          * and the target latch +0x320.  The port clears them as it starts:
          * the enemy does not shoot while getting up anyway. */
-        e->target_latch = 0; e->aim_up = 0.0f; e->last_shot_valid = 0;
+        e->target_latch = 0; e->aim_up = 0.0f; e->aim_hold = 0; e->last_shot_valid = 0;
         laser_detect_set(c->idx, 0.0f);          /* +0xb0 = +0xb4 = 0 (FUN_8c0fdcfc) */
         asb_enemy_play_like(e, o, "GET_UP", 1); return 30;
     case 0x0c: {                               /* Fall Down */
@@ -16909,6 +17021,13 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
         int q = e->fire_pend_queue;
         if (e->dir.busy[q] != -1) e->fire_pend = 0;      /* the goal was cleaned up meanwhile */
         else if (!pl || player_hp_get() <= 0.0f) { e->fire_pend = 0; enemy_directive_queue_done(&e->dir, q); }
+        else if (e->fire_pend_point) {                   /* (1818) */
+            if (!asb_enemy_point_wait(i, e, o)) {
+                e->fire_pend = 0;
+                asb_enemy_fire_at_point(i, e, o);
+                e->dir.busy[q] = e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 0;
+            }
+        }
         else if (!asb_enemy_clip_running(e) && !asb_enemy_fire_delay_wait(e) && !asb_enemy_raise_wait(e, o)) {   /* (1525), (1712) */
             float at[3] = { pl->pos[0], pl->pos[1] + 120.0f, pl->pos[2] };
             e->fire_pend = 0;
@@ -17169,7 +17288,7 @@ void asb_enemy_tick(void)
             if (e->stealth_wait <= 0) { e->stealth_wait = 0; asb_enemy_die(i, 1); }
         }
         asb_enemy_aim_tick(i, e, o, asb_resolve_obj(g_asb_player_slot));   /* (1102) */
-        if (!e->sees_player && !e->aim_req && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */
+        if (!e->sees_player && !e->aim_req && !e->aim_hold && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */
             e->aim_up -= 0.2f * projectile_last_dt() * asb_tick_hz();
             if (e->aim_up < 0.0f) e->aim_up = 0.0f;
         }
@@ -17190,6 +17309,7 @@ void asb_enemy_tick(void)
             /* (1545) Align with dir: the target holds until the turn is in */
             if (e->align_on && !e->dir.busy[e->align_queue]) e->align_on = 0;
             if (e->align_on) o->rot[1] = e->align_yaw;
+            asb_enemy_turn_to_tick(i, e, o);             /* (1818) */
             asb_enemy_turn(e, o, dt);                    /* (1114) */
             if (e->align_on) {
                 float yaw = e->yaw_init ? e->yaw_cur : o->rot[1];
@@ -17512,7 +17632,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->has_dir  = 0;
     e->walk_active = 0; e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0;
     e->last_seen_valid = 0; e->hit_window_frames = 0; e->hit_window_count = 0;
-    e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0; e->target_latch = 0;
+    e->fire_forever = 0; e->gun_attack_frames = 0; e->sit_clip = 0; e->target_latch = 0; e->aim_hold = 0; e->turn_kind = 0;
     e->gun_hit_wait = 0; e->gun_busy = 0;         /* (1533) */
     e->fire_delay = 0.0f;                         /* (1525) gegner+0x7c */
     e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0;

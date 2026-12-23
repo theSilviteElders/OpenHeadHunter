@@ -80440,3 +80440,24 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** `aim_full` (Stand beim letzten gezeichneten Bild) in `asb_enemy_raise_wait` und `asb_enemy_fire_forever_step`; `aim_req` in den Fire-Reihen der Deckungspunkte. `HH_RAISE_LATE_OLD=1` = alt. `HH_ENEMY_SHOT_TRACE` druckt jetzt auch die gezeichnete Höhe, den Pegel, die Schichtgewichte und den Clip.
 - **Gemessen** (Katalog 29): kein Schuss mehr mit halb gehobener Waffe (0 von 338, vorher 67 von 541). Die 36 verbleibenden Schüsse über 5° fallen, soweit einzeln angesehen, mitten in der Drehung. Danach fragt Fire im ROM nicht ((1712)). Der Gesamtmittelwert taugt nicht als Vergleich: In den beiden Läufen hocken die Gegner unterschiedlich oft.
 - Regression 11/15/27 err=0.
+
+## (1823) Jack schießt beim Taumeln nicht mehr in den Boden und senkt die Waffe vor einer Wand (FUN_8c10ee2c, 0x8c105c3a)
+
+- **Taumeln:** Nach mehr als 25 Schaden spielt Jack STUMBLE (Heldenzustand 12, (1008)). Das ROM parkt den Abzug nur im Zustand 0 (0x8c105c3a..0x8c105c5c). Der Port parkte ihn weiter und schoss mit hängender Waffe in den Boden.
+  - **Gebaut:** `hero_aim_pose_body_busy()` sperrt das Parken, solange ein Ganzkörperclip voll liegt; die Hocke zählt nicht. `HH_STUMBLE_FIRE_OLD=1` = alt.
+- **Waffe an der Wand** (0x8c10f2d6..0x8c10f46e): waagerechte Strecke von Jacks Achse nach vorn gegen den `_dec`-Baum (Modus 2, Maske 0x3000).
+
+  | Waffe | Länge | Höhe über der Hüfte |
+  |---|---|---|
+  | 1, 2, 3, 10 | 100 | 60 |
+  | 5, 6 | 95 | 23 |
+  | 4 | 90 | 50 |
+  | übrige | 90 | 40 |
+
+  Bei einem Treffer gilt dasselbe wie bei den Waffen 7–9: Waffe herunter, geparkter Schuss weg (0x8c10f520), außer der Feuerclip läuft schon (0x8c10f4fe).
+  - **Gebaut:** `gun_at_wall()` in `hero_aim_pose.c`. `HH_GUN_WALL_OLD=1` = alt, Spur `HH_AIM_TRACE=1`.
+- **Gemessen** (Katalog 20):
+  - `HH_FIRE_TEST=1`, Ort (−1794, −32, 27500): 11 Schüsse, 10 Treffer, keiner über 15° daneben. Alt: 16 Schüsse, 12 Treffer, 4 davon über 100° daneben (Lauf nach unten).
+  - Startpunkt (−4954, −32, 29169), Wand 95 entfernt: Gier 0 → „an der Wand: gesenkt“, Gier 3,14 → bleibt oben.
+  - Regression 11/15/27 err=0.
+- **Nicht gebaut:** die erste Probe derselben Funktion (0x8c10ef82, 90 nach vorn auf Hüfthöhe, Maske 0x1000). Sie leitet den Schleichangriff ein (`ctx+0x29c`, Clips 74/75); ob der Port sie anders abdeckt, ist nicht geprüft.

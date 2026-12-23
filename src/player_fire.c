@@ -300,7 +300,14 @@ void player_fire_tick(int pressed)
         /* (1711) 0x8c105c3c: no press is parked while ctx+0x328 != 0 -- with
          * his back to the wall the gun hangs down and he never fires; he
          * must have stepped out (contact 0 from ctx+0x154 = 0.3 on) */
-        if (pressed && g_target >= 0 && (shot_old() || hero_wall_contact() <= 0.0f)) pending = 1;
+        /* (1823) 0x8c105c3a parks it in hero state 0 only: while he stumbles
+         * the gun hangs down, and the port shot into the floor.
+         * HH_STUMBLE_FIRE_OLD=1 = alt. */
+        static int sf_old = -1;
+        if (sf_old < 0) { const char *v = getenv("HH_STUMBLE_FIRE_OLD"); sf_old = (v && v[0] == '1'); }
+        if (pressed && g_target >= 0 && (shot_old() || hero_wall_contact() <= 0.0f) &&
+            (sf_old || !hero_aim_pose_body_busy())) pending = 1;
+        if (hero_aim_pose_gun_wall()) pending = 0;        /* 0x8c10f520 */
         if (g_target < 0 || hero_run_factor() <= 0.0f) pending = 0;
         if (!hero_aim_pose_pending() && pending && hero_weapon_reloading()) pending = 0;  /* cleared at the reload's end */
         hero_aim_pose_set_pending(pending);

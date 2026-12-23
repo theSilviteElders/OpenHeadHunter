@@ -2,6 +2,7 @@
 #include "hero_aim_pose.h"
 #include "video_mode.h"   /* (1542) */
 #include "hero_target.h"
+#include "hero_input.h"
 #include "weapon_table.h"
 #include "hero_weapon.h"
 #include "object.h"
@@ -9,6 +10,7 @@
 #include "aob_loader.h"
 #include "hero_hit.h"
 #include "asb_vm.h"
+#include "act_loader.h"
 #include "positional_audio.h"
 #include "hero_wall.h"
 #include "hero_roll.h"
@@ -94,6 +96,34 @@ int hero_aim_pose_can_fire(void)
     if (old) return 1;
     return s_fire_t < 0.0f && s_refire <= 0.0f;
 }
+
+/* (1823) FUN_8c10ee2c 0x8c10f2d6..0x8c10f46e: the gun against a wall.  A level
+ * segment from his axis straight ahead, length and height above the hip by
+ * weapon, against the _dec tree (mode 2, mask 0x3000).  A hit is the same
+ * flag S[0x24] as the weapons 7..9: the gun goes down, the parked shot is
+ * dropped -- unless its fire clip already runs (0x8c10f4fe).
+ * HH_GUN_WALL_OLD=1 = alt (never blocked). */
+static int s_gun_wall;
+static int gun_at_wall(const GameObject *hero, int w)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_GUN_WALL_OLD"); old = (e && e[0] == '1'); }
+    if (old || !hero) return 0;
+    float len = 90.0f, up = 40.0f;
+    if (w == 1 || w == 2 || w == 3 || w == 10) { len = 100.0f; up = 60.0f; }
+    else if (w == 5 || w == 6)                 { len =  95.0f; up = 23.0f; }
+    else if (w == 4)                           { len =  90.0f; up = 50.0f; }
+    float fx, fz, y = hero->pos[1] + hero_hip_height() + up;
+    obj_forward_from_yaw(hero->rot[1], &fx, &fz);
+    float a[3] = { hero->pos[0], y, hero->pos[2] };
+    float b[3] = { a[0] + fx * len, y, a[2] + fz * len };
+    ActHit h; memset(&h, 0, sizeof h);
+    return asb_dec_query_segment_rom(a, b, 2, 0x3000u, &h) != 0;
+}
+int hero_aim_pose_gun_wall(void) { return s_gun_wall; }
+/* (1823) ctx+0x188 == 1 with a clip that is not the crouch: he is in another
+ * hero state (stumble, roll ...), whose tick does not park a press */
+int hero_aim_pose_body_busy(void) { return s_body >= 1.0f && !s_body_crouch; }
 
 /* FUN_8c0fef54 */
 static void spring(float T, float S, float R, float G)
@@ -237,6 +267,14 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
 
     int w = hero_weapon_current();
     int blocked = (w == 7 || w == 8 || w == 9);          /* 0x8c10f4cc: no layer for these */
+    {   /* (1823) */
+        int was = s_gun_wall;
+        s_gun_wall = hero_run_factor() > 0.0f && !(s_pending && s_fire_t >= 0.0f) && gun_at_wall(hero, w);
+        if (s_gun_wall) blocked = 1;
+        if (s_gun_wall != was && getenv("HH_AIM_TRACE"))
+            fprintf(stderr, "[aim] Waffe %s (%.0f, %.0f, %.0f) Gier %.2f\n", s_gun_wall ? "an der Wand: gesenkt" : "wieder frei",
+                    hero->pos[0], hero->pos[1], hero->pos[2], hero->rot[1]);
+    }
     if (blocked) {
         spring(0.0f, 0.2f, 0.2f, g);
     } else if (t) {

@@ -1,6 +1,8 @@
 /* Jack rolls.  See hero_roll.h. */
 
 #include "hero_wall.h"
+#include "hero_target.h"
+#include "hero_input.h"
 #include "hero_roll.h"
 
 #include <math.h>
@@ -61,6 +63,12 @@ static void apply_frame(GameObject *jack, const AoaClip *c, int f)
 
 int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held, float dt)
 {
+    /* (1867) sideways only with ctx+0xfc > 0.5, the gun up (0x8c103770 ->
+     * ctx+0xb0 = 1 and S[0x74] = 1), or with X held (ctx+0xb0 = 0); else 0x8c105848
+     * takes the forward roll whatever the stick says.  HH_ROLL_SIDE_OLD=1 = alt. */
+    static int side_old = -1;
+    if (side_old < 0) { const char *e = getenv("HH_ROLL_SIDE_OLD"); side_old = e && e[0] == '1'; }
+    int side_ok = side_old || hero_run_factor() > 0.5f || hero_target_x_held();
     if (!enabled() || !jack || !jack->anim) return 0;
     {   /* HH_ROLL_TEST="<frame>[:<x>:<y>]" */
         static int at = -2, fr = 0; static float tx = 0.0f, ty = 1.0f;
@@ -81,7 +89,8 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             if (!((b_down && s_armed) || s_booked)) continue;
             s_booked = 0;
             const char *name; s_mirror = 0;
-            if (sx < -0.3f)      { name = "CROUCH_ROLL_LEFT"; s_kind = 37; }
+            if (!side_ok)        { name = "CROUCH_ROLL_FORWARD"; s_kind = 38; }   /* (1867) 0x8c105860 */
+            else if (sx < -0.3f) { name = "CROUCH_ROLL_LEFT"; s_kind = 37; }
             else if (sx > 0.3f)  { name = "CROUCH_ROLL_LEFT"; s_kind = 37; s_mirror = 1; }
             else if (sy >= 0.0f) { name = "CROUCH_ROLL_FORWARD"; s_kind = 38; }
             else continue;                                       /* pulled back: no roll */

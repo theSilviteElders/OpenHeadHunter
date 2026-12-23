@@ -3621,6 +3621,14 @@ static int level_scene_update(float dt)
                 if (was_heavy >= 0 && hv != was_heavy) wall_changed = 1;
                 was_heavy = hv;
             }
+            {   /* (1866) L let go before he is down: he gets up again and nothing
+                 * else has changed, so no one took CROUCH off him and it ran as a
+                 * loop.  CROUCH belongs to hero_crouch.c's state 1 alone. */
+                static int cl_old = -1;
+                if (cl_old < 0) { const char *e = getenv("HH_CROUCH_LOOP_OLD"); cl_old = e && e[0] == '1'; }
+                if (!cl_old && !hero_crouch_busy() && player->anim && player->anim_clip >= 0 && player->anim_clip < player->anim->clip_count &&
+                    strncasecmp(player->anim->clips[player->anim_clip].name, "CROUCH", 7) == 0) wall_changed = 1;
+            }
             /* (1858) dying (state 0xd) keeps DIE: a stop in the same frame put STAND over it */
             if (!crate_owned && !bike_owned && !crouch_busy && !player_death_active() && player->anim &&
                 (wall_changed || stairs_changed || moving != jack_was_moving || (moving && walking != jack_was_walking) || crouched != jack_was_crouched)) {

@@ -80848,6 +80848,20 @@ Punkt 4 (Tod) ist (1858).
 **Punkt 2 offen:** Der dritte Gegner patrouilliert laut Nutzer im Port, im Original nicht.
 - Im Kampf nachgestellt (Index 20): Nachrücker `FUN_8c06e9b0` → Alerted → FindHero → 18 `Find_hero_lose_interest`, dort steht er (Handler `FUN_8c0650ec` steckt nur die Waffe weg). Keine Patrouille.
 - `Patrol` (prio 0) ist die Grundregel seines Profils; sie greift nach Continue, oder wenn der Alarm endet, bevor er in Ziel 18 kommt.
-- **Nächster Schritt:** Angabe des Nutzers, wann und wo, oder Messung an Flycast: `gegner+0x120` (Ziel) und `+0x5c` (Lage), Tabelle `*0x8c14b0bc`, Schritt 19772.
+- **Nachtrag 23.12.:** Der Nutzer konnte es nicht reproduzieren; zurückgestellt. Falls es wieder auftritt, an Flycast messen: `gegner+0x120` (Ziel) und `+0x5c` (Lage), Tabelle `*0x8c14b0bc`, Schritt 19772.
 
 - **Regression** (1864)/(1865): Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1866) Nutzertest (`todos/hocke.webm`): L kurz angetippt, Hinhocken läuft endlos
+
+- **Ursache:** Wird L losgelassen, bevor Jack ganz unten ist, geht Zustand 1 rückwärts zurück nach „steht“. Hocke, Bewegung und Wandclip sind dann unverändert, der Clipwechsel in `game_main.c` griff nicht, und `CROUCH` (7 Bilder) lief als Schleife. An der Wand wie im freien Stand.
+- **Gebaut:** Spielt `CROUCH`, ohne dass `hero_crouch.c` ihn führt, wird der Clip neu gewählt. `HH_CROUCH_LOOP_OLD=1` = alt.
+- **Gemessen** (Index 27, `HH_COVER_TEST=640:650 HH_CROUCH_TEST=700:703`): CROUCH 4 Bilder, dann `STAND_WALL` bzw. `STAND`; alt bis zum Laufende. Normales Hocken an der Wand unverändert.
+
+## (1867) Nutzertest (`todos/abrollen.webm`): Seitwärts rollen nur beim Zielen
+
+- **ROM:** `ctx+0xfc` > 0,5 setzt `ctx+0xb0 = 1` und S[0x74] = 1 (0x8c103770, 0x8c103840): links/rechts/vorwärts nach Stick (0x8c105704). Sonst `ctx+0xb0 = 1`, S[0x74] = 0 (0x8c103884): immer Clip 38 vorwärts (0x8c105860). X gehalten: `ctx+0xb0 = 0`, wieder nach Stick (0x8c1057a0).
+- **Vorher:** Tabelle aus (1007) galt immer; dort fehlte die Unterscheidung.
+- **Gebaut:** `hero_roll.c`, `HH_ROLL_SIDE_OLD=1` = alt.
+- **Gemessen** (Index 22): ohne Zielen links/rechts/zurück → vorwärts; mit Zielen links, rechts, zurück keine Rolle.
+- **Regression** (1866)/(1867): Index 11, 15, 27 je 50 s ohne Absturz.

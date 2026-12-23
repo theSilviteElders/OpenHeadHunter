@@ -15,6 +15,7 @@
 #include "hero_aim_pose.h"
 #include "hero_weapon.h"
 #include "hero_hit.h"
+#include "hero_stealth.h"
 #include "glow_pool.h"
 #include "light_anim.h"
 #include "hero_mine.h"
@@ -312,6 +313,11 @@ void player_fire_tick(int pressed)
         if (pressed && g_target >= 0 && (shot_old() || hero_wall_contact() <= 0.0f) &&
             (sf_old || hero_aim_pose_body_clear())) pending = 1;   /* (1827) 0x8c1059c0: ctx+0x188 == 0 or the crouch */
         if (hero_aim_pose_gun_wall()) pending = 0;        /* 0x8c10f520 */
+        if (hero_aim_pose_close_enemy() >= 0) {           /* (1831) 0x8c10effc..0x8c10f032 */
+            if (pressed && hero_aim_pose_gun_down() && !hero_aim_pose_body_busy())
+                hero_stealth_press(hero_aim_pose_close_enemy());
+            pending = 0;
+        }
         if (g_target < 0 || hero_run_factor() <= 0.0f) pending = 0;
         if (!hero_aim_pose_pending() && pending && hero_weapon_reloading()) pending = 0;  /* cleared at the reload's end */
         hero_aim_pose_set_pending(pending);

@@ -80460,7 +80460,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - `HH_FIRE_TEST=1`, Ort (−1794, −32, 27500): 11 Schüsse, 10 Treffer, keiner über 15° daneben. Alt: 16 Schüsse, 12 Treffer, 4 davon über 100° daneben (Lauf nach unten).
   - Startpunkt (−4954, −32, 29169), Wand 95 entfernt: Gier 0 → „an der Wand: gesenkt“, Gier 3,14 → bleibt oben.
   - Regression 11/15/27 err=0.
-- **Nicht gebaut:** die erste Probe derselben Funktion (0x8c10ef82, 90 nach vorn auf Hüfthöhe, Maske 0x1000). Sie leitet den Schleichangriff ein (`ctx+0x29c`, Clips 74/75); ob der Port sie anders abdeckt, ist nicht geprüft.
+- ~~**Nicht gebaut:** die erste Probe derselben Funktion (0x8c10ef82, 90 nach vorn auf Hüfthöhe, Maske 0x1000). Sie leitet den Schleichangriff ein (`ctx+0x29c`, Clips 74/75); ob der Port sie anders abdeckt, ist nicht geprüft.~~ Gebaut in (1831).
 
 ## (1824) Schusslinie der Gegner `gegner+0xf0` neben der Sichtlinie (FUN_8c01e0c4), bisher „als gesetzt genommen“
 
@@ -80523,3 +80523,18 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **ROM:** Die Abwärtsschleife von `FUN_8c11bba8` läuft bis 6 (`mov #6, r2` bei 0x8c11bdda), nur die Aufwärtsschleife bis 3 (0x8c11c008). Der Nachbau hatte die 3 für beide genommen: Unter der Auswahl standen zwei Zeilen, der Rahmen blieb halb leer.
 - **Gebaut:** `DS_ROW_DOWN` = 5; der Selbsttest `HH_DOCSCREEN_TEST=1` rechnet beide Grenzen nach (0 Abweichungen).
 - **Angesehen** (Bank (24), `HH_DOCSCREEN=1 HH_PM_START_AT=1300 HH_PM_KEYS=1330:[ HH_PM_DB_KEYS=1360:u,…`): neun Zeilen füllen den Rahmen genau, die Kachel liegt hinter „Waffen“, beide Pfeile stehen in den leeren Zeilen darüber und darunter. Kein Originalbild dieser Seite zum Vergleich.
+
+## (1831) Gegner dicht vor der Waffe: Waffe senken, Feuerknopf stößt oder greift lautlos an (Kopf von FUN_8c10ee2c)
+
+- **ROM** (0x8c10eeb4..0x8c10f2c6), nur bei Zielfaktor ungleich 0:
+  - Strecke 90 nach vorn ab dem Becken (Objektmatrix, Füße + 97,6), Maske 0x1000. Trifft sie einen gewöhnlichen Gegner (`ai+0x28` == 0), gilt `S[0x24]` = 1 wie bei der Wand: Waffe runter, kein Schuss.
+  - Ist die Waffe unten (`ctx+0x108` == 0), er nicht geduckt und kein Körperclip aktiv, löst Taste 2 `PUSH_ENEMY` (74) aus, von hinten bei Alarmstufe 0/1 `STEALTH_ATTACK` (75).
+- **Vorher:** Der Port schoss auch auf 80 Abstand. Die Mündung liegt 92 vor Jack, also hinter dem Gegner.
+- **Gebaut:** `close_enemy()` in `hero_aim_pose.c`, Übergabe über `hero_stealth_press()`. Q bleibt. `HH_CLOSE_ENEMY_OLD=1` = alt.
+- **Taste:** Dieselbe wie beim Schuss: beide fragen Taste 2 (0x8c10f02c und 0x8c105a0e, `FUN_8c08d910(pad, 2)`).
+- **Gemessen** (Index 22, Gegner 1, Abstand 80, seitlich 9, `HH_FIRE_MASH=3`, je ein Lauf):
+  - von vorn: neu Stoß und Rückwärtstaumeln, alt zwei Schüsse mit 120° und 123° Fehlwinkel;
+  - von hinten: `Stealth_Attacked`, Clip 38, Tod danach.
+- **Grenze:** Steht Jack genau mittig, geht die Strecke durch einen 3 Einheiten breiten Spalt zwischen den Beinquadern, knapp unter dem Rumpfquader. Dann hebt er die Waffe wieder und schießt mit großem Fehlwinkel (gemessen: 123°). Beim Zielen dreht er sich auf die Gegnermitte, der Fall ist also nicht selten. Ob das Original dort auch danebengreift, ist nicht geprüft (Flycast).
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz (Bild 13200, 5040, 10800).
+- Probe: `HH_STEALTH_NOPRESS=1` stellt Jack nur hin, `HH_STEALTH_SIDE=<Einheiten>` versetzt ihn seitlich.

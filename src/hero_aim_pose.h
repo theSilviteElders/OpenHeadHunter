@@ -44,6 +44,8 @@ void  hero_aim_pose_fire(void);
 int   hero_aim_pose_up(void);
 int   hero_aim_pose_can_fire(void);   /* (1415) Feuerclip durch + Sperre ctx+0x11c */
 float hero_aim_pose_weight(void);
+int   hero_aim_pose_close_enemy(void);  /* (1831) ctx+0x29c: enemy index within 90 ahead, -1 */
+int   hero_aim_pose_gun_down(void);     /* ctx+0x108 == 0 */
 int   hero_aim_pose_gun_wall(void);     /* (1823) the gun is against a wall */
 float hero_aim_pose_body_weight(void);  /* ctx+0x188 */
 int   hero_aim_pose_body_clear(void);   /* (1827) none runs, not even fading */

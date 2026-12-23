@@ -77,6 +77,8 @@ void hero_stealth_reset(void) { g_last = -1; g_clip_left = 0.0f; g_clip_prev = -
  * in Blickgieren also ueber 120 Grad).  Die Pruefung kommt im ROM VOR dem
  * lautlosen Angriff und braucht keine Alarmstufe. */
 static float wrap_pi(float a);
+static int g_press = -1;             /* (1831) hero_stealth_press() */
+void hero_stealth_press(int i) { g_press = i; }
 static int push_target(const GameObject *hero)
 {
     float fx, fz;
@@ -89,10 +91,10 @@ static int push_target(const GameObject *hero)
         if (!e || !(e->flags & OBJ_FLAG_ACTIVE) || e->render_mode == 2) continue;
         float dx = e->pos[0] - hero->pos[0], dz = e->pos[2] - hero->pos[2];
         float d = sqrtf(dx * dx + dz * dz);
-        if (d < 1.0f || d > HERO_STEALTH_REACH) continue;
+        if (g_press >= 0 ? i != g_press : (d < 1.0f || d > HERO_STEALTH_REACH)) continue;   /* (1831) the hull probe chose him */
         if (dx * fx + dz * fz <= 0.0f) continue;
         if (fabsf(wrap_pi(e->rot[1] - hero->rot[1])) <= 3.14159265f - HERO_STEALTH_CONE) continue;
-        if (d < best_d) { best = i; best_d = d; }
+        if (d < best_d || i == g_press) { best = i; best_d = d; }
     }
     return best;
 }
@@ -118,7 +120,7 @@ int hero_stealth_target(const GameObject *hero)
         if (!e || !(e->flags & OBJ_FLAG_ACTIVE) || e->render_mode == 2) continue;
         float dx = e->pos[0] - hero->pos[0], dz = e->pos[2] - hero->pos[2];
         float d = sqrtf(dx * dx + dz * dz);
-        if (d < 1.0f || d > HERO_STEALTH_REACH) continue;
+        if (g_press >= 0 ? i != g_press : (d < 1.0f || d > HERO_STEALTH_REACH)) continue;   /* (1831) the hull probe chose him */
         /* Die DC-Strecke laeuft nach VORN, also muss der Gegner vor ihm
          * stehen -- der Port prueft das als Vorzeichen statt als Treffer. */
         if (dx * fx + dz * fz <= 0.0f) continue;
@@ -132,7 +134,7 @@ int hero_stealth_target(const GameObject *hero)
             if (lv < 0) { const char *le = getenv("HH_STEALTH_LEVEL"); lv = !(le && le[0] == '0'); }
             if (lv && fabsf(e->pos[1] - hero->pos[1]) >= 10.0f) continue;
         }
-        if (d < best_d) { best = i; best_d = d; }
+        if (d < best_d || i == g_press) { best = i; best_d = d; }
     }
     return best;
 }
@@ -143,7 +145,8 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
     if (on < 0) { const char *e = getenv("HH_HERO_STEALTH"); on = (e && e[0] == '0') ? 0 : 1; }
     static int tr = -1;
     if (tr < 0) tr = getenv("HH_HERO_STEALTH_TRACE") ? 1 : 0;
-    if (!on || !hero) return -1;
+    if (!on || !hero) { g_press = -1; return -1; }
+    if (g_press >= 0) pressed = 1;
 
     /* HH_HERO_STEALTH_TEST=<Bild>: einmal alle Gegner mit Entfernung und
      * Gierdifferenz ausdrucken und in diesem Bild die Taste druecken --
@@ -152,7 +155,7 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
     const char *te = getenv("HH_HERO_STEALTH_TEST");
     calls++;
     if (te && !tested && calls >= atoi(te)) {
-        tested = 1; pressed = 1;
+        tested = 1; pressed = !getenv("HH_STEALTH_NOPRESS");   /* (1831) =1: only put him there, the fire button does the rest */
         /* (1019) HH_STEALTH_BEHIND=<gegner>[:<abstand>[:v]]: Jack in diesem
          * Bild hinter (v = vor) den Gegner stellen, gleiche Hoehe, Blick auf
          * ihn -- ohne Koerperstoss (813) und ohne dass er wegpatrouilliert */
@@ -167,6 +170,11 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
                 float sg = (side == 'v') ? 1.0f : -1.0f;
                 GameObject *h = (GameObject *)hero;
                 obj_set_pos(h, eo->pos[0] + sg * ex * dist, eo->pos[1], eo->pos[2] + sg * ez * dist);
+                {   /* (1831) HH_STEALTH_SIDE=<units>: beside his axis -- dead centre the hip
+                     * ray slips between the leg boxes, 3 units under the torso box */
+                    const char *so = getenv("HH_STEALTH_SIDE");
+                    if (so) obj_set_pos(h, h->pos[0] - ez * (float)atof(so), h->pos[1], h->pos[2] + ex * (float)atof(so));
+                }
                 h->rot[1] = (side == 'v') ? eo->rot[1] + 3.14159265f : eo->rot[1];
                 fprintf(stderr, "[stealth] Held %s Gegner %d gestellt (%.0f)\n", side == 'v' ? "vor" : "hinter", gi, dist);
             }
@@ -204,12 +212,12 @@ int hero_stealth_tick(const GameObject *hero, int pressed)
         }
     }
     g_last = t;
-    if (!pressed || hero_crouch_active()) return -1;     /* 0x8c10f00c: ctx+0x1fc */
-    if (g_clip_left > 0.0f) return -1;                   /* Zustand 4/5 laeuft */
+    if (!pressed || hero_crouch_active() || g_clip_left > 0.0f) { g_press = -1; return -1; }   /* 0x8c10f00c: ctx+0x1fc; Zustand 4/5 laeuft */
     {   /* (1009) 0x8c10f06a kommt zuerst: PUSH_ENEMY */
         static int pon = -1;
         if (pon < 0) { const char *e = getenv("HH_HERO_PUSH"); pon = !(e && e[0] == '0'); }
         int p = pon ? push_target(hero) : -1;
+        g_press = -1;
         if (p >= 0) {
             attack_anim_start_clip((GameObject *)hero, HERO_PUSH_CLIP);
             g_push_target = p; g_push_t = 0.0f;

@@ -48,6 +48,10 @@
  * Jacks eigener Zustand 75 (die Angriffsanimation) fehlt: dafuer hat der
  * Port keine Zustandsmaschine des Helden.
  *
+ * (1831) Der Feuerknopf leitet beide Handlungen jetzt auch ein, wenn ein
+ * Gegner vor der Waffe steht (hero_aim_pose_close_enemy: die `_dec`-Strecke
+ * gegen seine Trefferquader).
+ *
  * Taste: **Q** (der DC nimmt A, das im Port an der .ASW-Ladehilfe haengt).
  * HH_HERO_STEALTH=0 schaltet ab, HH_HERO_STEALTH_TRACE=1 misst. */
 #ifndef HERO_STEALTH_H
@@ -65,6 +69,10 @@ struct GameObject;
 /* Der Gegner, den Jack gerade lautlos angreifen koennte, oder -1.
  * hero_yaw ist ctx+0x88. */
 int  hero_stealth_target(const struct GameObject *hero);
+
+/* (1831) the fire button with the gun down and enemy i against him: the
+ * next hero_stealth_tick() pushes or kills him. */
+void hero_stealth_press(int i);
 
 /* Ein Bild. `pressed` = die Taste in diesem Bild neu gedrueckt.
  * Gibt den getroffenen Gegner zurueck oder -1. */

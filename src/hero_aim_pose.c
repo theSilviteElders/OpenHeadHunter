@@ -1,6 +1,7 @@
 /* hero_aim_pose.c -- see hero_aim_pose.h. */
 #include "hero_aim_pose.h"
 #include "video_mode.h"   /* (1542) */
+#include "kamui2.h"
 #include "hero_target.h"
 #include "hero_input.h"
 #include "weapon_table.h"
@@ -11,6 +12,7 @@
 #include "hero_hit.h"
 #include "asb_vm.h"
 #include "act_loader.h"
+#include "projectile.h"
 #include "positional_audio.h"
 #include "hero_wall.h"
 #include "hero_roll.h"
@@ -120,6 +122,34 @@ static int gun_at_wall(const GameObject *hero, int w)
     ActHit h; memset(&h, 0, sizeof h);
     return asb_dec_query_segment_rom(a, b, 2, 0x3000u, &h) != 0;
 }
+/* (1831) FUN_8c10ee2c's head, 0x8c10eec6..0x8c10efee: 90 ahead of his hip a
+ * body with a 0x1000 hull (_dec mode 2, then the moving ones).  Is it an
+ * ordinary enemy (FUN_8c05b92a, ai+0x28 == 0), ctx+0x29c = him and the flag
+ * S[0x24] = 1: the gun goes DOWN, no shot -- the muzzle is 92 ahead, he
+ * would fire from behind the man.  With the gun down (ctx+0x108 == 0) the
+ * fire button pushes him or, from behind, kills him silently.
+ * HH_CLOSE_ENEMY_OLD=1 = alt.  -1 = nobody. */
+static int s_close = -1;
+int asb_enemy_ordinary(int i);
+int asb_enemy_index_for_object(int obj_slot);
+int asb_get_player_slot(void);
+static int close_enemy(const GameObject *hero)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CLOSE_ENEMY_OLD"); old = (e && e[0] == '1'); }
+    if (old || !hero) return -1;
+    float fx, fz, y = hero->pos[1] + hero_hip_height();
+    obj_forward_from_yaw(hero->rot[1], &fx, &fz);
+    float a[3] = { hero->pos[0], y, hero->pos[2] };
+    float b[3] = { a[0] + fx * 90.0f, y, a[2] + fz * 90.0f };
+    ActHit h; memset(&h, 0, sizeof h);
+    if (asb_dec_query_segment_rom(a, b, 2, 0x1000u, &h)) return -1;
+    int o = projectile_body_on_segment(a, b, 0x1000u, asb_get_player_slot(), -1);
+    int i = o >= 0 ? asb_enemy_index_for_object(o) : -1;
+    return i >= 0 && asb_enemy_ordinary(i) ? i : -1;
+}
+int hero_aim_pose_close_enemy(void) { return s_close; }
+int hero_aim_pose_gun_down(void) { return s_m <= 0.0f; }      /* ctx+0x108 == 0 */
 int hero_aim_pose_gun_wall(void) { return s_gun_wall; }
 /* (1823) ctx+0x188 == 1 with a clip that is not the crouch: he is in another
  * hero state (stumble, roll ...), whose tick does not park a press */
@@ -273,6 +303,11 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         int was = s_gun_wall;
         s_gun_wall = hero_run_factor() > 0.0f && !(s_pending && s_fire_t >= 0.0f) && gun_at_wall(hero, w);
         if (s_gun_wall) blocked = 1;
+        int cw = s_close;                                /* (1831) */
+        s_close = hero_run_factor() > 0.0f ? close_enemy(hero) : -1;
+        if (s_close >= 0 && !(s_pending && s_fire_t >= 0.0f)) blocked = 1;
+        if (s_close != cw && getenv("HH_AIM_TRACE"))
+            fprintf(stderr, "[aim] Gegner vor der Waffe: %d (vorher %d), Bild %u, Jack (%.0f %.0f) Gier %.2f Gewicht %.2f\n", s_close, cw, (unsigned)kmyGetFrameCount(), hero->pos[0], hero->pos[2], hero->rot[1], s_v);
         if (s_gun_wall != was && getenv("HH_AIM_TRACE"))
             fprintf(stderr, "[aim] Waffe %s (%.0f, %.0f, %.0f) Gier %.2f\n", s_gun_wall ? "an der Wand: gesenkt" : "wieder frei",
                     hero->pos[0], hero->pos[1], hero->pos[2], hero->rot[1]);

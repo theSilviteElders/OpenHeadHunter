@@ -10793,6 +10793,11 @@ int asb_enemy_spawn_at(int i, float out_pos[3], int *behaviour, int *profile)
  * picks the manifest clip whose name contains "FALL" and holds its last
  * frame (object.c, anim_once). */
 
+/* (1831) ai+0x28 == 0: an ordinary enemy, no boss class */
+int asb_enemy_ordinary(int i)
+{
+    return i >= 0 && i < g_enemy_spawn_count && g_enemy_spawns[i].behaviour == 0 && !g_enemy_spawns[i].dead;
+}
 int asb_enemy_index_for_object(int obj_slot)
 {
     if (obj_slot < 0) return -1;

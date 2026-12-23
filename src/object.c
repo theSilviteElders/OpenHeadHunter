@@ -522,6 +522,16 @@ int obj_update_anim(GameObject *obj, float dt)
                 }
                 if (habs && (h > 250.0f || h < 0.0f)) h -= obj->pos[1];
                 if (hon && h > 10.0f) model->nodes[ni].local_matrix[7] = h;
+                {   /* HH_HERO_CLIP_TRACE=1: the hero's clip, frame and hip height, every drawn change */
+                    static int ct = -1; static float lh = -1.0f; static int lc = -1;
+                    if (ct < 0) ct = getenv("HH_HERO_CLIP_TRACE") != NULL;
+                    if (ct && asb_get_player_slot() >= 0 && objman_get(objman_get_global(), asb_get_player_slot()) == obj &&
+                        (obj->anim_clip != lc || fabsf(h - lh) > 4.0f)) {
+                        fprintf(stderr, "[heldenclip] Bild %u %s Bild %d (alt %d, Blende %.2f, eingefroren %d) Huefte %.1f y %.1f\n",
+                                (unsigned)kmyGetFrameCount(), clip->name, frame_a, obj->blend_prev_clip, obj->blend_alpha, obj->anim_frozen, h, obj->pos[1]);
+                        lc = obj->anim_clip; lh = h;
+                    }
+                }
             }
         }
     }

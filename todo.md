@@ -80790,3 +80790,28 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** Kein Clipwechsel, solange er stirbt; `begin_dying()` löst Einfrieren (Sturz, (1855)), Rückwärtslauf und Rate.
 - **Gemessen** (Index 22, `HH_DIE_TEST`): Lauf, Rolle, Sturz, Hocke, Rückwärtsgang: Jack liegt am Ende, Game Over nach 137 Bildern statt 41.
 - **Regression** (1856)-(1858): Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1859) Nutzertest 23.12., Punkt 1: Y lehnt Jack nicht mehr an die Reling
+
+- **ROM:** Alle Wandstrahlen beginnen bei `ctx+0x50`, dem Becken (0x8c111932, 0x8c111520, 0x8c11152c), nicht bei `ctx+0x5c` (Füße + 80), wie der Port annahm.
+- **Reling** in E3_MALL_SEWER (`_COL`, Kategorie 0x2300, enthält also 0x100): Oberkante 65,67. Der Steg liegt bei −31,9, das Becken im Stand (HGT_ von STAND 98,0) bei 66,1. Der Strahl geht knapp darüber.
+- **Gebaut:** `probe_height()` in `hero_wall.c`: 98,0 im Stand, 40,6 in der Hocke. `HH_WALL_PROBE_OLD=1` = alt.
+- **Gemessen** (Index 20, `HH_COVER_TEST=640:650`, vor zwei Relingseiten): alt Deckung in Strahl 0, neu acht Strahlen frei. Echte Wand (Index 27, (−11600, −200)): Deckung wie vorher.
+- **In der Hocke** liegt der Strahl auch im ROM unter der Oberkante; geduckt kann die Reling dort also zählen.
+
+## (1860) Nutzertest 23.12., Punkt 2: Nach der Szene kein Umschwenken um 180° mehr
+
+- **Ursache:** `acm_play_stop()` blendete aus der Szenenpose in Jacks alten Clip. Szenenclips wie `still_jack` drehen die Figur im Wurzelknochen; der Kopf sah wegen (1843) schon richtig, der Körper schwenkte nach.
+- **Gebaut:** harter Schnitt am Szenenende (im ROM setzt der eigene Takt die Pose ab dem nächsten Bild neu). `HH_ACM_END_BLEND=1` = alt. Während der Szene gilt (1857).
+- **Gemessen** (Index 20, `HH_ACM_FORCE=E3_MALL_CUTX2`, Bild 945/950): neu steht er sofort richtig, alt schwenkt er.
+
+## (1861) Nutzertest 23.12., Punkt 3: Treffer heben Jack nicht mehr aus der Hocke
+
+- **ROM:** `ctx+0xa8`, die Schadenssumme für die Schwelle 25, wird in **jedem Heldentakt** auf 0 gesetzt (0x8c103434, alle Zweige). Sie sammelt also nur Treffer desselben Takts.
+- **Vorher:** Der Port summierte über das ganze Level. Ab dem dritten Pistolentreffer war jeder ein schwerer, und `STUMBLE_BACKWARD` ist ein stehender Clip: Hüfte 41 → 86.
+- **Gebaut:** Nullsetzen je Takt, Schwelle ≥ 25 statt > 25. `HH_HIT_TOTAL_OLD=1` = alt. Neue Sonde `HH_HERO_CLIP_TRACE=1`.
+- **Gemessen** (Index 20, Kampf am Ort aus dem Video): neun Treffer zu 10, alle leicht, Hüfte bleibt in der Hocke; dann `DIE`.
+
+Punkt 4 (Tod) ist (1858).
+
+- **Regression** (1859)-(1861): Index 11, 15, 27 je 50 s ohne Absturz.

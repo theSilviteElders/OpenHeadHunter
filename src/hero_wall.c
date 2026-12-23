@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hero_wall.h"
+#include "hero_crouch.h"
 #include "object.h"
 #include "asb_vm.h"
 #include "act_loader.h"
@@ -89,6 +90,22 @@ static int wall_q(const float a[3], const float b[3], ActHit *h)
     return rom ? asb_collision_query_segment_rom(a, b, 2, 0x100u, h) : asb_collision_query_segment(a, b, h);
 }
 
+/* (1859) every wall ray starts at ctx+0x50 (memcpy(.., ctx + 80, 12) at
+ * 0x8c111932, 0x8c111520, 0x8c11152c), the PELVIS: 97.6 over the feet, 40.6 in
+ * a crouch.  The port took ctx+0x5c, feet + 80, and so found hand rails.
+ * HH_WALL_PROBE_OLD=1 = alt. */
+static float probe_height(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_WALL_PROBE_OLD"); old = e && e[0] == '1'; }
+    float h = old ? 0.0f : hero_hip_height();
+    /* standing: HGT_ of STAND, 98.0 at frame 0 (the 97.6 elsewhere is one live
+     * sample of its breathing).  It matters: the rails of E3_MALL_SEWER end at
+     * 65.67 with the walk at -31.9, i.e. 97.57 over the feet. */
+    if (h > 90.0f) h = 98.0f;
+    return h > 0.0f ? h : 80.0f;
+}
+
 /* (730) ctx+0x338, die Seite -- jetzt aus FUN_8c1114dc ganz gelesen und
  * NICHT das, was (727) vermutet hatte.  Die Sonde fragt nicht, auf welcher
  * Seite die Wand steht, sondern **in welche Richtung sie ENDET**:
@@ -107,7 +124,7 @@ static int wall_q(const float a[3], const float b[3], ActHit *h)
  * der Port nimmt beide auf Huefthoehe, weil er nur eine Position hat. */
 static int side_free_and_ends(const float pos[3], const float n[3], float sx, float sz)
 {
-    float a[3] = { pos[0], pos[1] + 80.0f, pos[2] };
+    float a[3] = { pos[0], pos[1] + probe_height(), pos[2] };
     float b[3] = { a[0] + sx * HERO_WALL_SIDE_B, a[1], a[2] + sz * HERO_WALL_SIDE_B };
     ActHit h;
     if (wall_q(a, b, &h)) return 0;   /* der Weg ist versperrt */
@@ -150,7 +167,7 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
         for (int i = 0; i < 16; i++) {
             float a2 = (float)i * 6.28318531f / 16.0f;
             float px2, pz2; obj_forward_from_yaw(a2, &px2, &pz2);
-            float p0[3] = { pos[0], pos[1] + 80.0f, pos[2] };
+            float p0[3] = { pos[0], pos[1] + probe_height(), pos[2] };
             float p1[3] = { p0[0] + px2 * reach, p0[1], p0[2] + pz2 * reach };
             ActHit t;
             if (wall_q(p0, p1, &t))
@@ -178,7 +195,7 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
                 for (float z = cz0 - R; z <= cz0 + R && found < cap; z += 25.0f)
                     for (int d = 0; d < 4 && found < cap; d++) {
                         float ddx = d == 0 ? 1.0f : d == 1 ? -1.0f : 0.0f, ddz = d == 2 ? 1.0f : d == 3 ? -1.0f : 0.0f;
-                        float p0[3] = { x, pos[1] + 80.0f, z }, p1[3] = { x + ddx * 40.0f, p0[1], z + ddz * 40.0f };
+                        float p0[3] = { x, pos[1] + probe_height(), z }, p1[3] = { x + ddx * 40.0f, p0[1], z + ddz * 40.0f };
                         ActHit t;
                         if (!wall_q(p0, p1, &t)) continue;
                         float q[3] = { x, pos[1], z }, n[3] = { -ddx, 0.0f, -ddz };
@@ -205,7 +222,7 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
                 for (float z = cz0 - R; z <= cz0 + R && found < 20; z += 50.0f)
                     for (int d = 0; d < 4 && found < 20; d++) {
                         float ddx = d == 0 ? 1.0f : d == 1 ? -1.0f : 0.0f, ddz = d == 2 ? 1.0f : d == 3 ? -1.0f : 0.0f;
-                        float p0[3] = { x, pos[1] + 80.0f, z }, p1[3] = { x + ddx * 40.0f, p0[1], z + ddz * 40.0f };
+                        float p0[3] = { x, pos[1] + probe_height(), z }, p1[3] = { x + ddx * 40.0f, p0[1], z + ddz * 40.0f };
                         ActHit t;
                         if (!wall_q(p0, p1, &t)) continue;
                         float n[3] = { -ddx, 0.0f, -ddz }, q[3] = { x, pos[1], z };
@@ -233,7 +250,7 @@ float hero_wall_tick(const float pos[3], float yaw, int suppress, float g)
 
     /* Die DC-Sonde schiesst von ctx+0x5c aus -- Fuesse+80 (665/666). Der
      * Port nimmt dieselbe Hoehe, aber entlang der Blickrichtung. */
-    float a[3] = { pos[0], pos[1] + 80.0f, pos[2] };
+    float a[3] = { pos[0], pos[1] + probe_height(), pos[2] };
     float b[3] = { a[0] + fx * HERO_WALL_REACH, a[1], a[2] + fz * HERO_WALL_REACH };
 
     /* (786) Wie der DC zuerst entgegen der gemerkten Normalen tasten --
@@ -356,7 +373,7 @@ float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
 {
     static int tr = -1;
     if (tr < 0) tr = getenv("HH_HERO_WALL_TRACE") ? 1 : 0;
-    float a[3] = { pos[0], pos[1] + 80.0f, pos[2] };      /* ctx+0x5c, Fuesse + 80 */
+    float a[3] = { pos[0], pos[1] + probe_height(), pos[2] };      /* ctx+0x50, das Becken (1859) */
 
     /* 0x8c104c14: Y neu gedrueckt in der Deckung -> heraus */
     if (g_cover && !g_y_prev && y_down) {
@@ -518,8 +535,8 @@ int hero_wall_edge_view(const GameObject *jack, float E[3], float *yaw, int *eye
     float sx = (g_side < 0) ? -g_normal[2] : g_normal[2];
     float sz = (g_side < 0) ?  g_normal[0] : -g_normal[0];
     float to[3] = { jack->pos[0] + sx * 90.0f, jack->pos[1], jack->pos[2] + sz * 90.0f };
-    float a[3] = { jack->pos[0], jack->pos[1] + 80.0f, jack->pos[2] };
-    float b[3] = { to[0], to[1] + 80.0f, to[2] };
+    float a[3] = { jack->pos[0], jack->pos[1] + probe_height(), jack->pos[2] };
+    float b[3] = { to[0], to[1] + probe_height(), to[2] };
     ActHit h;
     if (peek_sphere_blocked(jack, to) || wall_q(a, b, &h)) return 0;
     memcpy(E, to, sizeof to);
@@ -570,8 +587,8 @@ int hero_wall_peek_tick(GameObject *jack, int aim_held, int has_weapon, float st
             float sx = (g_side < 0) ? -g_normal[2] : g_normal[2];
             float sz = (g_side < 0) ?  g_normal[0] : -g_normal[0];
             float to[3] = { jack->pos[0] + sx * 90.0f, jack->pos[1], jack->pos[2] + sz * 90.0f };
-            float a[3] = { jack->pos[0], jack->pos[1] + 80.0f, jack->pos[2] };
-            float b[3] = { to[0], to[1] + 80.0f, to[2] };
+            float a[3] = { jack->pos[0], jack->pos[1] + probe_height(), jack->pos[2] };
+            float b[3] = { to[0], to[1] + probe_height(), to[2] };
             ActHit h;
             if (peek_sphere_blocked(jack, to)) {                          /* 0x8c104236: Kugel 40 am Ziel */
                 if (tr) fprintf(stderr, "[hero_wall] Spaehen: Ziel zu eng (Kugel 40)\n");

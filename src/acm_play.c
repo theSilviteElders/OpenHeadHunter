@@ -342,6 +342,12 @@ void acm_play_stop(void)
             GameObject *o = (mgr && t->port_slot >= 0) ? objman_get(mgr, t->port_slot) : NULL;
             if (!o || !o->anim || g_prev_clip[ti] >= o->anim->clip_count) continue;
             obj_blend_to_clip(o, g_prev_clip[ti]);
+            /* (1860) a cut, no blend: his own tick poses him again from the
+             * next frame on.  The scene clips turn the figure in the root bone,
+             * so the blend swung him round by 180 degrees after the scene.
+             * HH_ACM_END_BLEND=1 = alt. */
+            { static int bl = -1; if (bl < 0) { const char *e = getenv("HH_ACM_END_BLEND"); bl = e && e[0] == '1'; }
+              if (!bl) o->blend_alpha = 1.0f; }
             o->anim_playing = g_prev_playing[ti];
             o->anim_once = g_prev_once[ti];
         }

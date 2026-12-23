@@ -195,6 +195,17 @@ int hero_hit_knocked_down(const GameObject *pl)
     return n && strncasecmp(n, "EXPLOSION_", 10) == 0;
 }
 
+/* (1861) ctx+0xa8 is the damage of ONE tick: the hero tick clears it every time
+ * (0x8c103434, all branches).  The port summed the whole fight up, so from the
+ * third pistol hit on every one was a stumble -- which stood Jack up out of the
+ * crouch.  HH_HIT_TOTAL_OLD=1 = alt. */
+static int total_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HIT_TOTAL_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+
 int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int kind)
 {
     if (g_trace < 0) g_trace = getenv("HH_HERO_HIT_TRACE") ? 1 : 0;
@@ -209,7 +220,7 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
     rumble_request(dc_rand_range(0, 1) ? (int)(amount / 10.0f) + 3 : -3 - (int)(amount / 10.0f), 1);
 
     g_total += amount;                       /* ctx+0xa8 */
-    if (kind == 1 && g_total > HEAVY_AFTER) kind = 2;
+    if (kind == 1 && (total_old() ? g_total > HEAVY_AFTER : g_total >= HEAVY_AFTER)) kind = 2;     /* 0x8c10e9c0 */
 
     /* the direction the shot came from, in the hero's own frame: the DC
      * pushes him away from it (FUN_8c0a79e4 with -1), this port only uses
@@ -317,6 +328,11 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
 void hero_hit_tick(struct GameObject *pl, float dt)
 {
     if (s_cry_lock > 0.0f) s_cry_lock -= dt * 30.0f;
+    if (!total_old()) {
+        static float acc = 0.0f;
+        acc += dt * 30.0f;
+        if (acc >= 0.999f) { acc -= (float)(int)(acc + 0.001f); if (acc < 0.0f) acc = 0.0f; g_total = 0.0f; }
+    }
     {   /* (1022) HH_FLINCH_TEST=<bild>[:h] -- ein leichter Treffer (Art 1,
          * 5 Schaden) von vorn bzw. hinten, ohne Schuetzen */
         static int at = -2, fr = 0; static char side = 'v';

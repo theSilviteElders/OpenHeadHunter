@@ -24,19 +24,20 @@
 /* SECHS Zeilen, nicht sieben, und die Auswahl sitzt NICHT in der Mitte.
  * `FUN_8c11bba8` hat zwei Schleifen zu je drei Durchgaengen:
  *
- *   abwaerts (ab der Auswahl):  y = (i + 3) * 0x14 + basis + 0xb0   i=0,1,2
+ *   abwaerts (ab der Auswahl):  y = (i + 3) * 0x14 + basis + 0xb0   i=0..5
  *   aufwaerts (davor):          y = (2 - i) * 0x14 + basis + 0xb0   i=0,1,2
  *
- * Das ergibt 176, 196, 216 ueber und 236, 256, 276 ab der Auswahl -- also
- * DREI darueber, die Auswahl, ZWEI darunter. Beide Schleifen fallen unter
+ * Das ergibt 176, 196, 216 ueber und 236 .. 336 ab der Auswahl -- also
+ * DREI darueber, die Auswahl, FUENF darunter ((1830): `mov #6, r2` bei
+ * 0x8c11bdda; vorher war die 3 der zweiten Schleife fuer beide genommen). Beide Schleifen fallen unter
  * eine Formel, wenn man in Abstaenden zur Auswahl rechnet:
  *
- *   y = (versatz + 3) * 0x14 + 0xb0,   versatz in [-3, +2]
+ *   y = (versatz + 3) * 0x14 + 0xb0,   versatz in [-3, +5]
  *
  * Der erste Nachbau nahm sieben symmetrische Zeilen an. Die Symmetrie war
  * meine Erwartung, nicht die des ROMs. */
 #define DS_ROW_UP     3
-#define DS_ROW_DOWN   2
+#define DS_ROW_DOWN   5
 #define DS_TEXT_Y     0x98
 #define DS_TEXT_R     0x23a    /* RECHTER RAND */
 #define DS_TEXT_B     0x160
@@ -50,7 +51,7 @@ static int g_doc_for = -1;
 
 /* Die Zeilenhoehe eines Listenplatzes, als reine Rechnung -- damit der
  * Selbsttest die sechs Werte gegen das ROM nachrechnen kann, ohne zu
- * zeichnen. `versatz` ist der Abstand zur Auswahl, -3..+2. */
+ * zeichnen. `versatz` ist der Abstand zur Auswahl, -3..+5. */
 int document_screen_row_y(int versatz)
 {
     if (versatz < -DS_ROW_UP || versatz > DS_ROW_DOWN) return -1;
@@ -232,6 +233,22 @@ void document_screen_page(int dir)
  *
  * Es ist also EIN Listenzeichner fuer zwei Bildschirme, nur verschoben --
  * kein zweiter Nachbau noetig. */
+/* (1829) What FUN_8c119900 / FUN_8c11bba8 put behind the list in the pause
+ * menu (game mode 2): the scroll arrows, up only with the cursor past row 3,
+ * down only with more than 6 rows left, and behind every HEADING the plate
+ * LEILA_DATA_CAPTION_BG (behind a document LEILA_DATA_FILE_BG only while
+ * DAT_8c15265c == 0, i.e. in the VR menu).  Places in units from the centre;
+ * the ROM shifts them by 4 with the anchor at rest (0x8c1199e0,
+ * 0x8c11bbe8).  HH_DOCTILE_OLD=1 = alt (none). */
+static int g_tiles; static float g_tile_anchor;
+static void ds_draw_arrows(float anchor)
+{
+    float x = anchor == 0.0f ? -4.0f : anchor;
+    int cur = document_cursor_row();
+    if (cur > 3) pause_menu_draw_vr_model("LEILA_DATA_ARROW_UP", x, -3.0f);
+    if (cur < document_row_count() - 6) pause_menu_draw_vr_model("LEILA_DATA_ARROW_DOWN", x, -3.0f);
+}
+
 int document_screen_draw_list(float base_x, float base_y)
 {
     int drawn = 0, row;
@@ -256,6 +273,9 @@ int document_screen_draw_list(float base_x, float base_y)
         }
         if (id < 0) continue;
         cap = document_caption(id);
+        if (g_tiles && (document_flags(id) & DOCDB_SEPARATOR))
+            pause_menu_draw_vr_model("LEILA_DATA_CAPTION_BG", g_tile_anchor == 0.0f ? -183.0f : g_tile_anchor - 179.0f,
+                                     53.0f - (float)(row + DS_ROW_UP) * 20.1f);
         if (!cap) continue;
         const char *font = ds_list_old() ? "font_menu" : "font_small";
         w = ui_text_measure(font, cap);
@@ -402,7 +422,12 @@ int document_screen_draw_text(void);
 int document_screen_draw_pause(float anchor)
 {
     ds_follow_row();
+    static int told = -1;
+    if (told < 0) { const char *e = getenv("HH_DOCTILE_OLD"); told = e && e[0] == '1'; }
+    g_tiles = !told; g_tile_anchor = anchor;
+    if (g_tiles) ds_draw_arrows(anchor);
     int drawn = document_screen_draw_list(anchor + 4.0f, 3.0f);
+    g_tiles = 0;
     int id = g_sel;
     if (id < 0) return drawn;
     if (document_flags(id) & DOCDB_SEPARATOR) document_set_open(0);
@@ -528,27 +553,28 @@ void document_screen_selftest(void)
 
     if (!getenv("HH_DOCSCREEN_TEST")) return;
 
-    {   /* Die sechs Zeilenhoehen, gegen die zwei ROM-Schleifen gerechnet:
-         * abwaerts `(i+3)*0x14+0xb0` fuer i=0,1,2 und aufwaerts
+    {   /* Die neun Zeilenhoehen, gegen die zwei ROM-Schleifen gerechnet:
+         * abwaerts `(i+3)*0x14+0xb0` fuer i=0..5 (1830) und aufwaerts
          * `(2-i)*0x14+0xb0` fuer i=0,1,2. Beide muessen aus der einen
          * Formel fallen -- sonst ist die Vereinheitlichung falsch. */
         int ok = 1;
-        for (i = 0; i < 3; i++) {
+        for (i = 0; i < 6; i++)
             if (document_screen_row_y(i)      != (i + 3) * 0x14 + 0xb0) ok = 0;
+        for (i = 0; i < 3; i++) {
             if (document_screen_row_y(-1 - i) != (2 - i) * 0x14 + 0xb0) ok = 0;
         }
         fprintf(stderr, "[docscr-test] Zeilen y:");
-        for (i = -3; i <= 2; i++) fprintf(stderr, " %d", document_screen_row_y(i));
+        for (i = -3; i <= 5; i++) fprintf(stderr, " %d", document_screen_row_y(i));
         fprintf(stderr, "\n");
         dchk(ok, "beide ROM-Schleifen fallen unter dieselbe Formel");
-        dchk(document_screen_row_y(-4) < 0 && document_screen_row_y(3) < 0,
-             "ausserhalb von -3..+2 gibt es keinen Platz");
-        /* Und die Auswahl steht NICHT in der Mitte: drei darueber, zwei
+        dchk(document_screen_row_y(-4) < 0 && document_screen_row_y(6) < 0,
+             "ausserhalb von -3..+5 gibt es keinen Platz");
+        /* Und die Auswahl steht NICHT in der Mitte: drei darueber, fuenf
          * darunter. Waere sie mittig, waere der Nachbau symmetrisch --
          * genau die Annahme, die der erste Anlauf traf. */
         dchk(document_screen_row_y(0) - document_screen_row_y(-3) == 3 * 0x14 &&
-             document_screen_row_y(2) - document_screen_row_y(0) == 2 * 0x14,
-             "drei Plaetze ueber der Auswahl, zwei darunter");
+             document_screen_row_y(5) - document_screen_row_y(0) == 5 * 0x14,
+             "drei Plaetze ueber der Auswahl, fuenf darunter");
     }
 
     {   /* Bewegung: Trenner und Unsichtbares werden uebersprungen. Der

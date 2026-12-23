@@ -1219,6 +1219,50 @@ static int pm_node_rot_old(void)
     return v;
 }
 
+/* (1829) one flat model of OBJECT\VRMenu at a place of its own, as
+ * FUN_8c0c3c04 draws it after the caller set obj+0x14/+0x24 (units from the
+ * centre, y up).  Inside the menu's own ortho; the same surface rules as
+ * the widgets below. */
+void pause_menu_draw_vr_model(const char *name, float wx, float wy)
+{
+    int vw = 640, vh = 480, mi = model_for("VRMenu\\", name);
+    if (mi < 0) return;
+    const AOBModel *m = g_model[mi];
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float sc = (vw / PM_REF_W < vh / PM_REF_H) ? vw / PM_REF_W : vh / PM_REF_H;
+    float ox = vw * 0.5f + wx * sc, oy = vh * 0.5f - wy * sc;
+    glEnable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    for (int si = 0; si < m->surface_count; si++) {
+        if (!m->surf_visible[si]) continue;
+        int bone = m->surf_bone[si];
+        int bni = (bone >= 0 && bone < AOB_MAX_BONE_SLOTS) ? m->slot_to_node[bone] : -1;
+        uint32_t vram = aob_surf_vram_now(m, si), argb = m->surf_argb[si];
+        if (vram) { glEnable(GL_TEXTURE_2D); kmyBindTextureVRAM(vram); hud_sprite_bind_filter(m->surf_filter[si]); }
+        else        glDisable(GL_TEXTURE_2D);
+        glBlendFunc(GL_SRC_ALPHA, m->surf_additive[si] ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        glColor4f((float)((argb >> 16) & 0xff) / 255.0f, (float)((argb >> 8) & 0xff) / 255.0f, (float)(argb & 0xff) / 255.0f,
+                  (float)((argb >> 24) & 0xff) / 255.0f * (float)AOB_SURF_ALPHA(m, si) / 255.0f);
+        int c = m->surf_idx_start[si], end = c + m->surf_idx_count[si];
+        for (int k = 0; k < m->surf_strip_count[si]; k++) {
+            int len = m->surf_strip_lens[si][k];
+            if (len < 3 || c + len > end) break;
+            glBegin(GL_TRIANGLE_STRIP);
+            for (int q = 0; q < len; q++, c++) {
+                int vi = m->indices[c], ui = c < m->index_count ? (int)m->uv_indices[c] : -1;
+                if (vi < 0 || vi >= m->vertex_count) continue;
+                if (ui >= 0 && ui < m->uv_count) glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
+                float w[3], v[3] = { m->vertices[vi].x, m->vertices[vi].y, m->vertices[vi].z };
+                if (bni >= 0 && bni < m->node_count) pm_node_xform(m, bni, v, w); else memcpy(w, v, sizeof w);
+                glVertex2f(ox + w[0] * sc, oy - w[1] * sc);
+            }
+            glEnd();
+        }
+    }
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_TEXTURE_2D);
+}
+
 static void pause_menu_draw(void)
 {
     int vw = 0, vh = 0, i;

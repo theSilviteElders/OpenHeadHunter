@@ -80323,7 +80323,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Stand aus (1809) geladen: Auswahl weiß, Rest grau. Das ROM setzt beim Laden nur Bit 2 (`FUN_8c11b972`), deshalb ist dort nichts orange.
   - Bank mit `HH_DOCSCREEN=1` (alles frisch freigeschaltet): alle Zeilen orange, auch die Überschrift „Kampfausrüstung“, deren Bit 8 aus den Einträgen darunter folgt.
   - Regression 11/15/27 err=0.
-- **Offen:** Die Zeilenkachel `_DAT_8c30e9fc[4]`/`[5]` (`FUN_8c0c3c04`), die das ROM im Pausenmenü unter Überschriften zeichnet (im VR-Menü unter jeder Zeile), ist nicht gezeichnet.
+- ~~**Offen:** Die Zeilenkachel `_DAT_8c30e9fc[4]`/`[5]` (`FUN_8c0c3c04`), die das ROM im Pausenmenü unter Überschriften zeichnet (im VR-Menü unter jeder Zeile), ist nicht gezeichnet.~~ Gebaut in (1829).
 
 ## (1813) VR-Pause sichert die Lebensenergie wie FUN_8c09308a / FUN_8c09317c (offener Punkt aus (1806))
 
@@ -80510,3 +80510,16 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **ROM (Kopf von `FUN_8c0ddda4`):** Die Sperre `+0x4ca0` gilt nur stehend (`+0x4c40` == 0). Hockend: Ist nur die tiefe Linie verdeckt (`+0x4ca4` ohne `+0x4ca0`), steht er auf (`FUN_8c0e1980(e, 0, 0)`) und Fire wartet. Sind beide verdeckt, schießt er trotzdem.
 - **Gebaut:** beide Linien getrennt (`mate`, `mate_low`), `fire_line` nach Haltung. Schalter wie (1826).
 - **Gemessen:** Katalog 20 unverändert (20 Ausweichschritte), 29 ohne Fall. **Das Aufstehen selbst kam in keinem Lauf vor**, ist also nur gebaut, nicht gesehen. Regression 11/27 err=0.
+
+## (1829) Database-Seite: Kachel hinter Überschriften und Scrollpfeile wie FUN_8c119900 / FUN_8c11bba8
+
+- **ROM:** `FUN_8c11b9d4` lädt neun Modelle aus `OBJECT\VRMenu`. Im Pausenmenü zeichnet es davon:
+  - `LEILA_DATA_ARROW_UP`, wenn der Cursor hinter Zeile 3 steht, und `LEILA_DATA_ARROW_DOWN`, wenn mehr als 6 Zeilen folgen.
+  - `LEILA_DATA_CAPTION_BG` (167 × 17, mit Punkt links) hinter jeder Überschrift. `LEILA_DATA_FILE_BG` hinter Dokumenten nur im VR-Menü (`DAT_8c15265c` == 0).
+- **Gebaut:** `pause_menu_draw_vr_model()` in `pause_menu.c`, Kacheln und Pfeile in `document_screen.c`. `HH_DOCTILE_OLD=1` = alt.
+
+## (1830) Dokumentliste zeigt sechs statt drei Zeilen ab der Auswahl
+
+- **ROM:** Die Abwärtsschleife von `FUN_8c11bba8` läuft bis 6 (`mov #6, r2` bei 0x8c11bdda), nur die Aufwärtsschleife bis 3 (0x8c11c008). Der Nachbau hatte die 3 für beide genommen: Unter der Auswahl standen zwei Zeilen, der Rahmen blieb halb leer.
+- **Gebaut:** `DS_ROW_DOWN` = 5; der Selbsttest `HH_DOCSCREEN_TEST=1` rechnet beide Grenzen nach (0 Abweichungen).
+- **Angesehen** (Bank (24), `HH_DOCSCREEN=1 HH_PM_START_AT=1300 HH_PM_KEYS=1330:[ HH_PM_DB_KEYS=1360:u,…`): neun Zeilen füllen den Rahmen genau, die Kachel liegt hinter „Waffen“, beide Pfeile stehen in den leeren Zeilen darüber und darunter. Kein Originalbild dieser Seite zum Vergleich.

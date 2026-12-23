@@ -190,6 +190,7 @@ int pause_menu_start_gate(void);
  * die des ROMs, nicht erfunden: `FUN_8c0866a4` verzweigt darauf, und die
  * drei Schreiber (`FUN_8c0835e8`, `FUN_8c08a434`, `FUN_8c083534`) legen
  * fest, welche Zahl welche Seite oeffnet. */
+void pause_menu_draw_vr_model(const char *name, float wx, float wy);   /* (1829) */
 #define PM_DATA_DATABASE  0
 #define PM_DATA_OBJECTIVE 1
 #define PM_DATA_SAVE      2

@@ -80873,3 +80873,22 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `jack_crouch_aim()` und die Wandbedingung in `game_main.c`. `HH_CROUCH_MOVE_OLD=1` = alt.
 - **Gemessen** (Index 22, Stick -0,5/0,5): Tempo 0, Gier unverändert, Clip `CROUCH_STAND`; alt 165 Grad Drehung. Ohne Zielen geduckt weiter 172 u/s, voller Stick beim Zielen steht auf. Wand (Index 27): Ende bei x -11674, alt weiter bis -11682.
 - **Regression** (1868): Index 11 und 27 je 50 s ohne Absturz.
+
+## (1869) Koerperversatz `ctx+0x40/0x48` je Haltung statt fest 20
+
+- **ROM** (0x8c10ab5e..0x8c10ae42, Schalter `ctx+0x4c`): Abstand der Kollisionskugel vom Becken in Blickrichtung.
+
+| `ctx+0x4c` | Haltung | Versatz |
+|---|---|---|
+| 0 | aufrecht | 20 |
+| 1 | geduckt, Hockwechsel | 27 |
+| 2 | Rolle Clip 37 / 38 | 27 / 45 |
+| 3, 4 | an der Wand (4 = geduckt) | 20 * `ctx+0x328` |
+| 5 | Spaehen | 27 entlang der Wandnormalen, sofort |
+| 6 | Klettern (Clip 43) | 20 entlang der Wandnormalen, sofort |
+
+  Bei 0..4 je Achse hoechstens 10 je Takt (`FUN_8c0feee8`).
+- **Vorher:** (1277) hatte 20 gemessen (und 27 in Zustand 1 notiert), gebaut war nur 20.
+- **Gebaut:** `hero_body_offset_tick()` in `hero_body.c`, vor dem Sweep. Fall 6 fehlt (die Kletteraktion fuehrt ihn selbst). `HH_BODY_OFFSET_OLD=1` = alt.
+- **Gemessen** (Index 27): Vorwaertsrolle gegen die Wand endet bei z -371 statt -396; geduckt an der Wand z -378 statt -385; Deckung im Stehen gleich.
+- **Regression:** Index 11 und 20 je 50 s ohne Absturz.

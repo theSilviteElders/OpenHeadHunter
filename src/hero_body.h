@@ -29,6 +29,7 @@
 
 struct GameObject;
 int  hero_walk_sweep_on(void);
+void hero_body_offset_tick(struct GameObject *o, float dt);   /* (1869) ctx+0x40/0x48, before the sweep */
 void hero_walk_sweep(struct GameObject *o);   /* (1273) FUN_8c044e1c */
 int  enemy_walk_sweep_on(void);
 void enemy_walk_sweep(struct GameObject *o);  /* (1274) FUN_8c044f08 */

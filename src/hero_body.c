@@ -13,6 +13,9 @@
 #include "aoa_loader.h"
 #include "hull_world.h"
 #include "act_sweep.h"
+#include "hero_crouch.h"
+#include "hero_roll.h"
+#include "hero_wall.h"
 
 /* (1055) FUN_8c03fef8, the dynamic half of every collision query: every
  * other object (type 3, visible, obj+0x1e3 set, within its type radius)
@@ -218,6 +221,38 @@ static void sw_sweep(const GameObject *self, const float from[3], const float to
     act_sweep_slide(&w, from, to, out, slid);
 }
 
+/* (1869) ctx+0x40 / ctx+0x48, the body point's offset from the pelvis, by
+ * ctx+0x4c (0x8c10ab5e..0x8c10ae42): 0 upright 20, 1 crouched 27, 2 rolling 27
+ * (clip 37) or 45 (clip 38), 3 / 4 on a wall 20 * ctx+0x328 -- all along the
+ * facing, each axis at most 10 a tick (FUN_8c0feee8) -- and 5 peeking 27, 6
+ * climbing 20 along the wall's normal, set at once.  6 stays with the action
+ * that owns him.  The port had 20 always.  HH_BODY_OFFSET_OLD=1 = alt. */
+static float s_boff[2]; static int s_boff_set;
+void hero_body_offset_tick(GameObject *o, float dt)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BODY_OFFSET_OLD"); old = e && e[0] == '1'; }
+    if (old) { s_boff_set = 0; return; }
+    float k = 20.0f, fx, fz;
+    int cr = hero_crouch_active() || hero_crouch_busy(), rc = hero_roll_clip();
+    if (hero_wall_peek_dir() != 0) {
+        const float *n = hero_wall_normal();
+        s_boff[0] = 27.0f * n[0]; s_boff[1] = 27.0f * n[2]; s_boff_set = 1;
+        return;
+    }
+    if (rc) k = rc == 38 ? 45.0f : 27.0f;
+    else if (hero_wall_contact() > 0.001f) k = 20.0f * hero_wall_contact();
+    else if (cr) k = 27.0f;
+    obj_forward_from_yaw(o->rot[1], &fx, &fz);
+    float want[2] = { fx * k, fz * k }, step = 10.0f * dt * 30.0f;
+    for (int i = 0; i < 2; i++) {
+        float d = want[i] - s_boff[i];
+        if (!s_boff_set || !o->phys_last_safe_valid || fabsf(d) <= step) s_boff[i] = want[i];
+        else s_boff[i] += d > 0.0f ? step : -step;
+    }
+    s_boff_set = 1;
+}
+
 int hero_walk_sweep_on(void)
 {
     static int on = -1;
@@ -241,7 +276,8 @@ static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
     static int bvalid = 0; static float bprev[2];
     float ox = 0.0f, oz = 0.0f;
     int hero = (mask == 0x100u);
-    if (hero && use_off) { obj_forward_from_yaw(o->rot[1], &ox, &oz); ox *= 20.0f; oz *= 20.0f; }
+    if (hero && use_off) { obj_forward_from_yaw(o->rot[1], &ox, &oz); ox *= 20.0f; oz *= 20.0f;
+                           if (s_boff_set) { ox = s_boff[0]; oz = s_boff[1]; } }
     /* (1277) measured in the running original (Flycast, S05_LAB): ctx+0x40 =
      * (-13.1, 2.0, -15.1), hip 94, feet -4 -> sphere centre = hip + 2 - 20 =
      * feet + 80 (was guessed as feet + 60) */

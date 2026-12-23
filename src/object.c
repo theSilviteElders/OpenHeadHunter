@@ -986,7 +986,7 @@ void objman_update_all(ObjectManager *mgr, float dt)
         if (i == player_slot && bike_active() && bike_col_rom())
             ;                                           /* (1297) bike_tick swept the vehicle body */
         else if (i == player_slot && hero_walk_sweep_on())
-            hero_walk_sweep(obj);                       /* (1273) FUN_8c044e1c, the ROM's swept body */
+            hero_body_offset_tick(obj, dt), hero_walk_sweep(obj);   /* (1273) FUN_8c044e1c, the ROM's swept body */
         else if (i != player_slot && asb_enemy_index_for_object(i) >= 0 && enemy_walk_sweep_on()) {
             /* (1553) FUN_8c044f08 runs inside the enemy tick FUN_8c058dce, which
              * skips a record its cutscene holds (810, record +0 = 0): the

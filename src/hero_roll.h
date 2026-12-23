@@ -30,6 +30,7 @@ struct GameObject;
 int  hero_roll_tick(struct GameObject *jack, int b_down, float stick_x, float stick_y,
                     int l_held, float dt);
 int  hero_roll_active(void);
+int  hero_roll_clip(void);        /* 37 sideways, 38 forward, 0 = no roll (ctx+0x194) */
 void hero_roll_reset(void);
 
 #endif

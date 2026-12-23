@@ -48,6 +48,7 @@ static int find_clip(const GameObject *o, const char *name)
 }
 
 int  hero_roll_active(void) { return s_busy; }
+int  hero_roll_clip(void)   { return s_busy ? s_kind : 0; }
 void hero_roll_reset(void)  { s_busy = 0; s_cool = 0; s_armed = 1; s_booked = 0; s_acc = 0.0f; }
 
 static void apply_frame(GameObject *jack, const AoaClip *c, int f)

@@ -80606,3 +80606,14 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Knochen gegen Körper): Jack 54° bei Soll 60°, −45° bei −50°; Gegner 24..28° bei Soll 35°. Mit der alten Belegung folgte die Gier gar nicht. Bild (Index 22, Bild 700) angesehen: der Kopf ist gedreht statt gekippt.
 - Die Spur `HH_HEAD_LOOK_TRACE=1` nennt jetzt die Lage aller drei Knochenachsen.
 - **Regression** (1836/1837): Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1838) Kameraschnitt: Jack behält seine Laufrichtung (FUN_8c102d50, `ctx+0x31c`/`+0x320`)
+
+- **ROM:** Der harte Wechsel der aktiven Kamera `FUN_8c032a72` ruft `FUN_8c102d50`: `+0x31c` = 0, `+0x320` = 1. Solange das gilt, läuft Jack von der letzten Richtung (`+0xb4`) mit dem Gewicht `+0x31c` in die, die der Stick unter der neuen Kamera meint (0x8c106d74..0x8c106ee6, 0x8c107070..0x8c1070b4).
+  - Je Takt +0,05 + 0,2·(1 − min(A, M)·D). D = Richtungssprung / 90°, A = 1 − Stickdrehung / 90°, M = 1 − Zunahme des Ausschlags.
+  - Stick still und Sprung ≥ 90°: 20 Takte (0,67 s). Stick bewegt: rund 4 Takte.
+- **Vorher:** Die Richtung sprang mit der Kamera. Bei gehaltenem Stick lief er dadurch über die Zonengrenze zurück.
+- **Gebaut:** `hero_cut_begin/heading/reset` in `hero_input.c`, ausgelöst in `activate()` (`camera_script.c`), wenn kein Gleiten ansteht. Nicht bei erhobener Waffe. `HH_CUT_HEADING_OLD=1` = alt, `HH_CUT_TRACE=1` = Spur.
+- **Gemessen** (Index 15, `HH_CAMSCRIPT_FORCE=690:8 HH_WALK_TEST=660:900`), Gier 6/12/18/24 Bilder nach dem Schnitt: neu −59/−50/−36/−24, alt −41/−26/−18/−13.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+- **Nicht geprüft:** ein Schnitt an einer echten Zonengrenze; der Test hat ihn erzwungen.

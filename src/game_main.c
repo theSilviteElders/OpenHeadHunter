@@ -2887,6 +2887,12 @@ static int level_scene_update(float dt)
                     dx += rgt_x*st.x + fwd_x*st.y; dz += rgt_z*st.x + fwd_z*st.y;
                     if (st.tempo > tempo) tempo = st.tempo;
                 }
+                {   /* (1838) a camera cut keeps his heading (hero_input.h) */
+                    float cam = obj_yaw_for_direction(fwd_x, fwd_z), len = sqrtf(dx * dx + dz * dz);
+                    float want = len > 0.0f ? obj_yaw_for_direction(dx, dz) : cam;
+                    float h = hero_cut_heading(want, want - cam, tempo > 1.0f ? 1.0f : tempo, dt * 30.0f);
+                    if (h != want && len > 0.0f && hero_run_factor() <= 0.1f) { dx = -sinf(h) * len; dz = -cosf(h) * len; }
+                }
             }
             /* (792) CORRECTED: the RIGHT TRIGGER is AIMING on the DC, not
              * running.  ctx+0xfc -- the factor hero_input.c ramps -- is the

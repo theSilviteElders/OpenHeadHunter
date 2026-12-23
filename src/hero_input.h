@@ -71,4 +71,19 @@ float hero_run_factor(void);
 int hero_run_factor_running(void);
 void hero_run_factor_reset(void);
 
+/* (1838) A CAMERA CUT keeps his heading.  FUN_8c032a72 (the hard switch of the
+ * active camera) calls FUN_8c102d50: ctx+0x31c = 0, ctx+0x320 = 1.  While
+ * +0x320 stands the controller (0x8c106d74..0x8c106ee6, 0x8c107070..0x8c1070b4)
+ * turns the stick's direction only by the weight +0x31c from the last heading
+ * before the cut (+0xb4) to the one the new camera gives.  The weight grows by
+ * 0.05 + 0.2 * (1 - min(A, M) * D) a tick: D = the jump / 90 degrees, A = 1 -
+ * the stick's turn since / 90 degrees, M = 1 - the growth of its deflection.
+ * So a stick held still runs on (0.67 s), a moved one takes over at once.
+ * HH_CUT_HEADING_OLD=1 = alt (the direction jumps with the camera). */
+void  hero_cut_begin(void);
+void  hero_cut_reset(void);          /* level teardown: no heading from the old level */
+/* want = port yaw the stick means under this camera, stick = its angle to the
+ * camera, mag = 0..1.  Returns the heading to use.  Every frame. */
+float hero_cut_heading(float want, float stick, float mag, float g);
+
 #endif

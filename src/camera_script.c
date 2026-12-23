@@ -641,6 +641,7 @@ void camera_script_cut(void)
 
 void camera_script_reset(void)
 {
+    hero_cut_reset();                                  /* (1838) */
     memset(g_cs, 0, sizeof(g_cs));
     g_prev_active = -1;
     g_anchor_valid = 0; g_hero_prev_valid = 0; g_prev_eye_valid = 0; g_last_lead_valid = 0;
@@ -1226,6 +1227,7 @@ static void activate(CsCamera *k, const float hero_pos[3])
     if (k->flags & 0x080) mode10_step(k, hero_pos);
     int glide = g_blend_pending;
     g_blend_pending = 0;
+    if (!glide) hero_cut_begin();                      /* (1838) FUN_8c032a72 -> FUN_8c102d50 */
     if (!(k->flags & 0x4)) {
         if (glide && g_blend[1] != 1.0f && g_prev_eye_valid) {
             memcpy(k->eye, g_prev_eye, sizeof(k->eye)); memcpy(k->lim, g_prev_eye, sizeof(k->lim));

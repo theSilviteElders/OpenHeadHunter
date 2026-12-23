@@ -1,5 +1,7 @@
 /* hero_input.c -- see hero_input.h. */
 #include "hero_input.h"
+#include <stdlib.h>
+#include <stdio.h>
 #include <math.h>
 
 #ifndef M_PI
@@ -94,3 +96,43 @@ float hero_run_factor_tick(int trigger_held, float g)
 float hero_run_factor(void) { return s_run; }
 int hero_run_factor_running(void) { return s_run > 0.2f; }
 void hero_run_factor_reset(void) { s_run = s_aux = s_prev = 0.0f; }
+
+/* (1838), see hero_input.h */
+static float s_cut_w, s_cut_yaw, s_cut_stick, s_cut_mag;   /* ctx+0x31c, +0xb4, +0xb8, +0xbc */
+static int   s_cut_on, s_cut_known;                        /* ctx+0x320 */
+
+static float cut_wrap(float a)
+{
+    while (a >  3.14159265f) a -= 6.28318531f;
+    while (a < -3.14159265f) a += 6.28318531f;
+    return a;
+}
+static float cut_unit(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
+
+void hero_cut_reset(void) { s_cut_on = s_cut_known = 0; s_cut_w = 0.0f; }
+
+void hero_cut_begin(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CUT_HEADING_OLD"); old = e && e[0] == '1'; }
+    if (old || !s_cut_known) return;
+    s_cut_w = 0.0f; s_cut_on = 1;
+    if (getenv("HH_CUT_TRACE"))
+        fprintf(stderr, "[cut] Kameraschnitt: Laufrichtung %.0f, Stick %.0f, Ausschlag %.2f\n",
+                s_cut_yaw * 57.29578f, s_cut_stick * 57.29578f, s_cut_mag);
+}
+
+float hero_cut_heading(float want, float stick, float mag, float g)
+{
+    if (!s_cut_on) { s_cut_yaw = want; s_cut_stick = stick; s_cut_mag = mag; s_cut_known = 1; return want; }
+    float jump = cut_wrap(want - s_cut_yaw);
+    float D = cut_unit(fabsf(jump) / 1.57079637f);
+    float A = 1.0f - cut_unit(fabsf(cut_wrap(stick - s_cut_stick)) / 1.57079637f);
+    float M = 1.0f - cut_unit(mag - s_cut_mag);
+    s_cut_w += (0.05f + 0.2f * (1.0f - (A < M ? A : M) * D)) * g;
+    if (s_cut_w >= 1.0f) { s_cut_w = 0.0f; s_cut_on = 0; return want; }
+    float out = cut_wrap(s_cut_yaw + jump * s_cut_w);
+    if (getenv("HH_CUT_TRACE"))
+        fprintf(stderr, "[cut] Gewicht %.2f: neu %.0f, gelaufen %.0f, Ausschlag %.2f\n", s_cut_w, want * 57.29578f, out * 57.29578f, mag);
+    return out;
+}

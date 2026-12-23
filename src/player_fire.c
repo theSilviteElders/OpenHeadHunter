@@ -132,6 +132,19 @@ static int shot_old(void)
     return v;
 }
 
+/* (1834) The ROM needs NO target to shoot: 0x8c1059c0..0x8c105c5c parks the
+ * press on the aim factor alone, 0x8c10f5a0..0x8c10f5c4 is the branch "no
+ * ctx+0x290 but a parked shot" (the gun comes up level), 0x8c10f784 fires on
+ * weight and factor, FUN_8c1000c8 then shoots along the barrel (it
+ * reads the target only when ctx+0x290 != 0 and X is up).  The port dropped the press.
+ * HH_FREE_FIRE_OLD=1 = alt. */
+static int free_fire(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_FREE_FIRE_OLD"); v = !(e && e[0] == '1') && !shot_old(); }
+    return v;
+}
+
 static float g_tvel[3];                /* the locked target's velocity, units/s */
 
 static void shot_track_target(const GameObject *t, float dt)
@@ -310,7 +323,7 @@ void player_fire_tick(int pressed)
          * HH_STUMBLE_FIRE_OLD=1 = alt. */
         static int sf_old = -1;
         if (sf_old < 0) { const char *v = getenv("HH_STUMBLE_FIRE_OLD"); sf_old = (v && v[0] == '1'); }
-        if (pressed && g_target >= 0 && (shot_old() || hero_wall_contact() <= 0.0f) &&
+        if (pressed && (g_target >= 0 || free_fire()) && (shot_old() || hero_wall_contact() <= 0.0f) &&
             (sf_old || hero_aim_pose_body_clear())) pending = 1;   /* (1827) 0x8c1059c0: ctx+0x188 == 0 or the crouch */
         if (hero_aim_pose_gun_wall()) pending = 0;        /* 0x8c10f520 */
         if (hero_aim_pose_close_enemy() >= 0) {           /* (1831) 0x8c10effc..0x8c10f032 */
@@ -318,7 +331,7 @@ void player_fire_tick(int pressed)
                 hero_stealth_press(hero_aim_pose_close_enemy());
             pending = 0;
         }
-        if (g_target < 0 || hero_run_factor() <= 0.0f) pending = 0;
+        if ((g_target < 0 && !free_fire()) || hero_run_factor() <= 0.0f) pending = 0;
         if (!hero_aim_pose_pending() && pending && hero_weapon_reloading()) pending = 0;  /* cleared at the reload's end */
         hero_aim_pose_set_pending(pending);
         /* (797) no shot while reloading (0x8c10f6f2: ctx+0x130 == 0) */
@@ -357,22 +370,20 @@ void player_fire_tick(int pressed)
     /* (795) unarmed, or a thrown/placed weapon: not this path */
     { int w = hero_weapon_current(); if (w == 0 || (w >= 7 && w <= 9)) return; }
 
-    if (g_target < 0) {
-        /* FUN_8c10ee2c: no resolved target, no shot. */
-        return;
-    }
-    GameObject *e;
+    if (g_target < 0 && !free_fire()) return;
+    GameObject *e = NULL;
     float aim_y = FIRE_CHEST_Y;
     if (hero_target_enabled()) {
         e = (mgr && tobj >= 0 && tobj < mgr->count) ? mgr->slots[tobj] : NULL;
         /* a prop is aimed at its record's height (rec+0x14, the point the
          * scorer looked at); an enemy keeps the port's chest height -- the
          * DC's 40 sits above an object origin this port puts at the feet */
-        if (hero_target_locked_class() != 1) aim_y = hero_target_aim_height();
-    } else
+        if (e && hero_target_locked_class() != 1) aim_y = hero_target_aim_height();
+    } else if (g_target >= 0)
         e = asb_enemy_spawn_object(g_target);
-    if (!e) return;
-    float to[3]  = { e->pos[0], e->pos[1] + aim_y, e->pos[2] };
+    if (!e && !free_fire()) return;
+    float to[3]  = { chest[0] - sinf(pl->rot[1]) * FIRE_RANGE, chest[1], chest[2] - cosf(pl->rot[1]) * FIRE_RANGE };
+    if (e) { to[0] = e->pos[0]; to[1] = e->pos[1] + aim_y; to[2] = e->pos[2]; }
     float dir[3] = { to[0] - chest[0], to[1] - chest[1], to[2] - chest[2] };
     float len = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
     if (len <= 0.0f) return;
@@ -396,7 +407,7 @@ void player_fire_tick(int pressed)
          * locked target, its record's height +0x14 */
         int tslot = -1;
         ObjectManager *mg = objman_get_global();
-        for (int k = 0; mg && k < mg->count; k++) if (mg->slots[k] == e) { tslot = k; break; }
+        for (int k = 0; e && mg && k < mg->count; k++) if (mg->slots[k] == e) { tslot = k; break; }
         /* (971) 0x8c10045a..0x8c100486: keine Erfassung (ctx+0x290 == 0)
          * oder X gehalten (FUN_8c08d910(pad, 4)) -> FUN_8c11ce98(rakete, 0):
          * die Rakete fliegt UNGELENKT geradeaus */
@@ -465,7 +476,7 @@ void player_fire_tick(int pressed)
         if (r > 0.0f) asb_alert_enemies_at(from, r, 1, 0);
     }
     fprintf(stderr, "[fire] shot at %s %d (%.0f away) -> projectile %d, aim %+.2f clip %s\n",
-            g_target >= 1000000 ? "object" : "enemy",
+            g_target < 0 ? "nothing" : g_target >= 1000000 ? "object" : "enemy",
             g_target >= 1000000 ? g_target - 1000000 : g_target, len, ps, aim,
             weapon_fire_clip(HERO_WEAPON, aim));
     {

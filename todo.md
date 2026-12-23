@@ -80559,3 +80559,20 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Index 12, 56 Blitze mit Stickbewegung): meist 9 Einheiten je Blitz, höchstens 19. Bei 200..300 Reichweite ist das kaum zu sehen; im Bild nicht verglichen.
 - **Lichtfleck** auf Boden und Wand folgt ebenso: `FUN_8c0959bc` speichert den Zeiger auf die Waffenmatrix `ctx+0x1c8` (Satz+4), keine Kopie. Im Port `GlowSlot.gun`, derselbe Schalter. Bildvergleich (Bild 4089): praktisch kein Unterschied.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1834) Jack schießt auch ohne aufgeschaltetes Ziel (0x8c1059c0..0x8c105c5c, FUN_8c10ee2c, FUN_8c1000c8)
+
+- **Vorher:** Ohne Ziel verwarf der Port den Abzug, begründet mit „FUN_8c10ee2c: no resolved target, no shot“. Das stand nie so im ROM.
+- **ROM:**
+  - Parken: Körperclip 0 oder Hocke, Zielfaktor `ctx+0xfc` > 0,6, Waffe in der Hand, Taste 2, keine Feuersperre, keine Wanddeckung. Kein Test auf `+0x290`.
+  - Waffe heben: eigener Zweig für „kein Ziel, aber geparkter Schuss“ (0x8c10f5a0..0x8c10f5c4).
+  - Abgabe (0x8c10f784): Waffengewicht > 0,99 und Zielfaktor > 0,9.
+  - Richtung: `FUN_8c1000c8` liest das Ziel nur bei `+0x290` ≠ 0 und losgelassenem X, sonst den Lauf entlang. Raketen fliegen dann ungelenkt.
+- **Gebaut:** `free_fire()` in `player_fire.c`. `HH_FREE_FIRE_OLD=1` = alt.
+- **Gemessen** (`HH_FIRE_TEST=1`, je ein Lauf):
+  - Index 22: 190 Schüsse, davon 144 ohne Ziel; alt 8.
+  - Index 12: 50 Schüsse, davon 35 ohne Ziel; alt 10.
+  - Raketenwerfer (`HH_WEAPON=6 HH_QUICK_ITEMS=5,83,83,83`): eine Rakete, Objekt −1.
+- **Folge:** Der Schusslärm (Radius 2500, (1711)) alarmiert Gegner jetzt auch bei Schüssen ins Leere.
+- **Abweichung:** Die Schwelle 0,6 beim Parken ist nicht gebaut. Der Port parkt den Druck ab Zielfaktor > 0 und gibt ihn erst ab 0,9 ab; im ROM geht ein kurzes Antippen davor verloren.
+- **Regression:** Index 11 ohne, 15/20/27 mit Dauerfeuer, je rund 50 s ohne Absturz.

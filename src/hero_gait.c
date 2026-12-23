@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <strings.h>
 
 #include "aoa_loader.h"
@@ -59,6 +60,105 @@ float hero_gait_cycles(void)
 
 void hero_gait_set_clips(int walk, int stand) { s_clip_walk = walk; s_clip_stand = stand; }
 
+float hero_gait_clip_offset(const char *n, int frames)
+{
+    int k = 0;
+    if (!n || frames < 2) return 0.0f;
+    if (strncasecmp(n, "WALK_STAIRS_DOWN", 16) == 0) k = 35;
+    else if (strncasecmp(n, "WALK", 4) == 0) k = 32;
+    else if (strncasecmp(n, "CROUCH_WALK", 11) == 0) k = 31;
+    else if (strncasecmp(n, "STRAFE", 6) == 0) k = strstr(n, "WALL") ? 28 : 8;
+    return (float)k / (float)(frames - 1);
+}
+
+float hero_gait_frac(const char *clip, int frames, float phase, int reverse)
+{
+    float x = (reverse ? 1.5f - phase : phase) + hero_gait_clip_offset(clip, frames);
+    return x - floorf(x);
+}
+
+float hero_gait_phase(const GameObject *o)
+{
+    if (!o || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return 0.0f;
+    const AoaClip *c = &o->anim->clips[o->anim_clip];
+    if (c->frame_count < 2 || c->fps <= 0) return 0.0f;
+    float x = o->anim_time * (float)c->fps / (float)c->frame_count, k = hero_gait_clip_offset(c->name, c->frame_count);
+    float p = o->anim_reverse ? 1.5f + k - x : x - k;
+    return p - floorf(p);
+}
+
+static float s_last_phase;
+float hero_gait_last_phase(void) { return s_last_phase; }
+void  hero_gait_note(const GameObject *o) { s_last_phase = hero_gait_phase(o); }
+
+static int   s_st_clip[5] = { -1, -1, -1, -1, -1 }, s_st_ground, s_st_diag, s_st_grev, s_st_drev, s_st_side;
+static float s_st_on, s_st_w, s_f0, s_f_prev;
+static int   s_f4;
+int hero_gait_strafe_ground(void) { return s_st_ground; }
+int hero_gait_strafe_diag(void)   { return s_st_diag; }
+
+float hero_gait_strafe(int on, float a, const int clips[5], const GameObject *o, float g)
+{
+    static int mix = -1;
+    if (mix < 0) { const char *e = getenv("HH_STRAFE_MIX"); mix = !(e && e[0] == '0'); }
+    if (!mix || !hero_gait_on()) on = 0;
+    if (!on) { s_st_on -= 0.2f * g; if (s_st_on < 0.0f) s_st_on = 0.0f; return 0.0f; }
+    s_st_on += 0.2f * g; if (s_st_on > 1.0f) s_st_on = 1.0f;
+    for (int i = 0; i < 5; i++) s_st_clip[i] = clips[i];
+    float aa = fabsf(a), q = 0.78539816f, f;
+    s_st_ground = aa > q && aa < 3.0f * q;
+    s_st_grev = s_st_ground ? a < 0.0f : aa >= 3.0f * q;
+    f = aa > 2.0f * q ? aa - 2.0f * q : aa;
+    if (f > q) f = 2.0f * q - f;
+    s_st_w = f / q;
+    s_st_side = a >= 0.0f ? (aa <= 2.0f * q ? 0 : 1) : (aa <= 2.0f * q ? 2 : 3);
+    s_st_diag = s_st_side == 1 ? 3 : s_st_side == 2 ? 4 : 2;
+    s_st_drev = s_st_side == 3;
+    float p = hero_gait_phase(o), d = a * 57.29578f;            /* ctx+0xf0 */
+    if (s_st_side == 0)      { s_f4 = 0; s_f0 = 0.0f; }
+    else if (s_st_side == 3) { s_f4 = 1; s_f0 = 1.0f; }
+    else {
+        float x = p - (s_st_side == 2 ? 0.8f : 0.3f), y = s_f_prev - (s_st_side == 2 ? 0.8f : 0.3f);
+        x -= floorf(x); y -= floorf(y);
+        if (y >= 0.3f && x < 0.3f) s_f4 = !(d > -45.0f && d < 135.0f);
+        if (x < 0.3f) {
+            float v = x / 0.3f;
+            if (s_f4) { if (s_f0 != 1.0f) s_f0 = v; }
+            else if (s_f0 != 0.0f) s_f0 = 1.0f - v;
+        } else s_f0 = s_f4 ? 1.0f : 0.0f;
+    }
+    s_f_prev = p;
+    if (getenv("HH_HERO_GAIT_TRACE")) {
+        static int n = 0;
+        if ((n++ % 10) == 0) fprintf(stderr, "[gait] Winkel %.0f: Grund %s%s, Diagonale %d%s zu %.2f, f0 %.2f, Phase %.2f\n", d,
+                                     s_st_ground ? "STRAFE_RIGHT" : "WALK", s_st_grev ? " rueckwaerts" : "", s_st_diag,
+                                     s_st_drev ? " rueckwaerts" : "", s_st_w, s_f0, p);
+    }
+    return s_st_w;
+}
+
+static int gait_sample(const GameObject *o, int slot, int ci, float p, int rev, float q[4])
+{
+    if (ci < 0 || ci >= o->anim->clip_count) return 0;
+    const AoaClip *c = &o->anim->clips[ci];
+    if (c->fps <= 0 || c->frame_count < 2) return 0;
+    return pose_clip_time(o, slot, c->name, hero_gait_frac(c->name, c->frame_count, p, rev) * (float)c->frame_count / (float)c->fps, q);
+}
+
+/* the pose of the strafe mix; 0 = a clip is missing */
+static int strafe_pose(const GameObject *o, int slot, float p, float out[4])
+{
+    float a[4], b[4], c[4];
+    if (!gait_sample(o, slot, s_st_clip[s_st_ground], p, s_st_grev, a) ||
+        !gait_sample(o, slot, s_st_clip[s_st_diag], p, s_st_drev, b)) return 0;
+    if ((s_st_side == 1 || s_st_side == 2) && s_f0 > 0.0f &&
+        gait_sample(o, slot, s_st_clip[s_st_side == 1 ? 4 : 3], p, 1, c)) {
+        float t[4]; pose_slerp(t, b, c, s_f0); memcpy(b, t, sizeof b);
+    }
+    pose_slerp(out, a, b, s_st_w);
+    return 1;
+}
+
 /* the layers' weights for the clip that plays; 0 = no gait mix here */
 static int layers(const GameObject *o, float *walk, float *stand, float *phase)
 {
@@ -70,20 +170,31 @@ static int layers(const GameObject *o, float *walk, float *stand, float *phase)
     int run = strncasecmp(c->name, "RUN", 3) == 0;
     if ((!run && o->anim_clip != s_clip_walk) || c->frame_count < 2 || c->fps <= 0) return 0;
     if (run && s_clip_walk >= 0 && s_clip_walk < o->anim->clip_count) *walk = 1.0f - s_run;
-    if (s_run <= 0.0f && s_clip_stand >= 0 && s_clip_stand < o->anim->clip_count) *stand = 1.0f - s_walk;
-    float p = o->anim_time * (float)c->fps / (float)c->frame_count;
-    *phase = p - floorf(p);
+    if (s_st_on <= 0.0f && s_run <= 0.0f && s_clip_stand >= 0 && s_clip_stand < o->anim->clip_count) *stand = 1.0f - s_walk;
+    *phase = hero_gait_phase(o);
     return *walk > 0.0f || *stand > 0.0f;
 }
 
 void hero_gait_bone(const GameObject *obj, int slot, float *qx, float *qy, float *qz, float *qw)
 {
     float w, st, p, q[4];
+    if (slot >= 0 && s_st_on > 0.0f && hero_gait_on() && obj && obj->anim &&
+        asb_get_player_slot() >= 0 && objman_get(objman_get_global(), asb_get_player_slot()) == obj) {
+        float m[4];
+        if (strafe_pose(obj, slot, hero_gait_phase(obj), m)) {      /* (1850) */
+            float c0[4] = { *qx, *qy, *qz, *qw }, o2[4], s0[4];
+            if (s_walk < 1.0f && s_clip_stand >= 0 && pose_clip_time(obj, slot, obj->anim->clips[s_clip_stand].name, 0.0f, s0)) {
+                pose_slerp(o2, s0, m, s_walk); memcpy(m, o2, sizeof m);
+            }
+            pose_slerp(o2, c0, m, s_st_on);
+            *qx = o2[0]; *qy = o2[1]; *qz = o2[2]; *qw = o2[3];
+            return;
+        }
+    }
     if (slot < 0 || !layers(obj, &w, &st, &p)) return;
     float cur[4] = { *qx, *qy, *qz, *qw }, out[4];
     if (w > 0.0f) {
-        const AoaClip *c = &obj->anim->clips[s_clip_walk];
-        if (c->fps > 0 && pose_clip_time(obj, slot, c->name, p * (float)(c->frame_count - 1) / (float)c->fps, q)) {
+        if (gait_sample(obj, slot, s_clip_walk, p, 0, q)) {
             pose_slerp(out, cur, q, w);
             for (int i = 0; i < 4; i++) cur[i] = out[i];
         }
@@ -101,7 +212,7 @@ float hero_gait_hip(const GameObject *obj, float h)
     if (!layers(obj, &w, &st, &p)) return h;
     if (w > 0.0f && obj->anim->clips[s_clip_walk].height_track) {
         const AoaClip *c = &obj->anim->clips[s_clip_walk];
-        int f = (int)(p * (float)c->frame_count);
+        int f = (int)(hero_gait_frac(c->name, c->frame_count, p, 0) * (float)c->frame_count);
         if (f >= c->frame_count) f = c->frame_count - 1;
         h += w * (c->height_track[f] - h);
     }

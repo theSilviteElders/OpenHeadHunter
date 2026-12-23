@@ -250,6 +250,7 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
     float n = (float)c->frame_count;
     float p = fmodf(o->anim_time * (float)c->fps, n) / n;
     if (p < 0.0f) p += 1.0f;
+    if (hero_gait_on()) p = hero_gait_phase(o);                /* (1850) ctx+0x2c, not the clip's own time */
     if (o->anim_clip != last_clip || last_p < 0.0f || !moving) {
         last_clip = o->anim_clip; last_p = p; return 1;
     }

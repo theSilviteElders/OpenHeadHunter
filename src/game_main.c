@@ -234,6 +234,7 @@ static void gait_phase_apply_w(GameObject *o, int prev, float prev_t, int was_mo
         if (q->frame_count < 2 || q->fps <= 0) return;
         p = fmodf(prev_t * (float)q->fps, (float)q->frame_count) / (float)q->frame_count;
         if (p < 0.0f) p += 1.0f;
+        if (hero_gait_on()) p = hero_gait_last_phase();       /* (1850) */
         why = "weiter";
     } else if (wall) {
         p = crouched ? 0.75f : 0.3f;                  why = crouched ? "Wand geduckt" : "Wand";
@@ -242,7 +243,7 @@ static void gait_phase_apply_w(GameObject *o, int prev, float prev_t, int was_mo
     } else {
         p = o->anim_reverse ? 0.25f : 0.85f;          why = o->anim_reverse ? "rueckwaerts" : "vorwaerts";
     }
-    o->anim_time = p * (float)c->frame_count / (float)c->fps;
+    o->anim_time = (hero_gait_on() ? hero_gait_frac(c->name, c->frame_count, p, o->anim_reverse) : p) * (float)c->frame_count / (float)c->fps;   /* (1850) */
     static int said = 0;
     if (said < 12 && getenv("HH_GAIT_PHASE_TRACE")) {
         said++;
@@ -3160,6 +3161,15 @@ static int level_scene_update(float dt)
                         float wl = jack_cycle_len(player, "WALK"), sl = jack_cycle_len(player, scl);
                         if (wl > 0.0f && sl > 0.0f) k = sl / wl;
                     }
+                    {   /* (1850) any angle, not eight sectors */
+                        static const char *const kc[5] = { "WALK", "STRAFE_RIGHT", "STRAFE_RIGHT_FORWARD", "STRAFE_RIGHT_BACKWARD", "STRAFE_LEFT_FORWARD" };
+                        int ci[5]; for (int q = 0; q < 5; q++) ci[q] = jack_clip_index(player, kc[q]);
+                        float y = player->rot[1], sf = dx * -sinf(y) + dz * -cosf(y), ss = dx * -cosf(y) + dz * sinf(y);
+                        float w = hero_gait_strafe(1, atan2f(ss, sf), ci, player, dt * 30.0f);
+                        float wl = jack_cycle_len(player, "WALK");
+                        if (w > 0.0f && wl > 0.0f)
+                            k = (jack_cycle_len(player, kc[hero_gait_strafe_ground()]) * (1.0f - w) + jack_cycle_len(player, kc[hero_gait_strafe_diag()]) * w) / wl;
+                    }
                     player->pos[0] += dx * speed * k;
                     player->pos[2] += dz * speed * k;
                 } else {
@@ -3634,6 +3644,11 @@ static int level_scene_update(float dt)
                     player->anim_rate = gc->fps > 0 ? cps * (float)gc->frame_count / (float)gc->fps : 0.0f;
                 } else player->anim_rate = 0.0f;
             } else if (hero_gait_on()) player->anim_rate = 0.0f;
+            if (hero_gait_on()) {                                   /* (1850) */
+                static const int none[5] = { -1, -1, -1, -1, -1 };
+                if (!moving || !jack_strafe_mode() || wall_clip) hero_gait_strafe(0, 0.0f, none, player, dt * 30.0f);
+                if (gait_clip_name(player, player->anim_clip)) hero_gait_note(player);
+            }
             jack_was_moving = moving;
             jack_was_walking = walking;
             jack_was_stairs = stairs;

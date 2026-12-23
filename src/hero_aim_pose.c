@@ -244,6 +244,7 @@ static void wiggle_tick(const GameObject *hero, float g)
             float n = (float)c->frame_count;
             float p = fmodf(hero->anim_time * (float)c->fps, n) / n;
             if (p < 0.0f) p += 1.0f;
+            if (hero_gait_on()) p = hero_gait_phase(hero);         /* (1850) */
             p += 0.25f;
             s_wig_phase = p >= 1.0f ? p - 1.0f : p;
         }

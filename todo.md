@@ -80714,3 +80714,14 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Index 22, Stick voll / 0,7 / 0,45): 568 / 345 / 162 u/s, nach dem Loslassen etwa eine Drittelsekunde Auslauf. Posen in allen drei Stufen im Bild angesehen.
 - **Offen:** Das Mischen der Treppenclips (Rate 145..190, 0x8c10d582) ist nicht gebaut, sie laufen mit der Gangrate. Der Faktor 1,5 − 0,5·`+0xfc` (792) gehört zum Drehschritt in der Hocke, nicht zum Gehen, und ist hier entfallen.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1850) Eine Gangphase für alle Clips (Synchronnummern) und stufenloses Gehen in jede Richtung mit Waffe (FUN_8c07ec14, 0x8c10c8e8..0x8c10d342). Schließt die offene Frage aus (1132)
+
+- **ROM, Phase:** Ein Gangclip mit N Bildern wird bei Phase + Sync/(N − 1) abgetastet, rückwärts bei 1,5 − Phase + Sync/(N − 1). Sync: RUN 0, WALK 32, Seitschritte 8, CROUCH_WALK 31, Wandschritte 28, Treppe 32 (auf) / 35 (ab).
+- **Gegenprobe an den Clipdaten** (Beinknochen von Jacks .AOA): WALK passt zu RUN am besten bei Versatz 0,9 (ROM 32/39 = 0,82), Seitschritt zu WALK bei 0,43 bis 0,48 (ROM 0,44).
+- **Vorher:** Der Port nahm die Clipzeit selbst als Phase. Schrittklänge beim Gehen (Phase 0,1/0,6) fielen um 0,18 Zyklen falsch, der Wechsel WALK/RUN sprang im Schritt, ebenso meine Mischung aus (1849).
+- **ROM, Richtung mit Waffe:** `FUN_8c07f384` stapelt in Reihenfolge, die Grundlage liegt zuerst: WALK (hinten rückwärts) unter 45° und über 135°, sonst `STRAFE_RIGHT` (links rückwärts). Darüber der Diagonalclip mit Faltgewicht, voll bei 45° und 135°. `ctx+0xf0` mischt rechts hinten und links vorn die zwei Fassungen, Wechsel nur in den ersten 0,3 eines Schritts.
+- **Gebaut:** `hero_gait_phase/frac/strafe()` in `hero_gait.c`, benutzt von Clipwechsel, Schritten, Waffenwackeln und Pose. Das Tempo mischt die Weglängen mit. `HH_STRAFE_MIX=0` = alt (Sektoren), `HH_HERO_GAIT_TRACE=1` = Spur.
+- **Gemessen** (Index 22, `HH_AIM_TEST=1`): −51°, 144° und 77° je rund 228 u/s; Posen im Bild angesehen.
+- **Offen:** Der Weg folgt weiter genau dem Stick, im ROM der gemischten Wurzelspur (wenige Grad Unterschied).
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

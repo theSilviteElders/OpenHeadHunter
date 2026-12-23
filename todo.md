@@ -78916,7 +78916,7 @@ Richtiger ist die Zählung über `SUNL`, nicht über das erste `LGTS`. Nur Licht
 - **Kurs:** FUN_8c04ad62 setzt beim Betreten die Matrix jedes Akteurs zurück (FUN_8c09a69c auf obj+8). (1432) tat das nur für den Helden; Gegner behielten den Kurs ihrer Streife. Jetzt 0 während der Szene, danach zurück.
 - **Hüfthöhe:** CHCK-y ist die Hüfthöhe in der Welt. In allen 24 geprüften Szenendateien mit Gegnern gleich HGT_ Bild 0, außer LAB_CUT03 (HGT_ zählt dort ab Boden). Der Port nahm sie als Fußhöhe; die Faustregel aus (1200) (> 250 oder < 0) griff bei 70,5 nicht, die Wachen standen 32 zu tief. Jetzt Hüfte = CHCK-y + HGT_(Bild) - HGT_(0), `acm_actor_hip_base()`. `HH_ACM_HIP_OLD=1` = alt.
 - **Geprüft:** Bildtafel gegen `todos/sewer.webm` (Schnitte, Ausschnitt, Haltung stimmen überein); GAS_CUT03 (Index 12) und E2_HQ_CUT12 (Index 16) angesehen. Regression 11/15/27: err=0.
-- **Offen:** Die schwarzen Balken des Originals fehlen in der Szene; nicht untersucht. Stirbt eine Wache unmittelbar vor der Szene, läuft ihre Sterbefolge in die Pose hinein (nur im Treffertest gesehen).
+- **Offen:** ~~Die schwarzen Balken des Originals fehlen in der Szene; nicht untersucht.~~ Gebaut in (1699). Stirbt eine Wache unmittelbar vor der Szene, läuft ihre Sterbefolge in die Pose hinein (nur im Treffertest gesehen).
 
 ## (1698) Hochklettern: Höhe doppelt gezählt (Nutzervideo `todos/hochklettern_falsch.webm`)
 
@@ -79077,7 +79077,7 @@ Regression 11/15/27: err=0.
 - **ROM** (0x8c10e2d4..0x8c10e3a4): `ctx+0x1c8` ist die Waffenmatrix. Der Strahl geht von Jacks Achse in Höhe der Waffe zur Objektmatrix des Ziels (bei Figuren die Hüfte) plus Satzversatz. Damit ist der offene Punkt aus (1705) erledigt.
 - **Port:** Waffenhand = Knochenplatz 10 (rechts, an der Lage im Knochenabzug bestimmt), Lage aus dem vorigen Bild. `HH_AIM_PITCH_OLD=1` = alt.
 - **Gemessen** (Deckungsszene Sewers): Höhenanteil +0,08..+0,10 (nach unten) → −0,12..+0,02. Im Bild liegt die Pistole jetzt waagerecht.
-- **Offen:** Die Trefferrechnung in `player_fire.c` nimmt weiter eine feste Brusthöhe statt der Waffenlage. Regression 11/15/27: err=0.
+- **Offen:** ~~Die Trefferrechnung in `player_fire.c` nimmt weiter eine feste Brusthöhe statt der Waffenlage. Regression 11/15/27: err=0.~~ Gebaut in (1711).
 
 ## (1710) Gegenstandsbox beim Aufsammeln: das Symbol ragte aus der Platte
 
@@ -79106,7 +79106,7 @@ Bisher startete jeder Schuss 120 Einheiten über den Füßen, flog immer genau z
 
 **Gemessen (Sewers):** Aus der Deckung liegt der Winkel bei 2–8° statt 13–19°, 5 von 6 Schüssen treffen. Frei stehend auf 390–820 Einheiten etwa 1°; Pistole 18 Treffer bei 20 Schüssen, Spas 14 Kugeltreffer bei 2 Schüssen, Raketen treffen. Regression 11/15/27: err=0.
 
-**Offen:** Gegner und ihr Laser starten weiter 120 über den Füßen (ROM: eigene Mündung, 5°, 0x8c067d00..0x8c067f6a). Das Ziel bekommt im ROM zusätzlich einen Vorhalt in `ctx+0x24c`, der beim Heraustreten nicht nachgebaut ist.
+**Offen:** ~~Gegner und ihr Laser starten weiter 120 über den Füßen (ROM: eigene Mündung, 5°, 0x8c067d00..0x8c067f6a). Das Ziel bekommt im ROM zusätzlich einen Vorhalt in `ctx+0x24c`, der beim Heraustreten nicht nachgebaut ist.~~ Gebaut in (1712) und (1820).
 
 ## (1712) Gegner schießen aus der Mündung, Waffe erst oben, Laser entlang des Laufs
 
@@ -79125,7 +79125,7 @@ Fortsetzung von (1711). Bisher starteten Schuss und Laser der Gegner 120 Einheit
 
 **Erster Schuss nach dem Heben, 9–27° daneben: kein Fehler, nach dem gelesenen Code** (nicht live am Original gemessen). Ziel 2 setzt Fokus und Fire im selben Takt, das Heben dauert 5 Takte, das Drehen (0,3 / 33° je Takt) ist dann noch nicht fertig. Fire fragt den Drehrest nicht ab; `+0x238` wird bei Klasse 0 nur geschrieben.
 
-**Offen:** Spas-Gegner und Bosse (Klassen 1–6) sind nicht im Lauf geprüft. Schüsse auf Skriptpunkte (Dosen in S22_GS) starten weiter 120 über den Füßen.
+**Offen:** Spas-Gegner und Bosse (Klassen 1–6) sind nicht im Lauf geprüft. ~~Schüsse auf Skriptpunkte (Dosen in S22_GS) starten weiter 120 über den Füßen.~~ Gebaut in (1818).
 
 ## (1713) Schriftbreiten wie im ROM: „JACK WADE“, Menüs, Munitionsziffern
 
@@ -80378,7 +80378,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (S22_GS, `HH_SCENE_BLIND=1 HH_GOD=1 HH_ENEMY_SHOT_TRACE=1 HH_ENEMY_PTSHOT=1`): Bei jedem Dosenschuss gilt `oben 0.00 Schicht 1 Hoehe 0.00`. Die Zielschicht steht, die Waffe ist aber noch ganz unten (aiobj+0xbc = 0).
 - **Ursache im Port:** Die Wartebedingung im Fire-Teilziel (`asb_api.c`, Kommentar „(1525) +0x7c, (1712) +0xbc too“) greift nur bei `pl && (aim_at_player || sees_player)`. Sie dreht den Gegner zudem zu Jack (`asb_enemy_face_point(o, pl->pos)`). Für einen Skriptpunkt fällt der Schuss sofort.
 - **ROM (1712):** Fire wartet auf `+0xbc == 1` (0x8c0dde3e, 0x8c0fbf1a), unabhängig vom Ziel.
-- **Nächster Schritt:** die Wartebedingung auf Skriptziele ausdehnen, ohne die Drehung zu Jack. Dann die Sonde `HH_ENEMY_PTSHOT=1` erneut messen (Dosentreffer zählen) und gegebenenfalls zur Vorgabe machen.
+- **Nächster Schritt:** ~~die Wartebedingung auf Skriptziele ausdehnen, ohne die Drehung zu Jack. Dann die Sonde `HH_ENEMY_PTSHOT=1` erneut messen (Dosentreffer zählen) und gegebenenfalls zur Vorgabe machen.~~ Gebaut in (1818).
 - **Gebaut:** nur die Spur. `HH_ENEMY_SHOT_TRACE` druckt jetzt auch `aim_up`, `aim_layered` und `aim_height`. Keine Regression nötig: Die Änderung liegt nur im Ausgabezweig der Sonde; gebaut ohne Warnung.
 
 ## (1818) Gegner heben die Waffe vor Schüssen auf Skriptpunkte und schießen den Lauf entlang; „Turn Towards“ dreht fertig (Befund aus (1815)–(1817))
@@ -80476,7 +80476,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut (`asb_api.c`):** `asb_enemy_gun_wall()` (aus (1530) herausgelöst), `asb_enemy_fire_line()`, Bedingung im Normal Attack. `HH_FIRE_LINE_OLD=1` = alt, Spur `HH_FIRE_LINE_TRACE=1`.
 - **Gemessen:** Katalog 29, 676 Schüsse: 4 Mal „sieht Jack, aber die Waffe nicht“, jeweils nur ein Raster lang, danach geht der Kampf weiter. In 20 ändert sich nichts (134 Schüsse in beiden Armen), in 12 und 22 kam der Fall nicht vor. Regression 11/12/15/16/27/32/47/52 err=0 (52 = S14_FA hat keine `.ASW`, wie zuvor).
 - **Port-Näherungen:** Der Port rechnet Sicht und Schusslinie im selben Raster. Höhenbezug ist der Boden unter dem Gegner (`ai+0x50` so gelesen).
-- **Nicht gebaut:** `+0x4ca0`/`+0x4ca4` (ein Kamerad steht in der Schusslinie, `FUN_8c05b92a`): Das ROM weicht dann über `FUN_8c01f7c0` aus.
+- **Nicht gebaut:** ~~`+0x4ca0`/`+0x4ca4` (ein Kamerad steht in der Schusslinie, `FUN_8c05b92a`): Das ROM weicht dann über `FUN_8c01f7c0` aus.~~ Gebaut in (1826)/(1828).
 
 ## (1825) Vergleichslauf zu (1818)–(1824): keine Hänger; Gegner bewegen sich im Kampf mehr
 
@@ -80496,7 +80496,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** `projectile_body_on_segment()` (`projectile.c`), `mate`, `asb_enemy_sidestep()` (`asb_api.c`). Unter laufendem FIRE_FOREVER hält er nur das Feuer; ausgewichen wird beim Zielbeginn (alle 120 Takte) oder im Heranlauf. `HH_MATE_LINE_OLD=1` = alt, Spur `HH_FIRE_LINE_TRACE=1`.
 - **Gemessen** (Katalog 20, Jack bei (−1794, −32, 27500), bis Bild 6000): 19 Ausweichschritte, 1 statt 3 Treffer auf Kameraden. Schüsse auf Jack 223 gegen 126; das ist je ein Lauf und keine belastbare Zunahme. In 29 kam der Fall nicht vor. Regression 11/15 err=0.
 - **Port-Näherungen:** Hüfthöhe fest 98; das Seitwärtsziel wird nur gegen `_col` geprüft, nicht gegen bewegliche Körper.
-- **Nicht gebaut:** Hockend und nur die tiefe Linie verdeckt (`+0x4ca4` ohne `+0x4ca0`): Das ROM steht dann erst auf (`FUN_8c0e1980`). Der Port hält hockend das Feuer.
+- **Nicht gebaut:** ~~Hockend und nur die tiefe Linie verdeckt (`+0x4ca4` ohne `+0x4ca0`): Das ROM steht dann erst auf (`FUN_8c0e1980`). Der Port hält hockend das Feuer.~~ Gebaut in (1828).
 
 ## (1827) Schuss im Taumeln, genauer: parken nur bei `ctx+0x188` == 0, abgeben nur im Heldenzustand 0 (Berichtigung zu (1823))
 

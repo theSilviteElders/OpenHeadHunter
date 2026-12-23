@@ -80765,6 +80765,6 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Schrägen** (0x8c10a61e): Der Rennwert `+0xec` verliert je Takt bis zu 5 % (|Richtung| · Steilheit).
 - **Gebaut:** `hero_fall_tick()` in `hero_fall.c`, `HH_HERO_FALL_POSE=0` = alt; Schräge in `hero_gait.c`.
 - **Prüfschalter:** `HH_FALL_TEST="<Bild>:<Höhe>"` hebt Jack an und lässt ihn fallen.
-- **Gemessen** (Index 22, aus dem Lauf 300 hoch): Schwung 568 u/s bleibt bis zum Hindernis, danach Landung; Fall und Landung im Bild angesehen. An einer echten Kante ist er nicht gelaufen.
+- **Gemessen** (Index 22, aus dem Lauf 300 hoch): Schwung 568 u/s bleibt bis zum Hindernis, danach Landung; Fall und Landung im Bild angesehen. Echte Kante (Index 13, `HH_ASB_ENEMIES=0 HH_HERO_GOTO=560:-11202:199:-801:0 HH_WALK_DIR=600:760:-1:0`): Sturz von 100 auf 0 mit Schwung, danach läuft er weiter.
 - **Hinweis:** Clipnummern im ROM zählen jeden Namen der .AAD, auch vierstellige (`FALL`, `WALK`).
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

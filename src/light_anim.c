@@ -23,6 +23,7 @@
 #include "asb_level.h"
 #include "kamui2.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -132,7 +133,7 @@ void light_anim_eval(LightAnim *a, float *intensity, int32_t now)
 }
 
 #define FLASHES 24
-static struct { int on, owner, a, h, d; int32_t start; float peak; } s_flash[FLASHES];
+static struct { int on, owner, a, h, d; int32_t start; float peak, pos[3]; } s_flash[FLASHES];
 #define FLASH_TAG(i) (-100 - (i))          /* owner in the static-light table */
 
 static int flash_on(void)
@@ -155,11 +156,22 @@ void muzzle_light(int owner, const float pos[3], const float rgb[3],
     s_flash[at].on = 1; s_flash[at].owner = owner;
     s_flash[at].a = attack; s_flash[at].h = hold; s_flash[at].d = decay > 0 ? decay : 1;
     s_flash[at].peak = peak;
+    memcpy(s_flash[at].pos, pos, sizeof s_flash[at].pos);
     s_flash[at].start = (int32_t)aob_game_clock();
     if (!asb_static_light_point(FLASH_TAG(at), pos, rgb, attack ? 0.0f : peak)) s_flash[at].on = 0;
     else if (getenv("HH_LIGHT_ANIM_TRACE"))
         fprintf(stderr, "[blitz] Bild %u Objekt %d bei (%.0f, %.0f, %.0f): Farbe (%.2f, %.2f, %.2f), %d/%d/%d Takte\n",
                 (unsigned)kmyGetFrameCount(), owner, pos[0], pos[1], pos[2], rgb[0], rgb[1], rgb[2], attack, hold, s_flash[at].d);
+}
+
+/* (1833) JackFireLight hangs on the weapon: while it fades it goes where the
+ * muzzle goes.  HH_MUZZLE_LIGHT_STAY=1 = alt (left where the shot fell). */
+int asb_object_muzzle(int slot, float pos[3]);
+static int flash_follows(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_MUZZLE_LIGHT_STAY"); on = !(e && e[0] == '1'); }
+    return on;
 }
 
 static void flash_tick(int32_t now)
@@ -171,7 +183,19 @@ static void flash_tick(int32_t now)
         if (t < 0 || k <= 0.0f) k = (t >= 0 && t < a) ? 0.0f : -1.0f;
         if (k < 0.0f) { asb_static_light_remove(FLASH_TAG(i)); s_flash[i].on = 0; continue; }
         for (int n = 0; n < asb_static_light_count(); n++)
-            if (asb_static_light_owner(n) == FLASH_TAG(i)) asb_static_light_rec(n)->intensity = k * s_flash[i].peak;
+            if (asb_static_light_owner(n) == FLASH_TAG(i)) {
+                AobLight *l = asb_static_light_rec(n);
+                float p[3], c[3], *q = s_flash[i].pos;
+                l->intensity = k * s_flash[i].peak;
+                if (flash_follows() && asb_object_muzzle(s_flash[i].owner, p)) {
+                    if (getenv("HH_LIGHT_ANIM_TRACE"))
+                        fprintf(stderr, "[blitz] Bild %u Objekt %d: Licht %.1f weiter\n", (unsigned)kmyGetFrameCount(), s_flash[i].owner,
+                                sqrtf((p[0]-q[0])*(p[0]-q[0]) + (p[1]-q[1])*(p[1]-q[1]) + (p[2]-q[2])*(p[2]-q[2])));
+                    memcpy(q, p, sizeof p);
+                    memcpy(c, l->colour, sizeof c);
+                    asb_static_light_point(FLASH_TAG(i), p, c, l->intensity);
+                }
+            }
     }
 }
 

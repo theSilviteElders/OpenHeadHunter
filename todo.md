@@ -79535,7 +79535,7 @@ Nachtrag zu (84), das „no muzzle flashes" als Lücke nannte.
 
 **Gemessen:** Tankstelle (12): Bildvergleich mit und ohne Licht, Jack leuchtet 4 Takte sichtbar gelb; drei Gegner blitzen. `LICENCE_A` (35): roter Fleck unter dem alarmierten VR-Gegner. Deck (73): Granatenlicht 2,85 → 0 in 20 Takten.
 
-**Offen:** Der Port hält die Mündung am Ort des Schusses fest, das ROM führt sie mit der Waffe mit. Minenfleck und Raketenfleck sind nicht im Bild geprüft.
+~~**Offen:** Der Port hält die Mündung am Ort des Schusses fest, das ROM führt sie mit der Waffe mit.~~ Fürs Licht gebaut in (1833). Minenfleck und Raketenfleck sind nicht im Bild geprüft.
 
 ## (1752) Ramirez am Geschütz schießt nicht auf einen umgeworfenen Jack
 
@@ -80552,3 +80552,10 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Index 20, Alarm 3: kein Angriff. Dieselbe Bedingung gilt auch für Q.
 - **Regression:** Index 11 und 27 je 50 s ohne Absturz.
 - Der Rest von 2,1 ist nicht untersucht (vermutlich der Körperabstand zum Gegner). Die Stickbewegung selbst ist kopflos nicht gemessen.
+
+## (1833) Mündungslicht folgt der Waffe (offener Punkt aus (1751))
+
+- **Gebaut:** `flash_tick()` in `light_anim.c` fragt je Bild `asb_object_muzzle()` (Jack: `hero_weapon_muzzle`, Gegner: `asb_enemy_muzzle`) und zieht das Licht nach. `HH_MUZZLE_LIGHT_STAY=1` = alt.
+- **Gemessen** (Index 12, 56 Blitze mit Stickbewegung): meist 9 Einheiten je Blitz, höchstens 19. Bei 200..300 Reichweite ist das kaum zu sehen; im Bild nicht verglichen.
+- **Nicht geändert:** Der Lichtfleck auf Boden und Wand (`glow_muzzle`) bleibt am Ort des Schusses. Ob das ROM ihn mitführt, ist nicht nachgelesen.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

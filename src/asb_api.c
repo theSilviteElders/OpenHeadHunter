@@ -12721,6 +12721,22 @@ static int asb_enemy_muzzle(const AsbEnemySpawn *e, const GameObject *o, float S
     return 1;
 }
 
+/* (1833) where the weapon of the object in this slot has its muzzle now */
+int asb_object_muzzle(int slot, float pos[3])
+{
+    ObjectManager *mgr = objman_get_global();
+    GameObject *o = mgr && slot >= 0 && slot < mgr->count ? mgr->slots[slot] : NULL;
+    float M[12], F[3];
+    if (!o) return 0;
+    if (slot == asb_get_player_slot()) {
+        if (!hero_weapon_muzzle(o, M)) return 0;
+        pos[0] = M[3]; pos[1] = M[7]; pos[2] = M[11];
+        return 1;
+    }
+    int i = asb_enemy_index_for_object(slot);
+    return i >= 0 && asb_enemy_muzzle(&g_enemy_spawns[i], o, pos, F);
+}
+
 static int asb_enemy_point_fire_old(void)
 {
     static int old = -1;

@@ -309,13 +309,32 @@ static void qaxis(float *q, int axis, float angle)
 void head_look_bone_rotation(const struct GameObject *obj, int slot,
                              float *qx, float *qy, float *qz, float *qw)
 {
+    /* (1843) FUN_8c1112a0 does not ADD the look to the clip, it REPLACES the
+     * head's place: bone 6 = blend(the clip's chain 6..0, the target in the
+     * body's axes, 0.5 - 0.5 cos(pi * weight); FUN_8c0fe79c the same
+     * for enemies, weight as it is).  The wall poses turn the head
+     * themselves, so adding looked 90..150 degrees aside instead of 42.
+     * The chain's rotations pass through here one slot after the other; the
+     * keyframes are stored for row vectors, i.e. conjugated -- turned round
+     * on the way in and out.
+     * HH_HEAD_ADD_OLD=1 (or HH_HEAD_AXES) = alt. */
+    static const struct GameObject *who; static float chain[4]; static int have;
+    if (slot == 0) { who = obj; have = 1; chain[0] = -*qx; chain[1] = -*qy; chain[2] = -*qz; chain[3] = *qw; return; }
+    if (slot < HEAD_LOOK_BONE) {
+        if (who == obj && have == slot) {
+            float q[4] = { -*qx, -*qy, -*qz, *qw }, t[4];
+            qmul(t, chain, q); memcpy(chain, t, sizeof t); have = slot + 1;
+        }
+        return;
+    }
     if (slot != HEAD_LOOK_BONE) return;
     /* the player's own head, or -- (719) -- an enemy's: the DC applies
      * both on bone 6 (FUN_8c1112a0 / FUN_8c0fe79c), so one hook serves
      * both and object.c needs to know about neither. */
     float pitch = s_pitch, yaw = s_yaw, w = s_weight;
-    int ps_ = asb_get_player_slot();
+    int ps_ = asb_get_player_slot(), enemy = 0;
     if (ps_ < 0 || objman_get(objman_get_global(), ps_) != obj) {
+        enemy = 1;
         if (!enemy_head_get(obj, &pitch, &yaw, &w)) return;
         if (s_trace > 0) head_bone_trace(obj, "Gegner", pitch, yaw, w);
     }
@@ -327,6 +346,22 @@ void head_look_bone_rotation(const struct GameObject *obj, int slot,
      * z out of the face.  (717) nodded about x and turned about y, i.e. the
      * two were swapped: a look 60 degrees aside bent the head 60 degrees
      * back.  HH_HEAD_AXES=xy = that. */
+    static int add = -1;
+    if (add < 0) { const char *v = getenv("HH_HEAD_ADD_OLD"); add = (v && v[0] == '1') || getenv("HH_HEAD_AXES"); }
+    if (!add && who == obj && have == HEAD_LOOK_BONE) {
+        float qy_[4], qp_[4], t[4], d[4], inv[4] = { -chain[0], -chain[1], -chain[2], chain[3] }, l[4];
+        static const float base[4] = { 0.70710678f, 0.70710678f, 0.0f, 0.0f };   /* x up, y aside, z out of the face */
+        qaxis(qy_, 1, yaw); qaxis(qp_, 0, -pitch);
+        qmul(t, qy_, qp_); qmul(d, t, base); qmul(l, inv, d);
+        l[0] = -l[0]; l[1] = -l[1]; l[2] = -l[2];
+        /* the hero's weight goes through FUN_8c0fed4c, the enemy's +0x280 straight in (0x8c0fe8c4) */
+        float k = w > 1.0f ? 1.0f : w;
+        if (!enemy) k = 0.5f - 0.5f * cosf((float)M_PI * k);
+        float a[4] = { *qx, *qy, *qz, *qw }, dot = a[0]*l[0] + a[1]*l[1] + a[2]*l[2] + a[3]*l[3], n = 0.0f;
+        for (int i = 0; i < 4; i++) { a[i] += ((dot < 0.0f ? -l[i] : l[i]) - a[i]) * k; n += a[i] * a[i]; }
+        n = sqrtf(n);
+        if (n > 1e-4f) { *qx = a[0] / n; *qy = a[1] / n; *qz = a[2] / n; *qw = a[3] / n; return; }
+    }
     static int parsed = 0, pa = 1, ya = 0, ps = 1, ys = -1, pre = 0, oldo = 0;
     if (!parsed) {
         parsed = 1;

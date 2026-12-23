@@ -17584,6 +17584,11 @@ void asb_enemy_tick(void)
             if (e->sense_ticks <= 0.0f) e->sense_ticks = 60.0f;   /* enemy+0x4c68 = 60 */
         }
     }
+    /* (1843) Adam2 and Adam3 (classes 5/6) never turn the head: their own twins
+     * of FUN_8c0fe79c, FUN_8c0615d8 / FUN_8c063190, zero +0x280 first thing.
+     * HH_ADAM_HEAD_OLD=1 = alt */
+    for (int i = 0; i < g_enemy_spawn_count && !getenv("HH_ADAM_HEAD_OLD"); i++)
+        if (g_enemy_spawns[i].behaviour == 5 || g_enemy_spawns[i].behaviour == 6) enemy_head_set(g_enemy_spawns[i].object, 0, NULL, -1);
     enemy_head_tick(dt * asb_tick_hz());        /* (719) one solver step for every head */
 }
 

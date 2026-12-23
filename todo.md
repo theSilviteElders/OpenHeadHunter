@@ -80657,3 +80657,13 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen:** Zielen (Index 22, `HH_AIM_TEST=1`): voller Zyklus hoch und wieder runter. Wand (Index 13, Wandseite 0, Stick in beide Richtungen): ebenso. Ohne Zielen und Wand bleibt er unten.
 - **Nicht gebaut:** Geduckt am Wandende verwirft das ROM halbe Ausschläge von der Kante weg (0x8c103b5a..0x8c103bce); der Zweig für `ctx+0xb0` == 0 (Schwelle 0,7). Der Fall am Wandende ist nicht gelaufen.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1843) Kopfblick ersetzt die Kopflage des Clips, statt sich zu addieren (FUN_8c1112a0 / FUN_8c0fe79c)
+
+- **ROM:** Knochen 6 wird aus zwei Lagen gemischt: der Kette 6..0 des laufenden Clips und der Blickrichtung in Körperachsen (`FUN_8c01174c`). Gewicht beim Helden 0,5 − 0,5·cos(π·`ctx+0x2a4`) (`FUN_8c0fed4c`), beim Gegner `ai+0x280` direkt.
+- **Vorher:** Der Port drehte den Blick auf die Clipdrehung drauf. An der Wand, wo der Clip den Kopf selbst dreht, stand Jacks Kopf bei −89 bis −147° statt bei −42°. Das betraf auch (1836)/(1837): Dort war nur im Stehen gemessen.
+- **Gebaut:** `head_look_bone_rotation()` sammelt die Kette der Knochen 0..5 und setzt Knochen 6. Die Keyframes liegen konjugiert vor (Zeilenvektoren). `HH_HEAD_ADD_OLD=1` = alt.
+- **Adam2/Adam3 (Klassen 5/6):** Ihre eigenen Zwillinge `FUN_8c0615d8`/`FUN_8c063190` setzen `+0x280` als Erstes auf 0. Sie drehen den Kopf nie; der Port schaltet ihn für sie ab (`HH_ADAM_HEAD_OLD=1` = alt). Index 63, je 32 s: 0 Kopfdrehungen in der Spur, alt 376.
+- **Gemessen:** Gezeichneter Kopf gegen Soll bei vollem Gewicht auf 1° genau, Index 22 (Stehen) und 13 (Wand, Gegner). Bilder in beiden Lagen angesehen.
+- **Bosse:** Adam1 (Disc 2, Index 59) und Adam2 (Disc 2, Index 63) laufen ohne Absturz. Adam3 ist nicht gelaufen. `HH_ENEMY_HEAD_TEST` umgeht die Sperre für Adam2/3.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

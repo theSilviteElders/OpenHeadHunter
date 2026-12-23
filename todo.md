@@ -80497,3 +80497,10 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Katalog 20, Jack bei (−1794, −32, 27500), bis Bild 6000): 19 Ausweichschritte, 1 statt 3 Treffer auf Kameraden. Schüsse auf Jack 223 gegen 126; das ist je ein Lauf und keine belastbare Zunahme. In 29 kam der Fall nicht vor. Regression 11/15 err=0.
 - **Port-Näherungen:** Hüfthöhe fest 98; das Seitwärtsziel wird nur gegen `_col` geprüft, nicht gegen bewegliche Körper.
 - **Nicht gebaut:** Hockend und nur die tiefe Linie verdeckt (`+0x4ca4` ohne `+0x4ca0`): Das ROM steht dann erst auf (`FUN_8c0e1980`). Der Port hält hockend das Feuer.
+
+## (1827) Schuss im Taumeln, genauer: parken nur bei `ctx+0x188` == 0, abgeben nur im Heldenzustand 0 (Berichtigung zu (1823))
+
+- **ROM:** 0x8c1059c0 nimmt den Abzug nur an, wenn `+0x188` == 0 ist oder die Hocke liegt (`+0x194` == 24). (1823) ließ ihn schon zu, sobald der Körperclip nicht mehr voll lag. `FUN_8c10ee2c` wird nur aus Zustand 0 (0x8c10659c) und einem zweiten Zustand (0x8c1075ce) gerufen, nicht aus dem Taumeln (12). Ein vorher geparkter Schuss wartet also.
+- **Gebaut:** `hero_aim_pose_body_clear()`; Abgabe gesperrt bei vollem Körperclip. Derselbe Schalter `HH_STUMBLE_FIRE_OLD=1`. `HH_FIRE_TRACE` nennt jetzt Körpergewicht, Trefferpose, Wandkontakt und Clip.
+- **Gemessen** (Katalog 20, Deckung an (−1895, 27300), drei Blickrichtungen, zusammen 33 Schüsse): keiner mehr mit Körpergewicht > 0, vorher 9 von 48, bis 110° daneben. Heraustreten aus der Deckung (offen aus (1820)): meist 1–2°.
+- **Die übrigen 13 über 5°:** überwiegend Gegner direkt vor Jack (18–158 von der Mündung). Die Mündung liegt 92 vor ihm; steht der Gegner näher, beginnt der Schuss hinter ihm. `FUN_8c1000c8` hat dafür keine Sonderregel, der Port verhält sich wie der gelesene Code.

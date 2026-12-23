@@ -14,6 +14,7 @@
 #include "hero_wall.h"
 #include "hero_aim_pose.h"
 #include "hero_weapon.h"
+#include "hero_hit.h"
 #include "glow_pool.h"
 #include "light_anim.h"
 #include "hero_mine.h"
@@ -174,9 +175,12 @@ static int shot_solve(const GameObject *pl, const GameObject *e, HeroShot *h)
             c = c < -1.0f ? -1.0f : c > 1.0f ? 1.0f : c;
             float ang = acosf(c);
             h->aimed = ang < SHOT_AIM_CONE;
+            int fa, fb; float fw, fl_env = 0.0f;
+            if (!hero_hit_pose_state(&fa, &fb, &fw, &fl_env)) fl_env = 0.0f;
             if (getenv("HH_FIRE_TRACE"))
-                fprintf(stderr, "[fire] Bild %u Gier %.2f Gewicht %.2f: Muendung (%+.0f, %+.0f, %+.0f) ab Fuessen, Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit\n",
-                        (unsigned)kmyGetFrameCount(), pl->rot[1], hero_aim_pose_weight(), rx, ry, rz, F[0], F[1], F[2], D[0], D[1], D[2], ang * 57.2958f, dist);
+                fprintf(stderr, "[fire] Bild %u Gier %.2f Gewicht %.2f: Muendung (%+.0f, %+.0f, %+.0f) ab Fuessen, Lauf (%.2f, %.2f, %.2f), Ziel (%.2f, %.2f, %.2f), Winkel %.1f Grad, %.0f weit, Koerper %.2f Treffer %.2f Wand %.2f Clip %s\n",
+                        (unsigned)kmyGetFrameCount(), pl->rot[1], hero_aim_pose_weight(), rx, ry, rz, F[0], F[1], F[2], D[0], D[1], D[2], ang * 57.2958f, dist, hero_aim_pose_body_weight(), fl_env, hero_wall_contact(),
+                        pl->anim && pl->anim_clip >= 0 && pl->anim_clip < pl->anim->clip_count ? pl->anim->clips[pl->anim_clip].name : "-");
             if (h->aimed) {
                 float sp = h->d->ammo_max * 100.0f;
                 float t = sp > 0.0f ? dist / sp : 0.0f;
@@ -306,13 +310,16 @@ void player_fire_tick(int pressed)
         static int sf_old = -1;
         if (sf_old < 0) { const char *v = getenv("HH_STUMBLE_FIRE_OLD"); sf_old = (v && v[0] == '1'); }
         if (pressed && g_target >= 0 && (shot_old() || hero_wall_contact() <= 0.0f) &&
-            (sf_old || !hero_aim_pose_body_busy())) pending = 1;
+            (sf_old || hero_aim_pose_body_clear())) pending = 1;   /* (1827) 0x8c1059c0: ctx+0x188 == 0 or the crouch */
         if (hero_aim_pose_gun_wall()) pending = 0;        /* 0x8c10f520 */
         if (g_target < 0 || hero_run_factor() <= 0.0f) pending = 0;
         if (!hero_aim_pose_pending() && pending && hero_weapon_reloading()) pending = 0;  /* cleared at the reload's end */
         hero_aim_pose_set_pending(pending);
         /* (797) no shot while reloading (0x8c10f6f2: ctx+0x130 == 0) */
         pressed = pending && !hero_weapon_reloading() && hero_aim_pose_up() && hero_aim_pose_can_fire() && hero_run_factor() > 0.9f;
+        /* (1827) hero state 12 (stumble) and the like never call FUN_8c10ee2c:
+         * the parked shot waits until he is back in state 0 */
+        if (!sf_old && hero_aim_pose_body_busy()) pressed = 0;
         if (pressed && hero_weapon_magazine() <= 0) {
             /* (1540) 0x8c105be6..0x8c105c16: a press with an EMPTY magazine
              * first calls the reload FUN_8c102ef8; only if the magazine is

@@ -45,6 +45,8 @@ int   hero_aim_pose_up(void);
 int   hero_aim_pose_can_fire(void);   /* (1415) Feuerclip durch + Sperre ctx+0x11c */
 float hero_aim_pose_weight(void);
 int   hero_aim_pose_gun_wall(void);     /* (1823) the gun is against a wall */
+float hero_aim_pose_body_weight(void);  /* ctx+0x188 */
+int   hero_aim_pose_body_clear(void);   /* (1827) none runs, not even fading */
 int   hero_aim_pose_body_busy(void);    /* (1823) a full-body action runs */
 void  hero_aim_pose_reset(void);
 /* ctx+0x128, a shot asked for and not yet out: pulls the gun up too */

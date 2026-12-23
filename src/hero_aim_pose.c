@@ -123,6 +123,8 @@ static int gun_at_wall(const GameObject *hero, int w)
 int hero_aim_pose_gun_wall(void) { return s_gun_wall; }
 /* (1823) ctx+0x188 == 1 with a clip that is not the crouch: he is in another
  * hero state (stumble, roll ...), whose tick does not park a press */
+float hero_aim_pose_body_weight(void) { return s_body; }
+int hero_aim_pose_body_clear(void) { return s_body <= 0.0f || s_body_crouch; }
 int hero_aim_pose_body_busy(void) { return s_body >= 1.0f && !s_body_crouch; }
 
 /* FUN_8c0fef54 */

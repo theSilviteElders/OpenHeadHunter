@@ -81018,3 +81018,16 @@ Punkt 4 (Tod) ist (1858).
 - **Ursache:** Rolle, Hocke, Wand, Treffer, Kopf und Drehung wurden in `agd_loat_register_all()` zurueckgesetzt, also nur bei Leveln mit `.AGD`. Fuer Zielhaltung, Granate, Mine, Lauffaktor, Treppe und Gangspur gab es Ruecksetzer ohne Aufrufer.
 - **Gebaut:** `hero_level_reset()` bei jedem Levelabbau. `HH_HERO_LEVEL_RESET=0` = alt.
 - **Geprueft:** gleiche Kette alt Absturz, neu nicht. Dazu Levelketten ueber beide Discs mit Zufallstasten, zwei davon im ASan-Bau, ohne Absturz.
+
+## (1884) Tabellen, die von Level zu Level mitwuchsen
+
+- **Gefunden** mit der Gegnerwache: Im HQ erschienen Gegner bei (-2500, 0, 1390). Das ist Raum 35 des VR-Schiessstands.
+- **ROM:** Der Levelstart `FUN_8c094e6c` leert Raeume (`FUN_8c06e844`), Deckungspunkte (`FUN_8c0183b4`), Kamerafluege (`FUN_8c037d58`) und Szenen (`FUN_8c049c14`). Kein Skript tut es (API[564]: 0 Aufrufe in 217 Skripten), der Port tat es auch nicht.
+- **Folgen im Port:**
+  - Gegner und Nachschub aus frueheren Leveln in spaeteren Raeumen.
+  - Der Vorrat der Deckungspunkte behielt die Groesse des **ersten** Levels: HQ_3 7 statt 64, Bank 3 statt 24, Mall_Shop 3 statt 81 Plaetze. Nach einem Levelwechsel hatten Gegner fast keine Deckung.
+  - Kamerafluege: 49 Plaetze fuer das ganze Spiel, danach waere die Kamera in Szenen ausgefallen (nicht beobachtet).
+  - FindHero hielt die Suchpunkte des vorigen Levels, weil `level_agd_file()` immer dieselbe Adresse liefert: **Absturz in der Bank** nach einem Besuch im HQ.
+- **Gebaut:** `asb_level_tables_reset()` in `asb_manager_clear()`. `HH_LEVEL_TABLES_OLD=1` = alt.
+- **Geprueft:** Kette aus zehn Wechseln alt Absturz, neu durch, alle Deckungspunkte vorhanden; ASan-Bau ohne Meldung. Regression 11, 15, 20, 27 je 50 s ohne Absturz.
+- **Offen:** Der Kampf wird mit voller Deckung schwerer bzw. anders als bisher; vom Nutzer zu beurteilen.

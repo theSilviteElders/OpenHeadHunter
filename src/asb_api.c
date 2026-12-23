@@ -35026,6 +35026,32 @@ static void asb_rooms_after_checkpoint(void)
 
 static void asb_room_snapshot(void) { g_asb_room_snapshot = g_asb_current_room; }
 
+/* (1884) FUN_8c094e6c, the level start, empties these; no script does it (none
+ * of the 217 calls API[564]) and the port did not either, so they grew from
+ * level to level:
+ *   FUN_8c06e844  rooms: the VR range's room 35 sent its guards into the HQ
+ *   FUN_8c0183b4  action points: the pool kept the FIRST level's size, HQ_3 got
+ *                 6 of its 63 cover points, the Bank 2 of 23
+ *   and the FindHero search points stayed the last level's (crash in the Bank)
+ *   FUN_8c037d58  camera flights (49 places), FUN_8c049c14  scenes
+ * HH_LEVEL_TABLES_OLD=1 = alt. */
+void asb_level_tables_reset(void)
+{
+    if (getenv("HH_LEVEL_TABLES_OLD")) return;
+    g_asb_room_count = 0; g_asb_current_room = NULL; g_asb_room_snapshot = NULL;
+    g_asb_room_selftest_done = 0; g_room_clock = 0.0; g_room_scan_cell = -1;
+    g_fh_agd = NULL; g_fh_path = -1;               /* level_agd_file() is one address for every level */
+    free(g_actionpoints); g_actionpoints = NULL;
+    g_actionpoint_count = g_actionpoint_capacity = 0;
+    for (int i = 0; i < g_actionpoint_zone_list_count; i++) free(g_actionpoint_zone_lists[i].indices);
+    free(g_actionpoint_zone_lists); g_actionpoint_zone_lists = NULL; g_actionpoint_zone_list_count = 0;
+    for (int i = 0; i < g_acm_count; i++) acm_free(&g_acm_scenes[i]);
+    g_acm_count = 0;
+    cani_play_stop();                              /* it holds a path */
+    for (int i = 0; i < g_cani_count; i++) cani_free(&g_cani_paths[i]);
+    g_cani_count = 0;
+}
+
 static int asb_enemy_reset_old(void)      /* (1692) HH_ENEMY_RESET_OLD=1: API[171] leer, Reset unvollstaendig */
 {
     static int v = -1;

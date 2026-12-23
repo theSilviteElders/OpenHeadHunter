@@ -459,6 +459,7 @@ asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name
 
 static void asb_timer_slot_release(asb_script_t *s);
 void asb_waiters_forget(const struct asb_script *s) __attribute__((weak));
+void asb_level_tables_reset(void) __attribute__((weak));
 static asb_script_t *g_imode_victim;
 
 void asb_script_destroy(asb_script_t *s)
@@ -3007,6 +3008,7 @@ void asb_manager_clear(asb_manager_t *m)
     asb_static_lights_reset();
     asb_enemy_spawns_reset();
     asb_emitters_reset();
+    if (asb_level_tables_reset) asb_level_tables_reset();       /* (1884) */
 
     for (int i = 0; i < m->count; i++) {
         asb_script_destroy(m->scripts[i]);

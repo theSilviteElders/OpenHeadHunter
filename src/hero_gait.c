@@ -114,6 +114,7 @@ float hero_gait_clip_offset(const char *n, int frames)
     if (strncasecmp(n, "WALK_STAIRS_DOWN", 16) == 0) k = 35;
     else if (strncasecmp(n, "WALK", 4) == 0) k = 32;
     else if (strncasecmp(n, "CROUCH_WALK", 11) == 0) k = 31;
+    else if (strncasecmp(n, "CROUCH_STAND_ROTATE", 19) == 0) k = 13;       /* (1864) 0x8c10c840 */
     else if (strncasecmp(n, "STRAFE", 6) == 0) k = strstr(n, "WALL") ? 28 : 8;
     return (float)k / (float)(frames - 1);
 }

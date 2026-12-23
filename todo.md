@@ -80832,3 +80832,22 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `obj_hip_height() + 80` (178 stehend, 121 geduckt), Auswahl ab Becken. `HH_HIP_OLD=1` = alt.
 - **Gemessen:** Gegner blicken auf den hockenden Jack 3,3° nach unten, alt 0° (Index 20). `LOAT` 0 in Index 13 zählt bei 178 Abstand, alt rechnerisch 210 bei Radius 200.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1864) Vergleich mit Flycast, Punkt 1: Jacks Bein zuckt beim Zielen in der Hocke nicht mehr
+
+- **ROM** (0x8c10c796..0x8c10c8d0): Hockend hat der Drehclip `CROUCH_STAND_ROTATE` das Gewicht |`ctx+0xe0`| (Lenkwert), Synchronnummer 13, Rate 238 · (1,5 − 0,5 · `ctx+0xfc`). Die 0,45 (0x8c10c706) gelten nur für `WALK` im Stehen, dort Synchronnummer 32.
+- **Vorher:** (1131) nahm 0,45 für beide. Bei Lenkwert 0,05 war die Beinbewegung rund neunmal zu groß.
+- **Gebaut:** `hero_turn_step_bone()`, Phase über `hero_gait_frac()`. `HH_CROUCH_TURN_OLD=1` = alt. Sonde `HH_HERO_BONE_TRACE=<Grad>`.
+- **Gemessen** (Index 20, geduckt, Dauerfeuer auf laufende Gegner, Bild 700–1100, Beinknochen 15–22): bei |Lenkwert| < 0,1 Summe 2° statt 56°; über 0,4 unverändert groß (Zielwechsel). In Flycast (`todos/flycast_vs_pc_port_sewers.webm`, ab 1:09) steht das Knie beim Schießen still.
+
+## (1865) Vergleich mit Flycast, Punkt 3: Zielmarken quadratisch
+
+- **Ursache:** Breite mal Fensterbreite/640, Höhe mal Fensterhöhe/480; in jedem Fenster außer 4:3 verzerrt.
+- **Gebaut:** ein Maßstab (Höhe/480) für die Marke, der Ort bleibt. `HH_RETICLE_STRETCH=1` = alt. Im Bild geprüft.
+
+**Punkt 2 offen:** Der dritte Gegner patrouilliert laut Nutzer im Port, im Original nicht.
+- Im Kampf nachgestellt (Index 20): Nachrücker `FUN_8c06e9b0` → Alerted → FindHero → 18 `Find_hero_lose_interest`, dort steht er (Handler `FUN_8c0650ec` steckt nur die Waffe weg). Keine Patrouille.
+- `Patrol` (prio 0) ist die Grundregel seines Profils; sie greift nach Continue, oder wenn der Alarm endet, bevor er in Ziel 18 kommt.
+- **Nächster Schritt:** Angabe des Nutzers, wann und wo, oder Messung an Flycast: `gegner+0x120` (Ziel) und `+0x5c` (Lage), Tabelle `*0x8c14b0bc`, Schritt 19772.
+
+- **Regression** (1864)/(1865): Index 11, 15, 27 je 50 s ohne Absturz.

@@ -66,6 +66,13 @@ static float s_wig_fwd, s_wig_side, s_wig_run;   /* ctx+0xe4 / +0xe8 / +0xec */
 static float s_body;              /* (1130) ctx+0x188, the full-body action weight */
 static int   s_body_crouch;       /* ctx+0x194 == 24: the CROUCH idle keeps the layer */
 static float s_turn_ph;           /* (1131) phase of the turning step's gait clip */
+/* HH_CROUCH_TURN_OLD=1 = the weight, rate and phase before (1864) */
+static int turn_step_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CROUCH_TURN_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
 
 void hero_aim_pose_set_pending(int p) { s_pending = p; }
 int  hero_aim_pose_pending(void) { return s_pending; }
@@ -277,7 +284,16 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
     }
     s_aim = aim;
     wiggle_tick(hero, g);                                /* (1119) */
-    s_turn_ph += 170.0f / (30.0f * 120.0f) * g;          /* (1131) 170 / ((fps>>1) * 120) a tick */
+    {   /* (1131) 170 / ((fps>>1) * 120) a tick; (1864) crouched the turning clip
+         * runs at 238 * (1.5 - 0.5 * ctx+0xfc) (0x8c10c884..0x8c10c8a2), mixed in
+         * with |ctx+0xe0| */
+        float r = 170.0f;
+        if (hero_crouch_active() && !turn_step_old()) {
+            float e = fabsf(hero_turn_steer());
+            r += (238.0f * (1.5f - 0.5f * s_aim) - r) * (e > 1.0f ? 1.0f : e);
+        }
+        s_turn_ph += r / (30.0f * 120.0f) * g;
+    }
     s_turn_ph -= floorf(s_turn_ph);
     {   /* (1130) THE FULL-BODY MASK, FUN_8c10fc30 0x8c10febe..0x8c10fee2:
          * S[0x10] *= 1 - ctx+0x188 unless ctx+0x194 == 24 (JACK.AAD row 24 =
@@ -607,9 +623,18 @@ static void hero_turn_step_bone(const GameObject *obj, int slot, float *qx, floa
     for (int ci = 0; obj->anim && ci < obj->anim->clip_count; ci++)
         if (strcasecmp(obj->anim->clips[ci].name, n1) == 0) { c = &obj->anim->clips[ci]; break; }
     if (c && c->frame_count > 1 && c->fps > 0) {
-        float ph = (cr && e0 > 0.0f) ? 1.0f - s_turn_ph : s_turn_ph;
-        if (sample(obj, n1, slot, ph * (float)(c->frame_count - 1) / (float)c->fps, qs))
-            slerp4(q, q, qs, 0.45f);
+        /* (1864) the clip's weight: 0.45 standing (0x8c10c706), but crouched it is
+         * |ctx+0xe0| itself (0x8c10c83c); the 0.45 there made his legs jerk some
+         * nine times too far at every small correction of the aim.  Phase with
+         * the clip's sync number, as in hero_gait.h. */
+        float k = 0.45f, ph = (cr && e0 > 0.0f) ? 1.0f - s_turn_ph : s_turn_ph;
+        float t = ph * (float)(c->frame_count - 1) / (float)c->fps;
+        if (!turn_step_old()) {
+            if (cr) k = fabsf(e0) > 1.0f ? 1.0f : fabsf(e0);
+            t = hero_gait_frac(c->name, c->frame_count, s_turn_ph, cr && e0 > 0.0f) * (float)c->frame_count / (float)c->fps;
+        }
+        if (sample(obj, n1, slot, t, qs))
+            slerp4(q, q, qs, k);
     }
     float a = 1.0f - fabsf(e0 > 1.0f ? 1.0f : e0 < -1.0f ? -1.0f : e0);
     float w = 1.0f - a * a * a;

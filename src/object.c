@@ -455,6 +455,17 @@ int obj_update_anim(GameObject *obj, float dt)
             hero_aim_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
             asb_enemy_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1101) */
             head_look_bone_rotation(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
+            {   /* HH_HERO_BONE_TRACE=<deg>: hero bones that turn more than that between two drawn frames */
+                static float lim = -1.0f, lq[32][4]; static unsigned lf[32];
+                if (lim < 0.0f) { const char *e = getenv("HH_HERO_BONE_TRACE"); lim = e ? (float)atof(e) : 0.0f; }
+                if (lim > 0.0f && bi < 32 && asb_get_player_slot() >= 0 &&
+                    objman_get(objman_get_global(), asb_get_player_slot()) == obj) {
+                    float d = fabsf(lq[bi][0]*interp.qx + lq[bi][1]*interp.qy + lq[bi][2]*interp.qz + lq[bi][3]*interp.qw);
+                    float an = 2.0f * acosf(d > 1.0f ? 1.0f : d) * 57.29578f;
+                    if (lf[bi] && an > lim) fprintf(stderr, "[heldenknochen] Bild %u Knochen %d um %.1f Grad\n", (unsigned)kmyGetFrameCount(), bi, an);
+                    lq[bi][0] = interp.qx; lq[bi][1] = interp.qy; lq[bi][2] = interp.qz; lq[bi][3] = interp.qw; lf[bi] = 1;
+                }
+            }
             kf_to_matrix(model->nodes[ni].local_matrix, &interp);
             /* (1231) APOS YES_ clips carry one position track per bone, and
              * the ROM pose builder FUN_8c0ca488 puts track k into bone k's

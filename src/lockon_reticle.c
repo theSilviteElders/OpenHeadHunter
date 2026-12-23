@@ -188,6 +188,12 @@ static void square_draw(const float pos[3], float size, float ang, float cr, flo
     float cx, cy;
     if (!loat_project_dc(pos, &cx, &cy)) return;
     float h = size * 0.5f, c = cosf(ang), s = sinf(ang);
+    /* (1865) square on the DC's 4:3 screen, so one scale for both sides here
+     * (the picture's, height / 480); width / 640 stretched it in any other
+     * window.  HH_RETICLE_STRETCH=1 = alt. */
+    static int st = -1;
+    if (st < 0) { const char *e = getenv("HH_RETICLE_STRETCH"); st = e && e[0] == '1'; }
+    float sq = st ? sxs : sys;
     static const float corner[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
     glColor4f(cr, cg, cb, (float)a8 / 255.0f);
     glBegin(GL_LINES);
@@ -200,7 +206,7 @@ static void square_draw(const float pos[3], float size, float ang, float cr, flo
                             { mx + dx * h / 3.0f, my + dy * h / 3.0f }, { x1 - dx, y1 - dy } };
         for (int j = 0; j < 4; j++) {
             float lx = seg[j][0] * c + seg[j][1] * s, ly = -seg[j][0] * s + seg[j][1] * c;
-            glVertex2f((cx + lx) * sxs, (cy + ly) * sys);
+            glVertex2f(cx * sxs + lx * sq, cy * sys + ly * sys);
         }
     }
     glEnd();

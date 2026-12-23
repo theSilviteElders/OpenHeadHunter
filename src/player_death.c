@@ -43,14 +43,13 @@ static int   g_frames = 0;
 #define DIE_FALLBACK    4.0f        /* port: if the clip never reports its end */
 
 /* (1862) the clip of a death by a hit is EXPLOSION_FRONT / _BACK on the DC, and
- * the screen goes black after 22 ticks.  The user wants him to fall forward
- * (test of 2026-12-23), which is DIE: that stays the default.
- * HH_DEATH_HIT_CLIP=1 = the ROM's. */
+ * the screen goes black after 22 ticks (the user's choice, 2026-12-23: as in
+ * the original).  HH_DEATH_HIT_CLIP=0 = always DIE, he falls forward. */
 static int g_by_hit = 0, g_die_tick = 0;
 static int death_hit_clip(void)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("HH_DEATH_HIT_CLIP"); on = e && e[0] == '1'; }
+    if (on < 0) { const char *e = getenv("HH_DEATH_HIT_CLIP"); on = !(e && e[0] == '0'); }
     return on;
 }
 

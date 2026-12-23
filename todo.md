@@ -80636,3 +80636,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Index 29, stehender Jack, je ein Lauf): Winkel Lauf–Ziel unter 0,5° bei 76 von 616 Schüssen (alt 185 von 607), unter 2° bei 329 (406), über 5° bei 107 (95). Unter 5° fliegt die Kugel weiterhin genau aufs Ziel.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
 - **Nebenbefund:** Der waagrechte Zwilling `+0x25c` → `+0x238` = (Zielgier − Körpergier) / 25° wird nur geschrieben, ein Leser war nicht zu finden. Nichts zu bauen.
+
+## (1841) Zonenabfragen am Becken statt an den Füßen (FUN_8c04ec14)
+
+- **ROM:** 0x8c04ec30 liest die Objektmatrix der gesteuerten Figur (`_DAT_8c25abac` + 8), zu Fuß also das Becken (Füße + 97,6, geduckt 40,6). Damit laufen alle drei Abfragen: Auslöser (Ereignis 9/10), Kartenregion (0x23) samt Raumwahl, Deckungszonen.
+- **Gebaut:** `zone_pos` in `game_main.c`, nicht auf dem Motorrad. `HH_ZONE_FEET_OLD=1` = alt, `HH_ZONE_HIP_TRACE=1` meldet Unterschiede.
+- **Gemessen:** An 711 Wegpunkten aus sechs Leveln (13, 16, 20, 22, 27, 29) liefern Füße und Becken dasselbe, 97,6 unter den Füßen ist es dagegen fast immer eine andere Zone: Die Zonen enden knapp unter dem Boden.
+- Im Lauf (je 30 s mit gehaltenem Stick in 13, 20, 22, 27) ein Unterschied: Index 20 bei (−2740, −32, 27956), Füße in keiner Zone, Becken in Zone 1. Der alte Stand meldet Zone 1 ebenfalls, es war also nur ein Rand.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

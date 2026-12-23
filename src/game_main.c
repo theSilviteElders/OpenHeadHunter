@@ -3701,15 +3701,31 @@ static int level_scene_update(float dt)
             have_player = zp != NULL;
             if (zp) { room_check_pos[0] = zp->pos[0]; room_check_pos[1] = zp->pos[1]; room_check_pos[2] = zp->pos[2]; }
         }
-        asb_room_check_triggers(room_check_pos);
+        /* (1841) _DAT_8c25abac + 8 is the OBJECT MATRIX, on foot his pelvis
+         * (feet + 97.6, crouched 40.6).  The zones end just under the floor,
+         * so the feet stood on their very edge.  HH_ZONE_FEET_OLD=1 = alt. */
+        float zone_pos[3] = { room_check_pos[0], room_check_pos[1], room_check_pos[2] };
+        {
+            static int feet = -1;
+            if (feet < 0) { const char *v = getenv("HH_ZONE_FEET_OLD"); feet = v && v[0] == '1'; }
+            if (have_player && !feet && !bike_active()) zone_pos[1] += hero_hip_height();
+            if (have_player && getenv("HH_ZONE_HIP_TRACE")) {
+                static int last = -99;
+                int a = asb_ambience_zone_classify(room_check_pos), b = asb_ambience_zone_classify(zone_pos);
+                if (a != b && a * 1000 + b != last) { last = a * 1000 + b;
+                    fprintf(stderr, "[zone] Bild %u (%.0f %.0f %.0f): Fuesse %d, Becken %d\n", (unsigned)kmyGetFrameCount(),
+                            room_check_pos[0], room_check_pos[1], room_check_pos[2], a, b); }
+            }
+        }
+        asb_room_check_triggers(zone_pos);
         /* (706) FUN_8c04efe0 runs the zone pass only with bit 0x10 of the
          * mode's tick flags -- the result screen (0x1a), the VR menu (3)
          * and the cutscene modes have it clear */
         if (game_mode_tick_flags(game_mode_get()) & GM_TICK_ZONES) {
             if (have_player) map_hud_floor_tick(room_check_pos);    /* (1332) FUN_8c08d180, first block */
-            asb_ambience_zone_dispatch_events(room_check_pos);
-            map_hud_region_tick(room_check_pos);   /* (638) event 0x23 + map fog of war */
-            asb_actionpoint_zone_dispatch_events(room_check_pos);
+            asb_ambience_zone_dispatch_events(zone_pos);
+            map_hud_region_tick(zone_pos);   /* (638) event 0x23 + map fog of war */
+            asb_actionpoint_zone_dispatch_events(zone_pos);
         }
 
         /* todo.md (501): FUN_8c0b65d0 laeuft je Bild aus FUN_8c04d830 und

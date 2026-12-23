@@ -80537,6 +80537,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - von hinten: `Stealth_Attacked`, Clip 38, Tod danach.
 - **Grenze:** Steht Jack genau mittig, geht die Strecke durch einen 3 Einheiten breiten Spalt zwischen den Beinquadern, knapp unter dem Rumpfquader. Dann hebt er die Waffe wieder und schießt mit großem Fehlwinkel (gemessen: 123°). Beim Zielen dreht er sich auf die Gegnermitte, der Fall ist also nicht selten. Ob das Original dort auch danebengreift, ist nicht geprüft (Flycast).
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz (Bild 13200, 5040, 10800).
+- **Zum Spalt nachgemessen:** Das ROM nimmt das animierte Becken. Im Port liegt Jacks Wurzelknochen im Stand bei 98,0 und genau mittig; damit gerechnet verliert er den Gegner nur 2 Bilder später (1321 statt 1319). Die feste Höhe 97,6 ist nicht die Ursache, der Umbau blieb draußen.
 - Probe: `HH_STEALTH_NOPRESS=1` stellt Jack nur hin, `HH_STEALTH_SIDE=<Einheiten>` versetzt ihn seitlich.
 
 ## (1832) Heldenzustände 4/5: Jack gleitet hinter den Gegner, läuft dabei nicht, und bei Alarm gibt es keinen lautlosen Angriff

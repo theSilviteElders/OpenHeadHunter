@@ -40,13 +40,15 @@ static int hero_wall_holds_yaw(void)
 static float lock_yaw;
 static int hero_lock_yaw(const GameObject *pl, float *out)
 {
-    /* (1704) 0x8c1071a8: only with S[0x74] -- the gun up (ctx+0xfc > 0.1,
-     * 0x8c10376a) and X not held (0x8c103818).  A wall end gives a target
+    /* (1704) 0x8c1071a8: only with S[0x74] -- the gun up (ctx+0xfc > 0.5,
+     * 0x8c103770; (1872) the port had 0.1) and X not held (0x8c103818).  A wall end gives a target
      * WITHOUT aiming; he must stay with his back to the wall then.
      * HH_LOCK_TURN_OLD=1 = any target turns him. */
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_LOCK_TURN_OLD"); old = (e && e[0] == '1'); }
-    if (!old && (!(hero_run_factor() > 0.1f) || hero_target_x_held())) return 0;
+    static int low = -1;                                   /* (1872) */
+    if (low < 0) { const char *e = getenv("HH_AIM_TURN_OLD"); low = e && e[0] == '1'; }
+    if (!old && (!(hero_run_factor() > (low ? 0.1f : 0.5f)) || hero_target_x_held())) return 0;
     if (hero_wall_holds_yaw()) return 0;
     int o = hero_target_locked();
     ObjectManager *mgr = objman_get_global();
@@ -2938,6 +2940,7 @@ static int level_scene_update(float dt)
                 int aim_held = g_input.gp_trigger_r >= 0.1f ||
                                g_input.keys[SDL_SCANCODE_LCTRL] || g_input.keys[SDL_SCANCODE_RCTRL] ||
                                fire_test || hh_aim_test_now();   /* the probes aim */
+                hero_aim_trigger_note(hero_sim && aim_held);             /* (1872) */
                 /* (1870) 0x8c1065ac..0x8c1065d6: while he reloads (ctx+0x130) or a
                  * shot is parked (ctx+0x128) the gun goes up / stays up without
                  * the trigger.  HH_AIM_HOLD_OLD=1 = alt. */

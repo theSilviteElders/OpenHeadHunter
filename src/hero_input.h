@@ -67,6 +67,8 @@ void hero_stick_shape(float x, float y, HeroStick *out);
  * Returns the new factor in [0, 1]. */
 float hero_run_factor_tick(int trigger_held, float dt_frames);
 float hero_run_factor(void);
+void  hero_aim_trigger_note(int held);   /* (1872) the trigger itself, G_8c23ecb0 > 0.1 */
+int   hero_aim_trigger(void);
 /* The clip bank the factor selects: 1 = run (factor > 0.2). */
 int hero_run_factor_running(void);
 void hero_run_factor_reset(void);

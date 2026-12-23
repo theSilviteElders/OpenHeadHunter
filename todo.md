@@ -80907,3 +80907,12 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `hero_crouch_need_neutral()`, gerufen in `hero_roll.c`. `HH_ROLL_NEUTRAL_OLD` gesetzt = alt.
 - **Gemessen** (Index 22, R und L gehalten, Stick durchgehend voll rechts): nach der Rolle Hocke bei Bild 805; alt steht er bis der Stick losgelassen wird (1600).
 - **Regression:** Index 11 und 27 je 50 s ohne Absturz.
+
+## (1872) Eindrehen zum Ziel: ab Faktor 0,5 statt 0,1, dann schnell; Stick dreht beim Zielen nicht
+
+- **Korrektur an (1704):** S[0x74] verlangt `ctx+0xfc` > **0,5** (0x8c103770, Literal 0x8c1037d0), nicht 0,1. Beim Drehen zum Ziel galt im Port 0,1.
+- **ROM:** Steigt `ctx+0xfc` ueber 0,9 (0x8c1067de..0x8c1067f2), setzt `FUN_8c111428` mit Ziel `ctx+0x37c = 1`: zusaetzlich 0,32 des Rests je Takt, hoechstens 30 Grad, bis unter 0,1 (0x8c106130..0x8c106224).
+- **ROM:** Bei gehaltenem R und Faktor > 0,1 (ohne Wandkontakt) setzt der Stick die Zielgier nicht mehr (0x8c10711e..0x8c107136); die alte bleibt.
+- **Gebaut:** `hero_turn.c`, `hero_lock_yaw()`, `hero_aim_trigger()`. `HH_AIM_TURN_OLD=1` = alt.
+- **Gemessen** (Index 20, Ziel 46 Grad seitlich): Drehung beginnt Bild 706 statt 703, fertig bei 711 wie zuvor.
+- **Regression:** Index 20 und 27 je 50 s ohne Absturz.

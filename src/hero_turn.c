@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "hero_turn.h"
+#include "hero_input.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -48,10 +49,37 @@ float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
     if (!s_have_target) { s_target = cur_yaw; s_have_target = 1; }
     if (g <= 0.0f) return cur_yaw;
 
+    /* (1872) FUN_8c111428, called when ctx+0xfc passes 0.9 on its way up
+     * (0x8c1067de..0x8c1067f2): with a target ctx+0x37c = 1, and until the rest
+     * is under 0.1 he turns 0.32 of it a tick, at most 30 degrees, ON TOP of
+     * the turn below (0x8c106130..0x8c106224); the steer value goes 0.2 of the
+     * way to that rest.  And from ctx+0xfc = 0.1 on the stick turns him no more
+     * while the trigger is held (0x8c10711e..0x8c107136).
+     * HH_AIM_TURN_OLD=1 = alt. */
+    static int at_old = -1, fast = 0; static float prev_f = 0.0f;
+    if (at_old < 0) { const char *e = getenv("HH_AIM_TURN_OLD"); at_old = e && e[0] == '1'; }
+    float fc = hero_run_factor();
+    if (!at_old) {
+        if (!locked || fc < 0.9f) fast = 0;
+        else if (prev_f < 0.9f) fast = 1;
+        prev_f = fc;
+        if (fast) {
+            float e = wrap_pi(lock_yaw - cur_yaw), st = 0.32f * e * g, cap = 0.5235988f * g;
+            if (st >  cap) st =  cap;
+            if (st < -cap) st = -cap;
+            if (fabsf(e) < 0.1f) fast = 0;
+            cur_yaw = wrap_pi(cur_yaw + st);
+            if (e >  1.0f) e =  1.0f;
+            if (e < -1.0f) e = -1.0f;
+            s_steer += 0.2f * g * (e - s_steer);
+        }
+        if (fc > 0.1f && hero_aim_trigger()) have_dir = 0;
+    }
+
     /* 0x8c1070fe: the stick sets the target; released, it snaps to the
      * current yaw unless he is running, where the old one is kept. */
     if (have_dir)              s_target = want_dir;
-    else if (run <= 0.1f)      s_target = cur_yaw;
+    else if (at_old ? run <= 0.1f : !hero_aim_trigger()) s_target = cur_yaw;
     /* 0x8c10719c: a lock-on target wins over both */
     if (locked)                s_target = lock_yaw;
 

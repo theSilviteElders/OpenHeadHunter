@@ -102,6 +102,9 @@ float hero_run_factor_tick(int trigger_held, float g)
 }
 
 float hero_run_factor(void) { return s_run; }
+static int s_trigger;
+void hero_aim_trigger_note(int held) { s_trigger = held != 0; }
+int  hero_aim_trigger(void) { return s_trigger; }
 int hero_run_factor_running(void) { return s_run > 0.2f; }
 void hero_run_factor_reset(void) { s_run = s_aux = s_prev = 0.0f; }
 

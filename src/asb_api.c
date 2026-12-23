@@ -10314,6 +10314,7 @@ typedef struct {
     int   yaw_init;
     float fire_frame;           /* (1102) aiobj+0xd0 through FIRE_MID, < 0 = no shot running */
     float aim_height;           /* (1102) aiobj+0x23c: elevation to the target / 35 deg */
+    float aim_el_raw, aim_el_mid, aim_el;   /* (1840) +0x264, +0x270, +0x258 */
     int   aim_layered;          /* (1102) FIRE_* clips appended, the shot is a layer */
     char  aim_clip[3][48];      /* LOW, MID, HIGH (weapon rows +0x08/+0x0c/+0x10) */
     char  wiggle_clip[48];      /* (1119) weapon row +0x14 (WIGGLE), bare name; "" = none */
@@ -12261,7 +12262,21 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
             dx = pl->pos[0] - mS[0]; dz = pl->pos[2] - mS[2];
         }
         float el = atan2f(ty - fy, sqrtf(dx*dx + dz*dz));
-        float h = el / 0.6108652f;                        /* 1.637022 = 1/35 deg */
+        e->aim_el_raw = el;
+    }
+    {   /* (1840) FUN_8c0fdeb0 / FUN_8c0fa798: with the gun up at all (+0xbc) the
+         * elevation runs after its target, +0x270 at most 7 degrees a tick,
+         * +0x258 by 0.4 of the rest; with the gun down both are the raw angle.
+         * (1102) took +0x258 for a plain copy.  HH_ENEMY_PITCH_RAW=1 = alt. */
+        static int raw = -1;
+        if (raw < 0) { const char *v = getenv("HH_ENEMY_PITCH_RAW"); raw = (v && v[0] == '1'); }
+        if (raw || e->aim_up <= 0.0f) e->aim_el_mid = e->aim_el = e->aim_el_raw;
+        else if (ticks > 0) {
+            float d = e->aim_el_raw - e->aim_el_mid, cap = 0.122173f * (float)ticks, k = 0.4f * (float)ticks;
+            e->aim_el_mid = fabsf(d) > cap ? e->aim_el_mid + (d > 0.0f ? cap : -cap) : e->aim_el_raw;
+            e->aim_el += (e->aim_el_mid - e->aim_el) * (k > 1.0f ? 1.0f : k);
+        }
+        float h = e->aim_el / 0.6108652f;                 /* 1.637022 = 1/35 deg */
         e->aim_height = h > 1.0f ? 1.0f : h < -1.0f ? -1.0f : h;
     }
     if (e->aim_layered && o->anim) {                     /* a clip change replaced the set */
@@ -17796,7 +17811,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->flame_t = 0.0f;                                                    /* (1076) */
     e->fire_clip_ticks = 0; e->burst_shots = 0; e->fire_wait = 0.0f;   /* (1096) */
     e->aim_up = 0.0f;                                                     /* (1098) */
-    e->fire_frame = -1.0f; e->aim_height = 0.0f; e->aim_layered = 0;     /* (1102) */
+    e->fire_frame = -1.0f; e->aim_height = 0.0f; e->aim_el_raw = e->aim_el_mid = e->aim_el = 0.0f; e->aim_layered = 0;     /* (1102) */
     e->wiggle_clip[0] = 0; e->wiggle_path[0] = 0; e->wiggle_tried = 0;  /* (1119) */
     e->wig_walk = e->wig_run = e->wig_phase = 0.0f;
     e->gait_tried = 0; e->gait_wr = 0.0f; e->gait_patrol_fr = 0; e->idle_age = 0; e->patrol_turn = 0;   /* (1700) */

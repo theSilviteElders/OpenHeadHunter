@@ -80627,3 +80627,12 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Index 29, `HH_AP_ALWAYS=1`, Jack bei Bild 2900 per `HH_HERO_GOTO` versetzt, zwei Zielorte): neu verlässt Gegner 0 den Punkt im selben Bild, setzt nach, sucht (Ziel 1), endet in Ziel 18. Alt bleibt er bis zum Laufende (Bild 5880) an Punkt 8.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
 - Beide Zielorte liegen in keiner Zone. Das ROM leert die Liste dann ebenso. Ein Wechsel in eine Zone mit anderen Punkten kam nicht vor, ebenso kein Fall ohne `HH_HERO_GOTO`.
+
+## (1840) Gegner: Die Waffenhöhe folgt dem Ziel mit Nachlauf (FUN_8c0fdeb0)
+
+- **ROM:** Nach dem Klassenverteiler 0x8c0fde0e läuft `FUN_8c0fdeb0`. Ist die Waffe auch nur etwas oben (`ai+0xbc` ≠ 0), folgt `+0x270` dem Rohwinkel `+0x264` mit höchstens 0,122173 rad (7°) je Takt und `+0x258` dem `+0x270` mit 0,4 (`FUN_8c0fa798`). Bei gesenkter Waffe sind alle gleich.
+- **Vorher:** (1102) hielt `+0x258` für eine Kopie von `+0x264`; der Port hob und senkte den Lauf ohne Verzug.
+- **Gebaut:** `aim_el_raw/mid/el` in `asb_api.c`. `HH_ENEMY_PITCH_RAW=1` = alt.
+- **Gemessen** (Index 29, stehender Jack, je ein Lauf): Winkel Lauf–Ziel unter 0,5° bei 76 von 616 Schüssen (alt 185 von 607), unter 2° bei 329 (406), über 5° bei 107 (95). Unter 5° fliegt die Kugel weiterhin genau aufs Ziel.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+- **Nebenbefund:** Der waagrechte Zwilling `+0x25c` → `+0x238` = (Zielgier − Körpergier) / 25° wird nur geschrieben, ein Leser war nicht zu finden. Nichts zu bauen.

@@ -81037,3 +81037,5 @@ Punkt 4 (Tod) ist (1858).
 - Scheinwerfer, falsche Soldaten, Patrouillenhalte, Effektmodelle (Vorrat 24) und das Benutzen-Ziel ueberlebten ebenfalls den Levelwechsel. Die Funktionen gab es, niemand rief sie auf. Jetzt in `asb_level_tables_reset()`.
 - Die Einschussloecher pruefen den Wechsel schon selbst.
 - **Geprueft:** Ketten ueber beide Discs, eine davon im ASan-Bau, ohne Absturz und ohne Meldung.
+- **Regression** (1884)/(1885): Index 11, 15, 20, 27 je 50 s ohne Absturz.
+- **Offen:** `S52_BOMB_SEWER_2`, Gegner 0 geraet im Gefecht (Zufallstasten, Saat 801) bei (8090, 23000) an eine Stelle ohne Bodendreieck und springt einmal um 291 nach oben. Ohne Zufallstasten nicht beobachtet, alter Stand gleich.

@@ -80775,7 +80775,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Vorher:** Der Port maß an den Füßen, mit geratenen Zuschlägen (+50, +80) nur bei den Sichtlinien.
 - **Gebaut:** `obj_hip_height()` in `object.c` (HGT_ des Clips, Held über `hero_hip_height()`). `HH_HIP_OLD=1` = alt.
 - **Prüfschalter:** `HH_MINE_AT="<Bild>:x:y:z"` legt eine scharfe Mine; `HH_BLAST_AT` nimmt als fünftes Feld die Zielmaske.
-- **Gemessen** (Index 22): Mine löst bei 169 waagrecht aus, alt bei 197 (Radius 200 zum Becken). Eine Explosion auf einen Gegner ließ sich in Index 11 nicht auslösen (in beiden Armen kein Treffer), dieser Teil ist also ungemessen.
+- **Gemessen** (Index 22): Mine löst bei 169 waagrecht aus, alt bei 197 (Radius 200 zum Becken). Explosion 100 neben einem Gegner (Index 20): am Boden 4 Schaden, alt 15; auf Beckenhöhe 15, alt 3.
 
 ## (1857) Nutzermeldung: Jacks Kopf in der Kanalisationsszene um 180° verdreht
 
@@ -80823,4 +80823,12 @@ Punkt 4 (Tod) ist (1858).
 - **Klänge:** `DIE` Takt 11 Hockrascheln 0,4 und Takt 38 `BodyFall2` 0,3; 77/78 Takt 10 `BodyFall2`.
 - **Schuss:** Ein vor dem letzten Treffer vorgemerkter Schuss verfällt (im Log des Nutzers fiel er 25 Bilder nach dem Tod).
 - **Gemessen** (Index 20): beide Fassungen im Bild angesehen; ROM-Fassung 45 Bilder bis Game Over; Continue danach steht richtig.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1863) Kopfblick ab Becken + 80, Auswahl der Blickpunkte ab Becken
+
+- **ROM:** `FUN_8c07ba44` misst Radius und Sichtlinie zu den `LOAT`-Punkten ab `ctx+0x50` (0x8c07ba64). Der Blick selbst beginnt bei Matrixlage + 80 (0x8c111086/0x8c111096), beim Gegner genauso (0x8c0fe4ea), ebenso sein Ziel Held (0x8c0fe320).
+- **Vorher:** alles bei Füße + 160, auch in der Hocke.
+- **Gebaut:** `obj_hip_height() + 80` (178 stehend, 121 geduckt), Auswahl ab Becken. `HH_HIP_OLD=1` = alt.
+- **Gemessen:** Gegner blicken auf den hockenden Jack 3,3° nach unten, alt 0° (Index 20). `LOAT` 0 in Index 13 zählt bei 178 Abstand, alt rechnerisch 210 bei Radius 200.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

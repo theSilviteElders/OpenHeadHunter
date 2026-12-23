@@ -155,7 +155,12 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
                     float steer, float run, float g, int had_input)
 {
     if (s_trace < 0) s_trace = getenv("HH_HEAD_LOOK_TRACE") ? 1 : 0;
-    float head[3] = { feet[0], feet[1] + 160.0f, feet[2] };     /* the DC: object + 80 above its origin */
+    /* (1863) the look starts 80 over the object's origin, the PELVIS (0x8c111086,
+     * 0x8c111096), and the points are chosen from the pelvis itself (ctx+0x50,
+     * 0x8c07ba64).  HH_HIP_OLD=1 = both at feet + 160. */
+    float hip = obj_hip_height(objman_get(objman_get_global(), asb_get_player_slot()));
+    float head[3] = { feet[0], feet[1] + (hip > 0.0f ? hip + 80.0f : 160.0f), feet[2] };
+    float pick[3] = { feet[0], feet[1] + (hip > 0.0f ? hip : 160.0f), feet[2] };
     /* HH_HEAD_LOOK_TEST="<dx>:<dy>:<dz>" -- a fixed world point that far
      * from the hero's feet instead of the LOAT table (the axis check) */
     static int test = -1; static float tv[3];
@@ -165,7 +170,7 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
         if (!set) { set = 1; tp_[0] = feet[0] + tv[0]; tp_[1] = feet[1] + tv[1]; tp_[2] = feet[2] + tv[2]; }
         head_look_set_mode(1, tp_, -1);
     } else
-    loat_select(head, body_yaw, had_input);
+    loat_select(pick, body_yaw, had_input);
 
     /* (1836) the branches of FUN_8c1108de the port did not have: crouch and
      * wall pitch, no look-at with the gun up, the look along the wall to its

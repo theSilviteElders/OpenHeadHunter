@@ -52,6 +52,14 @@ void enemy_head_reset(void)
     s_count = 0;
 }
 
+/* (1863) both ends lie 80 over the PELVIS (0x8c0fe4da/0x8c0fe4ea, the hero
+ * 0x8c0fe320/0x8c0fe330): a crouching hero is looked down at */
+static float head_y(const GameObject *o)
+{
+    float h = obj_hip_height(o);
+    return h > 0.0f ? h + 80.0f : HEAD_Y;
+}
+
 static EnemyHead *find(int slot, int make)
 {
     if (s_count == 0 && make) enemy_head_reset();
@@ -106,7 +114,7 @@ void enemy_head_tick(float g)
         if (h->mode == 1) target = h->point;
         else if (h->mode == 3 && h->target >= 0) {
             GameObject *t = objman_get(mgr, h->target);
-            if (t) { tp_[0] = t->pos[0]; tp_[1] = t->pos[1] + HEAD_Y; tp_[2] = t->pos[2]; target = tp_; }
+            if (t) { tp_[0] = t->pos[0]; tp_[1] = t->pos[1] + head_y(t); tp_[2] = t->pos[2]; target = tp_; }
         }
         /* (721) selector 4, the idle glance (0x8c0fe380): every
          * 60 * G + rand * 30 frames a new pitch of -20..+30 degrees, and
@@ -140,7 +148,7 @@ void enemy_head_tick(float g)
         float tpitch = 0.0f, tyaw = 0.0f;
         if (idle) { tpitch = h->idle_pitch; tyaw = h->idle_yaw; }
         if (target) {
-            float head[3] = { o->pos[0], o->pos[1] + HEAD_Y, o->pos[2] };
+            float head[3] = { o->pos[0], o->pos[1] + head_y(o), o->pos[2] };
             float dx = target[0] - head[0], dy = target[1] - head[1], dz = target[2] - head[2];
             float pitch = atan2f(dy, sqrtf(dx * dx + dz * dz));
             float yaw_rel = norm_angle(obj_yaw_for_direction(dx, dz) - o->rot[1]);

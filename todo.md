@@ -80504,3 +80504,9 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** `hero_aim_pose_body_clear()`; Abgabe gesperrt bei vollem Körperclip. Derselbe Schalter `HH_STUMBLE_FIRE_OLD=1`. `HH_FIRE_TRACE` nennt jetzt Körpergewicht, Trefferpose, Wandkontakt und Clip.
 - **Gemessen** (Katalog 20, Deckung an (−1895, 27300), drei Blickrichtungen, zusammen 33 Schüsse): keiner mehr mit Körpergewicht > 0, vorher 9 von 48, bis 110° daneben. Heraustreten aus der Deckung (offen aus (1820)): meist 1–2°.
 - **Die übrigen 13 über 5°:** überwiegend Gegner direkt vor Jack (18–158 von der Mündung). Die Mündung liegt 92 vor ihm; steht der Gegner näher, beginnt der Schuss hinter ihm. `FUN_8c1000c8` hat dafür keine Sonderregel, der Port verhält sich wie der gelesene Code.
+
+## (1828) Kamerad in der Schusslinie, hockend (Berichtigung zu (1826))
+
+- **ROM (Kopf von `FUN_8c0ddda4`):** Die Sperre `+0x4ca0` gilt nur stehend (`+0x4c40` == 0). Hockend: Ist nur die tiefe Linie verdeckt (`+0x4ca4` ohne `+0x4ca0`), steht er auf (`FUN_8c0e1980(e, 0, 0)`) und Fire wartet. Sind beide verdeckt, schießt er trotzdem.
+- **Gebaut:** beide Linien getrennt (`mate`, `mate_low`), `fire_line` nach Haltung. Schalter wie (1826).
+- **Gemessen:** Katalog 20 unverändert (20 Ausweichschritte), 29 ohne Fall. **Das Aufstehen selbst kam in keinem Lauf vor**, ist also nur gebaut, nicht gesehen. Regression 11/27 err=0.

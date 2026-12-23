@@ -80900,3 +80900,10 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `game_main.c`, `HH_AIM_HOLD_OLD=1` = alt. Sonde `HH_AIM_FACTOR_TRACE=1`.
 - **Gemessen** (Index 20): Nachladen ohne R: Faktor steigt Takt 901..914, haelt, faellt ab 973 (Bilder); alt bleibt er 0. Folge wie im ROM: Wer nach dem Loslassen von R weiterfeuert, solange der Faktor ueber 0,6 liegt, haelt die Waffe oben.
 - **Regression:** Index 15 und 20 je 50 s ohne Absturz.
+
+## (1871) Nach der Rolle zaehlt ein voller Stick erst wieder nach dem Loslassen
+
+- **ROM:** Rollenende setzt `ctx+0x210 = 0` (0x8c107e78). Damit gilt der volle Stick nicht als "aufstehen" (1842), bis er einmal unter 0,1 war.
+- **Gebaut:** `hero_crouch_need_neutral()`, gerufen in `hero_roll.c`. `HH_ROLL_NEUTRAL_OLD` gesetzt = alt.
+- **Gemessen** (Index 22, R und L gehalten, Stick durchgehend voll rechts): nach der Rolle Hocke bei Bild 805; alt steht er bis der Stick losgelassen wird (1600).
+- **Regression:** Index 11 und 27 je 50 s ohne Absturz.

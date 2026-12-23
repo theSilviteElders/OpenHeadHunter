@@ -46,11 +46,14 @@ static void show(GameObject *jack, int clip)
 }
 
 static int s_hold;
+static int s_neutral = 1;                            /* ctx+0x210 */
+/* (1871) 0x8c107e78: the roll's end asks for a released stick again */
+void hero_crouch_need_neutral(void) { s_neutral = 0; }
 void hero_crouch_hold(int on) { s_hold = on; }
 
 int hero_crouch_key(int held, float mag, float side, float aim, float wall, int wall_side, int peek, float dt)
 {
-    static int old = -1, prev = 0, neutral = 1, up = 0;
+    static int old = -1, prev = 0, up = 0;
     static float left = 2.0f;                            /* ctx+0x21c */
     if (old < 0) { const char *e = getenv("HH_CROUCH_RISE_OLD"); old = e && e[0] == '1'; }
     {   /* HH_CROUCH_TEST="<from>:<to>" -- hold the crouch for that frame window */
@@ -61,11 +64,11 @@ int hero_crouch_key(int held, float mag, float side, float aim, float wall, int 
     }
     if (s_hold) return 1;
     if (old) return held;
-    if (!held) { neutral = 1; prev = 0; left = 2.0f; up = 0; return 0; }
-    if (!prev) neutral = 0;
+    if (!held) { s_neutral = 1; prev = 0; left = 2.0f; up = 0; return 0; }
+    if (!prev) s_neutral = 0;
     prev = 1;
-    if (mag < 0.1f) neutral = 1;
-    int push = mag >= 0.95f && neutral && !peek && (wall != 0.0f || aim > 0.5f);
+    if (mag < 0.1f) s_neutral = 1;
+    int push = mag >= 0.95f && s_neutral && !peek && (wall != 0.0f || aim > 0.5f);
     if (push && wall_side > 0) push = side < -0.95f;
     else if (push && wall_side < 0) push = side > 0.95f;
     if (push && wall_side) left = 0.0f;                  /* 0x8c103ca4: at the wall's end at once */

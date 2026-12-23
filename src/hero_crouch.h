@@ -49,7 +49,8 @@ void  hero_crouch_hold(int on);
  * 0..1.  HH_CROUCH_RISE_OLD=1 = alt (he stayed down). */
 int   hero_crouch_key(int held, float mag, float side, float aim, float wall, int wall_side, int peek, float dt);
 int   hero_crouch_active(void);       /* ctx+0x1fc */
-float hero_crouch_head_height(void);  /* ctx+0x60 - feet: 80 .. 30 */
+float hero_crouch_head_height(void);
+void  hero_crouch_need_neutral(void);   /* (1871) ctx+0x210 = 0 */  /* ctx+0x60 - feet: 80 .. 30 */
 void  hero_crouch_reset(void);
 /* (1007) state 1 running; and the roll's end writes ctx+0x1fc directly */
 int   hero_crouch_busy(void);

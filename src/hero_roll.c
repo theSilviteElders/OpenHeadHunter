@@ -141,6 +141,7 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
         }
         if (s_frame > c->frame_count - 4) {                      /* 0x8c107dd2 */
             s_busy = 0; s_cool = 12; s_armed = 0;
+            if (!getenv("HH_ROLL_NEUTRAL_OLD")) hero_crouch_need_neutral();   /* (1871) */
             roll_shot("end");
             jack->anim_frozen = 0; jack->anim_reverse = 0;
             hero_crouch_set(l_held);                             /* ctx+0x1fc = the L trigger */

@@ -167,6 +167,21 @@ static int jack_strafe_mode(void)
      * held too, which grants 5/G ticks of grace (ctx+0x218) */
     return on && hero_run_factor() > 0.5f && !hero_crouch_active() && !hero_target_x_held();
 }
+/* (1868) crouched with the gun up he stays where he is: ctx+0x224 *= 1 -
+ * ctx+0xfc (0x8c1046a4) and ctx+0xe8 = 0 (0x8c104642), and the stick does not
+ * turn him either (S[0x74], 0x8c107110); a full push gets him up (1842).
+ * Crouched on a wall he slides only where it ends (0x8c104634..0x8c104640).
+ * HH_CROUCH_MOVE_OLD=1 = alt. */
+static int crouch_move_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CROUCH_MOVE_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+static int jack_crouch_aim(void)
+{
+    return !crouch_move_old() && hero_crouch_active() && hero_run_factor() > 0.5f && !hero_target_x_held();
+}
 static const char *jack_strafe_clip(const GameObject *pl, int *rev)
 {
     *rev = 0;
@@ -2940,6 +2955,7 @@ static int level_scene_update(float dt)
                 if (hero_gait_on()) {                   /* (1849) hero_gait.h */
                     int cr = hero_crouch_active();
                     float x = kb_move ? (shift ? 0.5f : 1.0f) : tempo;
+                    if (cr && !crouch_move_old()) x *= 1.0f - f;            /* (1868) */
                     if (!hero_sim || bike_active() || player_death_active() || hero_wall_cover_active() ||
                         hero_aim_pose_body_busy() || hero_roll_active()) hero_gait_reset();
                     else hero_gait_tick(x, f, cr, dt * 30.0f);
@@ -2990,7 +3006,7 @@ static int level_scene_update(float dt)
                 if (!hero_roll_active() && !crouch_busy && !bike_active() && !hero_action_active() &&
                     hero_fall_tick(player, dt)) { crouch_busy = 1; hero_gait_reset(); }      /* (1855) */
             }
-            if (crouch_busy) { dx = dz = 0.0f; }
+            if (crouch_busy || jack_crouch_aim()) { dx = dz = 0.0f; }
 
             int moving = (dx != 0.0f || dz != 0.0f);
 
@@ -3089,6 +3105,7 @@ static int level_scene_update(float dt)
                  * dropped -- the full one gets him up (1842) */
                 if (hero_crouch_active() && !getenv("HH_CROUCH_RISE_OLD") &&
                     ((hero_wall_side() == 1 && side > 0.0f && side < 0.95f) || (hero_wall_side() == -1 && side < 0.0f && side > -0.95f))) side = 0.0f;
+                if (hero_crouch_active() && !crouch_move_old() && hero_wall_side() == 0) side = 0.0f;   /* (1868) */
                 if (hero_gait_on()) sv *= fabsf(side);           /* (1851) */
                 player->pos[0] += (lx * side * sv + fx * fwd * 120.0f) * dt;
                 player->pos[2] += (lz * side * sv + fz * fwd * 120.0f) * dt;
@@ -3193,7 +3210,7 @@ static int level_scene_update(float dt)
                  * facing through the X axis: correct for A/D, exactly
                  * reversed for W/S). That was the user's "läuft rückwärts,
                  * bewegt sich aber vorwärts". */
-                player->rot[1] = hero_turn_tick(player->rot[1], !jack_strafe_mode(), obj_yaw_for_direction(dx, dz),
+                player->rot[1] = hero_turn_tick(player->rot[1], !jack_strafe_mode() && !jack_crouch_aim(), obj_yaw_for_direction(dx, dz),
                                                 hero_lock_yaw(player, &lock_yaw), lock_yaw,
                                                 hero_run_factor(), dt * 30.0f);   /* (1133) strafing: no turn to the stick */
                 jack_strafe_dir[0] = dx; jack_strafe_dir[1] = dz;

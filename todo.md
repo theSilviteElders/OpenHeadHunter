@@ -80865,3 +80865,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `hero_roll.c`, `HH_ROLL_SIDE_OLD=1` = alt.
 - **Gemessen** (Index 22): ohne Zielen links/rechts/zurück → vorwärts; mit Zielen links, rechts, zurück keine Rolle.
 - **Regression** (1866)/(1867): Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1868) Geduckt mit gezogener Waffe bleibt Jack stehen; geduckt an der Wand rutscht er nur am Wandende
+
+- **ROM:** Geduckt gilt `ctx+0x224 *= 1 - ctx+0xfc` (0x8c1046a4) und `ctx+0xe8 = 0` (0x8c104642), außer an der Wand mit `ctx+0x338 != 0` (0x8c104634..0x8c104640). Mit gezogener Waffe dreht ihn der Stick auch nicht. Voller Stick richtet ihn auf (1842).
+- **Vorher:** Mit halbem Stick lief er beim Zielen geduckt im Kreis; an der Wand rutschte er geduckt überall.
+- **Gebaut:** `jack_crouch_aim()` und die Wandbedingung in `game_main.c`. `HH_CROUCH_MOVE_OLD=1` = alt.
+- **Gemessen** (Index 22, Stick -0,5/0,5): Tempo 0, Gier unverändert, Clip `CROUCH_STAND`; alt 165 Grad Drehung. Ohne Zielen geduckt weiter 172 u/s, voller Stick beim Zielen steht auf. Wand (Index 27): Ende bei x -11674, alt weiter bis -11682.
+- **Regression** (1868): Index 11 und 27 je 50 s ohne Absturz.

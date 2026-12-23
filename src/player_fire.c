@@ -323,8 +323,30 @@ void player_fire_tick(int pressed)
          * HH_STUMBLE_FIRE_OLD=1 = alt. */
         static int sf_old = -1;
         if (sf_old < 0) { const char *v = getenv("HH_STUMBLE_FIRE_OLD"); sf_old = (v && v[0] == '1'); }
-        if (pressed && (g_target >= 0 || free_fire()) && (shot_old() || hero_wall_contact() <= 0.0f) &&
-            (sf_old || hero_aim_pose_body_clear())) pending = 1;   /* (1827) 0x8c1059c0: ctx+0x188 == 0 or the crouch */
+        /* (1835) the latch ctx+0x12c: a NEW press counts as long as the key is
+         * down (0x8c105914 sets it on release, 0x8c105c76 clears it when the
+         * shot is parked), and nothing is parked before the aim factor
+         * ctx+0xfc > 0.6 (0x8c1059e0).  HH_FIRE_LATCH_OLD=1 = alt. */
+        static int la_old = -1, want = 0;
+        if (la_old < 0) { const char *v = getenv("HH_FIRE_LATCH_OLD"); la_old = (v && v[0] == '1') || shot_old(); }
+        int edge = pressed;
+        if (!la_old) {
+            if (pressed) want = 1;
+            if (want && hero_run_factor() > 0.6f) edge = 1;
+            else {
+                edge = 0;
+                if (want && !hero_weapon_fire_held()) {
+                    want = 0;
+                    if (hero_run_factor() > 0.0f && getenv("HH_FIRE_TRACE"))
+                        fprintf(stderr, "[fire] Bild %u: Taste vor Zielfaktor 0,6 losgelassen (%.2f), kein Schuss\n",
+                                (unsigned)kmyGetFrameCount(), hero_run_factor());
+                }
+            }
+        }
+        int parked = 0;
+        if (edge && (g_target >= 0 || free_fire()) && (shot_old() || hero_wall_contact() <= 0.0f) &&
+            (sf_old || hero_aim_pose_body_clear())) { pending = 1; parked = 1; }   /* (1827) 0x8c1059c0: ctx+0x188 == 0 or the crouch */
+        if (parked || !hero_weapon_fire_held()) want = 0;
         if (hero_aim_pose_gun_wall()) pending = 0;        /* 0x8c10f520 */
         if (hero_aim_pose_close_enemy() >= 0) {           /* (1831) 0x8c10effc..0x8c10f032 */
             if (pressed && hero_aim_pose_gun_down() && !hero_aim_pose_body_busy())
@@ -475,10 +497,10 @@ void player_fire_tick(int pressed)
         float r = shot_old() || w == 10 ? 500.0f : w == 3 ? 0.0f : 2500.0f;
         if (r > 0.0f) asb_alert_enemies_at(from, r, 1, 0);
     }
-    fprintf(stderr, "[fire] shot at %s %d (%.0f away) -> projectile %d, aim %+.2f clip %s\n",
+    fprintf(stderr, "[fire] shot at %s %d (%.0f away) -> projectile %d, aim %+.2f clip %s, Bild %u\n",
             g_target < 0 ? "nothing" : g_target >= 1000000 ? "object" : "enemy",
             g_target >= 1000000 ? g_target - 1000000 : g_target, len, ps, aim,
-            weapon_fire_clip(HERO_WEAPON, aim));
+            weapon_fire_clip(HERO_WEAPON, aim), (unsigned)kmyGetFrameCount());
     {
         static int tr2 = -1;
         if (tr2 < 0) tr2 = getenv("HH_FIRE_TRACE") ? 1 : 0;

@@ -80574,5 +80574,15 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - Index 12: 50 Schüsse, davon 35 ohne Ziel; alt 10.
   - Raketenwerfer (`HH_WEAPON=6 HH_QUICK_ITEMS=5,83,83,83`): eine Rakete, Objekt −1.
 - **Folge:** Der Schusslärm (Radius 2500, (1711)) alarmiert Gegner jetzt auch bei Schüssen ins Leere.
-- **Abweichung:** Die Schwelle 0,6 beim Parken ist nicht gebaut. Der Port parkt den Druck ab Zielfaktor > 0 und gibt ihn erst ab 0,9 ab; im ROM geht ein kurzes Antippen davor verloren.
+- Schwelle 0,6 beim Parken und Riegel: siehe (1835).
 - **Regression:** Index 11 ohne, 15/20/27 mit Dauerfeuer, je rund 50 s ohne Absturz.
+
+## (1835) Abzug: Riegel `ctx+0x12c` und Schwelle 0,6 beim Parken
+
+- **ROM:** Losgelassene Taste setzt `+0x12c` = 1 (0x8c105914), das Parken löscht ihn (0x8c105c76). Solange die Taste gehalten wird, wird also geparkt, sobald alle Bedingungen erfüllt sind; dazu gehört Zielfaktor > 0,6 (0x8c1059e0). Vorher parkte der Port nur im Bild des Drucks, dafür ab Zielfaktor > 0.
+- **Gebaut:** `player_fire_tick()`. `HH_FIRE_LATCH_OLD=1` = alt. `HH_FIRE_TRACE` meldet verworfene Drucke, die Schusszeile nennt jetzt das Bild.
+- **Gemessen** (Index 22):
+  - Taste schon vor dem Zielen gehalten (`HH_AIM_TEST=1700:1745 HH_FIRE_MASH=200`): neu ein Schuss, alt keiner.
+  - Dauerhämmern (`HH_FIRE_MASH=10`): danach beide ein Schuss je 20 Bilder. Der erste fällt 6 Bilder später (1322 statt 1316), weil erst das Parken die Waffe hebt. Das folgende Gefecht verläuft dadurch anders (87 statt 95 Schüsse in 2000 Bildern).
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+- **Nebenbefund Index 15:** Jack schießt dort im Dauerfeuertest nicht, weil er in der Aufzugskabine vor der Wand steht (Regel aus (1823)).

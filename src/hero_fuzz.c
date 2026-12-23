@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 /* hero_fuzz.c -- see hero_fuzz.h */
 #include "hero_fuzz.h"
 
@@ -20,6 +21,10 @@
 #include "hero_weapon.h"
 #include "acm_play.h"
 #include "player_death.h"
+#include "bike.h"
+#include "asb_vm.h"
+#include "asb_level.h"
+#include "asw_loader.h"
 
 static uint32_t s_rng;
 static uint32_t rnd(uint32_t n)          /* its own sequence: the game's stays untouched */
@@ -90,7 +95,7 @@ void hero_watch_tick(const GameObject *h, int sim)
     if (!on || !h || !h->anim || h->anim_clip < 0 || h->anim_clip >= h->anim->clip_count) return;
     static float px, py, pz, pyaw, pt; static int pclip = -1, have = 0, loops = 0;
     const char *c = h->anim->clips[h->anim_clip].name;
-    int free_play = sim && !acm_play_active() && !player_death_active() && !hero_action_active();
+    int free_play = sim && !bike_active() && !acm_play_active() && !player_death_active() && !hero_action_active();
     static const GameObject *ph = NULL;
     if (h != ph) { ph = h; have = 0; loops = 0; }          /* another level */
     if (!free_play) { have = 0; loops = 0; return; }
@@ -122,4 +127,77 @@ void hero_watch_tick(const GameObject *h, int sim)
     static unsigned said = 0;
     if (f / 1800u != said) { said = f / 1800u; fprintf(stderr, "[wache] Bild %u laeuft, bei (%.0f, %.0f, %.0f) %s\n", f, h->pos[0], h->pos[1], h->pos[2], c); }
     px = h->pos[0]; py = h->pos[1]; pz = h->pos[2]; pyaw = h->rot[1]; pt = h->anim_time; pclip = h->anim_clip; have = 1;
+}
+
+#define EW_MAX 64
+typedef struct {
+    const GameObject *o; float x, y, z, t, wx, wz; int clip, loops, walk, dead, off, quiet;
+} EnemyWatch;
+
+static int ew_loop_ok(const char *c)
+{
+    static const char *const ok[] = { "STAND", "WALK", "RUN", "STRAFE", "SIT", "IDLE", "CROUCH_STAND", "CROUCH_WALK", "NORMAL", "GUARD" };
+    for (unsigned i = 0; i < sizeof ok / sizeof ok[0]; i++) if (strcasestr(c, ok[i])) return 1;
+    return 0;
+}
+
+static void ew_say(int i, const EnemyWatch *w, const GameObject *o, const char *c, const char *what, float v)
+{
+    static int n = 0;
+    if (n++ > 200) return;
+    fprintf(stderr, "[gwache] Bild %u Gegner %d: %s (%.0f), Clip %s t %.2f, bei (%.0f, %.0f, %.0f), vorher (%.0f, %.0f, %.0f)\n",
+            (unsigned)kmyGetFrameCount(), i, what, v, c, o->anim_time, o->pos[0], o->pos[1], o->pos[2], w->x, w->y, w->z);
+}
+
+void enemy_watch_tick(int sim)
+{
+    static int on = -1; static EnemyWatch ew[EW_MAX];
+    if (on < 0) on = getenv("HH_ENEMY_WATCH") || getenv("HH_FUZZ");
+    if (!on) return;
+    int n = asb_enemy_spawn_count();
+    if ((unsigned)kmyGetFrameCount() % 600u == 0) {        /* what it looks at, so that silence means something */
+        int seen = 0, walk = 0;
+        for (int i = 0; i < n && i < EW_MAX; i++) {
+            const GameObject *o = asb_enemy_spawn_object(i);
+            if (!o || !o->anim || !(o->flags & OBJ_FLAG_ACTIVE) || o->render_mode == 2 || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) continue;
+            seen++;
+            const char *c = o->anim->clips[o->anim_clip].name;
+            if (strcasestr(c, "WALK") || strcasestr(c, "RUN")) walk++;
+        }
+        fprintf(stderr, "[gwache] Bild %u: %d Gegner, %d beobachtet, %d im Gang, Spiel %d Szene %d\n", (unsigned)kmyGetFrameCount(), n, seen, walk, sim, acm_play_active());
+    }
+    for (int i = 0; i < n && i < EW_MAX; i++) {
+        EnemyWatch *w = &ew[i];
+        const GameObject *o = asb_enemy_spawn_object(i);
+        if (!sim || acm_play_active() || !o || !o->anim || !(o->flags & OBJ_FLAG_ACTIVE) || o->render_mode == 2 ||
+            o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) { w->o = NULL; continue; }
+        const char *c = o->anim->clips[o->anim_clip].name;
+        int dead = asb_enemy_is_dead(i);
+        {   /* HH_ENEMY_PIN=<i>, 99 = all: hold him in place, the watchdog's own test */
+            static int pin = -2;
+            if (pin == -2) { const char *e = getenv("HH_ENEMY_PIN"); pin = e ? atoi(e) : -1; }
+            if ((i == pin || pin == 99) && w->o == o) { GameObject *m = (GameObject *)o; m->pos[0] = w->x; m->pos[2] = w->z; }
+        }
+        if (w->o == o && w->dead == dead) {
+            float dx = o->pos[0] - w->x, dz = o->pos[2] - w->z, d = sqrtf(dx * dx + dz * dz);
+            if (!(d < 60.0f)) ew_say(i, w, o, c, "Ortssprung", d);
+            if (!(fabsf(o->pos[1] - w->y) < 60.0f)) ew_say(i, w, o, c, "Hoehensprung", o->pos[1] - w->y);
+            if (dead && d > 25.0f) ew_say(i, w, o, c, "Toter bewegt sich", d);
+            if (o->anim_clip != w->clip) w->loops = 0;
+            else if (!o->anim_frozen && !o->anim_reverse && !o->anim_once && o->anim_time + 0.02f < w->t && !ew_loop_ok(c) && ++w->loops == 3)
+                ew_say(i, w, o, c, "Aktionsclip als Schleife", 0.0f);
+            /* on the spot: 120 frames of gait, pauses not counted (a blocked guard
+             * gives up after about 50 and tries again), without leaving a 20 unit circle */
+            int gait = !dead && !o->anim_frozen && (strcasestr(c, "WALK") || strcasestr(c, "RUN")) != 0;
+            if (dead || fabsf(o->pos[0] - w->wx) + fabsf(o->pos[2] - w->wz) > 20.0f) { w->walk = 0; w->wx = o->pos[0]; w->wz = o->pos[2]; }
+            else if (gait && ++w->walk == 120) ew_say(i, w, o, c, "laeuft auf der Stelle", 120.0f);
+            if (getenv("HH_ENEMY_WATCH_TRACE") && (unsigned)kmyGetFrameCount() % 30u == 0)
+                fprintf(stderr, "[gwache] . Bild %u Gegner %d %s t %.2f gefroren %d tot %d Gang %d Zaehler %d bei (%.1f, %.1f)\n", (unsigned)kmyGetFrameCount(), i, c, o->anim_time, o->anim_frozen, dead, gait, w->walk, o->pos[0], o->pos[2]);
+            float gy; int s;
+            int off = !dead && (!asw_ground_probe(o->pos[0], o->pos[1], o->pos[2], &gy, &s) || fabsf(gy - o->pos[1]) > 40.0f);
+            w->off = off ? w->off + 1 : 0;
+            if (w->off == 120) ew_say(i, w, o, c, "2 s ohne Boden unter den Fuessen", 0.0f);
+        } else { w->loops = w->walk = w->off = 0; w->wx = o->pos[0]; w->wz = o->pos[2]; }
+        w->o = o; w->x = o->pos[0]; w->y = o->pos[1]; w->z = o->pos[2]; w->t = o->anim_time; w->clip = o->anim_clip; w->dead = dead;
+    }
 }

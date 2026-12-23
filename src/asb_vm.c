@@ -458,11 +458,15 @@ asb_script_t *asb_script_load(const uint8_t *data, size_t size, const char *name
 }
 
 static void asb_timer_slot_release(asb_script_t *s);
+void asb_waiters_forget(const struct asb_script *s) __attribute__((weak));
+static asb_script_t *g_imode_victim;
 
 void asb_script_destroy(asb_script_t *s)
 {
     if (!s) return;
     asb_timer_slot_release(s);
+    if (g_imode_victim == s) g_imode_victim = NULL;
+    if (asb_waiters_forget) asb_waiters_forget(s);       /* (1881) */
     free(s->frame_a);
     free(s->raw_data);
     free(s->name);

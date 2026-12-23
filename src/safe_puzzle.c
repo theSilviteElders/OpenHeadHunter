@@ -303,3 +303,6 @@ void safe_puzzle_reset(void)
 {
     if (g_open) shut();
 }
+
+/* (1881) the script is about to be freed */
+void safe_puzzle_forget_script(const struct asb_script *s) { if (g_waiter == s) g_waiter = NULL; }

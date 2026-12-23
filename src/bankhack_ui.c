@@ -504,3 +504,6 @@ void bankhack_ui_init(void)
     done = 1;
     kmyAddOverlayHook(bh_overlay);
 }
+
+/* (1881) the script is about to be freed */
+void bankhack_ui_forget_script(const struct asb_script *s) { if (g_ui.waiter == s) g_ui.waiter = NULL; }

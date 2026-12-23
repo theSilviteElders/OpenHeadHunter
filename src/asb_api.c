@@ -555,8 +555,65 @@ static int  asb_placeholder_blocks(asb_script_t *s);
 static void asb_placeholder_tick(void);
 static void asb_placeholder_reset(void);
 
+/* (1882) API[162] is a call on the DC: FUN_8c0dc278 runs the receiver's handler
+ * and comes back when it reaches its YIELD, with a scene, film or box inside it
+ * running to its end first.  Here such a handler is parked, so the SENDER has to
+ * be parked with it.  LEILA_OFFICE_AS sends 19 to the level script (Jack sits
+ * down in the VR unit, API[433]) and then changes to VrMenu: the scene was cut
+ * off before its first picture and played after coming back.
+ * HH_FIRE_WAIT_OLD=1 = the sender runs on. */
+#define ASB_CALL_WAITERS 8
+static struct { const struct asb_script *caller, *callee; int conts; } g_call_wait[ASB_CALL_WAITERS];
+static int g_call_wait_count = 0;
+
+static int asb_call_wait_blocks(const struct asb_script *s)
+{
+    for (int i = 0; i < g_call_wait_count; i++) {
+        const struct asb_script *d = g_call_wait[i].callee;
+        if (g_call_wait[i].caller != s) continue;
+        /* the handler is over at its YIELD, or when the body it had interrupted is back */
+        if (d->active && !d->yielded && d->cont_count >= g_call_wait[i].conts) return 1;
+        fprintf(stderr, "[asb] fire: '%s' laeuft weiter, der Handler in '%s' ist fertig\n",
+                s->name ? s->name : "?", d->name ? d->name : "?");
+        g_call_wait[i--] = g_call_wait[--g_call_wait_count];
+    }
+    return 0;
+}
+
+/* (1881) A script is freed while a film, a scene, a call, a box or a puzzle
+ * still remembers it as the one waiting (a level change in the middle of it):
+ * play_cutscene read the freed name and crashed, the puzzles would write their
+ * answer into it, and a new script at the same address would stand blocked.
+ * Called by asb_script_destroy(). */
+void asb_waiters_forget(const struct asb_script *s)
+{
+    extern void safe_puzzle_forget_script(const struct asb_script *s);
+    extern void redfight_forget_script(const struct asb_script *s);
+    extern void ship_puzzle_forget_script(const struct asb_script *s);
+    extern void interaction_mode_forget_script(const struct asb_script *s);
+    extern void choice_menu_forget_script(const struct asb_script *s);
+    extern void bankhack_ui_forget_script(const struct asb_script *s);
+    extern void keycard_vignette_forget_script(const struct asb_script *s);
+    if (g_fmv_waiter   == s) g_fmv_waiter   = NULL;
+    if (g_acm_waiter   == s) g_acm_waiter   = NULL;
+    if (g_radio_waiter == s) g_radio_waiter = NULL;
+    if (g_focus_waiter == s) g_focus_waiter = NULL;
+    for (int i = 0; i < g_call_wait_count; i++)
+        if (g_call_wait[i].caller == s || g_call_wait[i].callee == s) g_call_wait[i--] = g_call_wait[--g_call_wait_count];
+    for (int i = 0; i < g_modal_waiter_count; i++)
+        if (g_modal_waiters[i] == s) g_modal_waiters[i--] = g_modal_waiters[--g_modal_waiter_count];
+    safe_puzzle_forget_script(s);
+    redfight_forget_script(s);
+    ship_puzzle_forget_script(s);
+    interaction_mode_forget_script(s);
+    choice_menu_forget_script(s);
+    bankhack_ui_forget_script(s);
+    keycard_vignette_forget_script(s);
+}
+
 static int asb_script_is_blocked(struct asb_script *s)
 {
+    if (g_call_wait_count && asb_call_wait_blocks(s)) return 1;          /* (1882) */
     if (g_fmv_waiter) {
         if (!fmv_player_playing()) g_fmv_waiter = NULL;
         else if (s == g_fmv_waiter) return 1;
@@ -9539,8 +9596,18 @@ static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
 
     if (dst == s)
         asb_dispatch_self(s, (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
-    else
+    else {
         asb_event_send(dst, (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
+        if (dst->active && !dst->yielded && g_call_wait_count < ASB_CALL_WAITERS &&
+            asb_script_is_blocked(dst) && !getenv("HH_FIRE_WAIT_OLD")) {      /* (1882) */
+            g_call_wait[g_call_wait_count].caller = s;
+            g_call_wait[g_call_wait_count].callee = dst;
+            g_call_wait[g_call_wait_count++].conts = dst->cont_count;
+            asb_set_script_block_fn(asb_script_is_blocked);
+            fprintf(stderr, "[asb] fire: '%s' wartet auf Ereignis %d in '%s'\n",
+                    s->name ? s->name : "?", event_type, dst->name ? dst->name : "?");
+        }
+    }
 }
 
 static void api_163(asb_script_t *s)   /* [163] FUN_8c023e74  set_current_script */

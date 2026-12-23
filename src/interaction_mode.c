@@ -771,3 +771,6 @@ void interaction_mode_dump(const char *why)
             why ? why : "", g_m.kind, g_m.answer, game_mode_get(),
             g_m.saved_mode, g_m.pos, g_m.display, g_m.frames, g_resolved);
 }
+
+/* (1881) the script is about to be freed */
+void interaction_mode_forget_script(const struct asb_script *s) { if (g_m.waiter == s) g_m.waiter = NULL; }

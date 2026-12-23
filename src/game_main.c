@@ -161,6 +161,7 @@ static int hh_aim_test_now(void)
  * 16 STRAFE_RIGHT, reversed for the left -- JACK.AAD has no STRAFE_LEFT;
  * straight back WALK reversed.  HH_JACK_STRAFE=0 = alt. */
 static float jack_strafe_dir[2];
+void acm_play_stop(void);
 static int g_level_main_script = -1;   /* (1880) the level's own .ASB among g_level_scripts, -1 = the only one */
 static int jack_strafe_mode(void)
 {
@@ -3301,6 +3302,7 @@ static int level_scene_update(float dt)
                     player->rot[1] = hero_wall_tick(player->pos, player->rot[1], hold, dt * 30.0f);
             }
 
+            enemy_watch_tick(hero_sim);
             hero_watch_tick(player, hero_sim);  /* (1876) HH_FUZZ / HH_HERO_WATCH */
             hero_trace_tick(player, hero_sim);   /* (738) wer versetzt den Helden? */
 
@@ -4005,13 +4007,18 @@ static int level_scene_update(float dt)
         if (hs && !hdone && strchr(hs, ':') && ++hfr >= atoi(hs)) { hdone = 1; float hv = (float)atof(strchr(hs, ':') + 1);
             if (hv < 0.0f) player_hp_damage(-hv); else player_hp_set(hv); }   /* negative: a hit */
     }
-    {   /* (1761) HH_LEVEL_CHANGE="<frame>:<name>": API[229] by hand, once */
+    {   /* (1761) HH_LEVEL_CHANGE="<frame>:<name>": API[229] by hand, once;
+         * (1881) several with ';' between them, each frame counted from the last change */
         static int done = 0, fr = 0;
-        const char *lc = getenv("HH_LEVEL_CHANGE");
+        static const char *lc = NULL; static int lc_init = 0;
+        if (!lc_init) { lc_init = 1; lc = getenv("HH_LEVEL_CHANGE"); }
         if (lc && !done && strchr(lc, ':') && ++fr >= atoi(lc)) {
             /* (1776) "<frame>:<name>@x,y,z,yaw_deg,camera": with API[234]'s entry */
             char nm[128]; done = 1;
             snprintf(nm, sizeof nm, "%s", strchr(lc, ':') + 1);
+            char *next = strchr(nm, ';'); if (next) *next = 0;
+            lc = strchr(lc, ';');
+            if (lc) { lc++; done = 0; fr = 0; }
             char *at = strchr(nm, '@');
             if (at) {
                 float p[3] = { 0, 0, 0 }, yw = 0.0f; int cam = 8;
@@ -4457,6 +4464,7 @@ static void level_scene_shutdown(void)
     end_credits_close();        /* (1763) */
     vr_menu_stop();             /* (676) */
     licence_test_reset();       /* (677) */
+    if (!getenv("HH_FIRE_WAIT_OLD")) acm_play_stop();       /* (1882) no scene survives its level */
     camera_set_path_hook(NULL);
     objman_clear(objman_get_global()); asb_set_player_slot(-1);
     asb_manager_clear(&g_level_scripts);

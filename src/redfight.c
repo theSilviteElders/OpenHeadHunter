@@ -181,3 +181,6 @@ void redfight_reset(void)
     acm_play_set_hook(NULL);                 /* FUN_8c049c14 */
     g_h[0] = g_h[1] = g_h[2] = -1;
 }
+
+/* (1881) the script is about to be freed */
+void redfight_forget_script(const struct asb_script *s) { if (g_waiter == s) g_waiter = NULL; }

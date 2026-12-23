@@ -80995,3 +80995,19 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `game_main.c` (Weg des Tod-Continue plus Ereignis 1 nur ans Hauptskript), `asb_checkpoint_keep_flags()`. `HH_LICENCE_REBUILD=1` = alt, `HH_LICENCE_RESTART=<Bild>` loest Retry aus.
 - **Geprueft:** Index 34, 35, 38, 39, 46 (zu Fuss) und Disc 2 Index 40: Startplatz, Gegner und Zeit wie beim ersten Mal; 33 und 45 (Motorrad): zurueck am Start mit Tempo 0. PLAY AGAIN nach bestandener Pruefung **nicht** getestet.
 - **Regression:** Index 11 und 20 je 50 s ohne Absturz.
+
+## (1881) Absturz nach Levelwechsel waehrend einer Szene
+
+- **Gefunden** mit Zufallstasten (Index 34, Saat 308): `play_cutscene` las den Namen eines Skripts, das beim Levelwechsel schon freigegeben war.
+- **Ursache:** Elf Stellen merken sich das wartende Skript (Film, Szene, Funk, Fokus, Dialog, Raetsel, Menues), keine erfuhr von der Freigabe. Die Raetsel haetten ihre Antwort in den freien Speicher geschrieben.
+- **Gebaut:** `asb_waiters_forget()` aus `asb_script_destroy()`, je Modul `*_forget_script()`.
+- **Pruefhilfen:** Gegnerwache `[gwache]` (`HH_ENEMY_WATCH=1`, mit `HH_FUZZ` immer an: Spruenge, Aktionsclip als Schleife, Laufen auf der Stelle, kein Boden; Gegenprobe `HH_ENEMY_PIN=99`). `HH_LEVEL_CHANGE` nimmt mehrere Wechsel mit `;`.
+- **Geprueft:** gleiche Saat laeuft durch. ASan/UBSan-Bau mit rund 25 Levelwechseln und Zufallstasten ohne Meldung. Die schnellen Wechsel darin trafen **keine** laufende Szene, den alten Fehler selbst hat ASan also nicht gezeigt.
+
+## (1882) VR-Geraet: Jack setzt sich erst, dann kommt das VR-Menue
+
+- **Fehler:** Nach der Taste am VR-Geraet in Leilas Buero kam sofort das VR-Menue. Die Szene dazu (`Leila_cut_vr_unit`, 10 s) lief erst nach der Rueckkehr.
+- **ROM:** API[162] ist ein echter Aufruf. `FUN_8c0dc278` kehrt erst zurueck, wenn der Handler des Empfaengers sein YIELD erreicht; eine Szene, ein Film oder ein Dialog darin laeuft vorher zu Ende. `LEILA_OFFICE_AS` schickt 19 an das Levelskript (API[433]) und wechselt danach nach `VrMenu`.
+- **Gebaut:** Der Absender wartet mit (`g_call_wait`, `asb_api.c`); beim Levelabbau endet eine offene Szene. `HH_FIRE_WAIT_OLD=1` = alt.
+- **Geprueft:** Saat 308 alt/neu: alt Wechsel in der Vorblende, neu Szene -> VR-Menue -> Buero ohne verirrte Szene. 18 Levelwechsel ohne haengenden Absender.
+- **Offen:** Ziel -4 (alle Skripte) laesst den Absender weiterhin nicht warten.

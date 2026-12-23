@@ -117,3 +117,6 @@ int keycard_vignette_start(struct asb_script *s, int icon, int obj_a, int obj_b)
             obj_b, ob ? ob->name : "-", ob ? !!(ob->flags & OBJ_FLAG_VISIBLE) : -1);
     return 1;
 }
+
+/* (1881) the script is about to be freed */
+void keycard_vignette_forget_script(const struct asb_script *s) { if (g_kv.waiter == s) g_kv.waiter = NULL; }

@@ -244,3 +244,6 @@ void choice_menu_init(void)
     done = 1;
     kmyAddOverlayHook(cm_overlay);
 }
+
+/* (1881) the script is about to be freed */
+void choice_menu_forget_script(const struct asb_script *s) { if (g_cm.waiter == s) g_cm.waiter = NULL; }

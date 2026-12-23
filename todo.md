@@ -80981,3 +80981,8 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut** (`hero_body.c`): Bewegt sich der Koerperpunkt nicht, darf der Versatz allein ihn nicht auf fehlenden oder um mehr als 20 anderen Boden bringen. **PORT-Sicherung, nicht aus dem ROM gelesen.** Offen: wie das Original die Lage loest; messbar in Flycast (geduckt zwischen Gelaender und Wand bei -1895/27260, `ctx+0x40/0x48` und `ctx+0x34`).
 - **Gemessen:** Saaten 1, 41, 51 ohne Meldung; Rolle gegen die Wand endet weiter bei z -371.
 - **Regression:** Index 15 und 27 je 50 s ohne Absturz.
+
+**Zufallsrunde vom 23.12. (1876), Rest:**
+- Mit Sterben und Continue (Index 20, 24) und auf Disc 2 (Index 68) keine Meldung.
+- **Offen:** Disc 2, `LICENCE_AA02` (VRRANGE01): Beim Eintritt steht Jack bei (194, 458) ohne GBSP-Boden, faellt rund 200 und landet auf y 0. Startplatz gegen das Original pruefen.
+- Drehsprung 62 Grad (Index 24, Saat 72, Bild 4573): Spaehen beginnt, waehrend er sich noch zur Wand dreht.

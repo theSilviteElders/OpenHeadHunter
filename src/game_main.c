@@ -2938,6 +2938,12 @@ static int level_scene_update(float dt)
                 int aim_held = g_input.gp_trigger_r >= 0.1f ||
                                g_input.keys[SDL_SCANCODE_LCTRL] || g_input.keys[SDL_SCANCODE_RCTRL] ||
                                fire_test || hh_aim_test_now();   /* the probes aim */
+                /* (1870) 0x8c1065ac..0x8c1065d6: while he reloads (ctx+0x130) or a
+                 * shot is parked (ctx+0x128) the gun goes up / stays up without
+                 * the trigger.  HH_AIM_HOLD_OLD=1 = alt. */
+                static int ah_old = -1;
+                if (ah_old < 0) { const char *e = getenv("HH_AIM_HOLD_OLD"); ah_old = e && e[0] == '1'; }
+                if (!ah_old && !player_death_active() && !bike_active() && (hero_weapon_reloading() || hero_aim_pose_pending())) aim_held = 1;
                 float f = hero_run_factor_tick(hero_sim ? aim_held : 0, hero_sim ? dt * 30.0f : 0.0f);
                 int shift = g_input.keys[SDL_SCANCODE_LSHIFT] || g_input.keys[SDL_SCANCODE_RSHIFT];
                 int run_in = (kb_move && !shift) || tempo >= 1.0f;

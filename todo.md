@@ -80892,3 +80892,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `hero_body_offset_tick()` in `hero_body.c`, vor dem Sweep. Fall 6 fehlt (die Kletteraktion fuehrt ihn selbst). `HH_BODY_OFFSET_OLD=1` = alt.
 - **Gemessen** (Index 27): Vorwaertsrolle gegen die Wand endet bei z -371 statt -396; geduckt an der Wand z -378 statt -385; Deckung im Stehen gleich.
 - **Regression:** Index 11 und 20 je 50 s ohne Absturz.
+
+## (1870) Nachladen und ein vorgemerkter Schuss halten die Waffe oben, auch ohne R
+
+- **ROM** (0x8c10659c..0x8c1065d8): Der Zielfaktor `ctx+0xfc` steigt, solange R > 0,1 **oder** `ctx+0x130` (Nachladen) **oder** `ctx+0x128` (Schuss vorgemerkt) gilt oder er noch steigt. Sonst faellt er. Die Abfrage S[0x50] davor ist immer 0 (toter Zweig).
+- **Vorher:** nur R. Nachladen ohne R lief mit haengender Waffe; ein Schuss ging verloren, wenn R vor dem Abschuss losgelassen war.
+- **Gebaut:** `game_main.c`, `HH_AIM_HOLD_OLD=1` = alt. Sonde `HH_AIM_FACTOR_TRACE=1`.
+- **Gemessen** (Index 20): Nachladen ohne R: Faktor steigt Takt 901..914, haelt, faellt ab 973 (Bilder); alt bleibt er 0. Folge wie im ROM: Wer nach dem Loslassen von R weiterfeuert, solange der Faktor ueber 0,6 liegt, haelt die Waffe oben.
+- **Regression:** Index 15 und 20 je 50 s ohne Absturz.

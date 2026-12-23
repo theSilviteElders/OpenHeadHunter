@@ -90,6 +90,14 @@ float hero_run_factor_tick(int trigger_held, float g)
         if (s_run > 0.99f) s_run = 1.0f;
     }
     if (s_aux == 0.0f && s_run < 0.001f) s_run = 0.0f;
+    {   /* HH_AIM_FACTOR_TRACE=1: every change of direction of ctx+0xfc */
+        static int tr = -1, dir = 0; static unsigned n = 0;
+        if (tr < 0) tr = getenv("HH_AIM_FACTOR_TRACE") != NULL;
+        int d = s_run > s_prev ? 1 : s_run < s_prev ? -1 : 0;
+        n++;
+        if (tr && d != dir) fprintf(stderr, "[zielfaktor] Takt %u: %s bei %.2f, Taste %d\n", n, d > 0 ? "steigt" : d < 0 ? "faellt" : "steht", s_run, trigger_held);
+        dir = d;
+    }
     return s_run;
 }
 

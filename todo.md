@@ -80082,7 +80082,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Port:** `asb_room_enter()` in `asb_api.c`. Die Stufe wird gelesen, bevor die Schleife alle Wachen abschaltet: `hud_radar_get_alert()` zählt die aktiven Gegner live und lieferte danach 0, im ROM ist es der gespeicherte Wert des letzten Bildes. `HH_ROOM_ALERT_OLD=1` = ohne.
 - **Testhilfe:** `HH_ROOM_ENTER_AT=<Bild>:<Raum>`. Die Radarzeile „global alert level“ nennt jetzt das Bild.
 - **Gemessen:** Sewers (Index 20, `HH_HERO_GOTO=600:-1322:-32:26900:3.14`, Alarm ab Bild 825), Raum 42 bei Bild 900: „room 42 under alert 3 -> 2 members alerted, respawn due now“. Der alte Stand hat die Zeile nicht. Danach verlaufen beide gleich, weil Gegner 3 den Alarm im nächsten Bild ohnehin aufnimmt. Regression 11/15/27 err=0.
-- **Noch offen:** `FUN_8c06f444`, das beim Ende des Alarms fremde Räume zurücksetzt.
+- ~~**Noch offen:** `FUN_8c06f444`, das beim Ende des Alarms fremde Räume zurücksetzt.~~ Gebaut in (1798e).
 
 ## (1798e) Alarm vorbei: Wachen fremder Räume gehen nach Hause (FUN_8c06f444)
 
@@ -80344,7 +80344,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
   - `asb_enemy_focus_gait()` dreht zum Punkt, solange kein Heldenfokus gilt.
   - `HH_FOCUS_POINT_OLD=1` = alt. Spur `HH_FOCUS_TRACE=1`.
 - **Gemessen:** S22_GS (12), `HH_FIRE_TEST=1 HH_INVULNERABLE=1`. Gegner 2 geht Ziel 9 zweimal an. Während er nach −z geht, blickt er auf die letzte Lage (+730, −1055 neben ihm). Regression 11/15/27 err=0.
-- **Nicht gebaut:** Die Bedingung +0x148 in `FUN_8c064b6a` (≠ 0: Ziel sofort beendet und +0x4b70/+0x148/+0x15c gelöscht) ist im Port nicht eigens abgebildet.
+- ~~**Nicht gebaut:** Die Bedingung +0x148 in `FUN_8c064b6a` (≠ 0: Ziel sofort beendet und +0x4b70/+0x148/+0x15c gelöscht) ist im Port nicht eigens abgebildet.~~ **Nachgeprüft, kein Umbau nötig:** `+0x148` heißt „21 Takte Stillstand“ (1702). Im Port übernimmt das die Fortschrittsregel in `asb_enemy_step_towards()` (`r == 2`, danach endet das Ziel). Probeweise nach dem ROM gebaut und an einer Wand in Index 20 verglichen (ein Lauf je Arm): Abbruch bei Bild 1075 statt 1078. Wieder ausgebaut.
 
 ## (1815) Skriptschüsse aus der Mündung vorbereitet (Sonde); Befund: das Zielschießen in S22_GS startet nicht mehr
 

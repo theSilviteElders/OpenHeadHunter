@@ -28,6 +28,8 @@ struct GameObject;
 const char *hero_stairs_tick(const struct GameObject *hero, float dt);
 
 void hero_stairs_reset(void);
+/* (1875) the same two values kept by the caller, for the enemies (ai+0x94, ai+0x90) */
+void stairs_slope_follow(const struct GameObject *o, float ticks, float *steep, float *dir);
 float hero_stairs_steep(void);   /* ctx+0xdc */
 float hero_stairs_dir(void);     /* ctx+0xd8 */
 

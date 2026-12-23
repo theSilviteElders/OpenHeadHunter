@@ -2815,7 +2815,9 @@ static int level_scene_update(float dt)
         if (st == -2) { const char *e = getenv("HH_SHOT_SERIES"); st = -1;
                         if (e && sscanf(e, "%d:%d:%379[^\n]", &st, &n, pre) != 3) st = -1; }
         int f = (int)kmyGetFrameCount();
-        if (st >= 0 && f >= st && f < st + n) { char p2[400]; snprintf(p2, sizeof p2, "%s%03d.ppm", pre, f - st); kmySaveScreenshot(p2); }
+        static int step = 0;                         /* HH_SHOT_STEP=<k>: every k-th frame */
+        if (!step) { const char *e = getenv("HH_SHOT_STEP"); step = e ? atoi(e) : 1; if (step < 1) step = 1; }
+        if (st >= 0 && f >= st && f < st + n && (f - st) % step == 0) { char p2[400]; snprintf(p2, sizeof p2, "%s%03d.ppm", pre, f - st); kmySaveScreenshot(p2); }
     }
     if (g_save_screenshot_flag) {
         g_save_screenshot_flag = 0;

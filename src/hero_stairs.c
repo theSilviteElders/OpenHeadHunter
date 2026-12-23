@@ -19,10 +19,12 @@ static int enabled(void)
     return on;
 }
 
-const char *hero_stairs_tick(const struct GameObject *o, float dt)
+/* the two values for any figure: the hero's ctx+0xdc / +0xd8 and, with the
+ * same constants, an enemy's ai+0x94 / +0x90 (0x8c0fd386..0x8c0fd5da) */
+static int slope_follow(const struct GameObject *o, float k, float *steep, float *dir, float n[3])
 {
-    if (!enabled() || !o) return NULL;
-    float gy, n[3] = { 0.0f, 1.0f, 0.0f };
+    float gy, g_steep = *steep, g_dir = *dir;
+    n[0] = 0.0f; n[1] = 1.0f; n[2] = 0.0f;
     int surf = -1;
     float t_steep = 0.0f, t_dir = 0.0f;
     if (asw_ground_probe_normal(o->pos[0], o->pos[1], o->pos[2], &gy, &surf, n)) {
@@ -43,11 +45,24 @@ const char *hero_stairs_tick(const struct GameObject *o, float dt)
     }
     /* 0x8c10a3e4..0x8c10a46c / 0x8c10a550..0x8c10a5e4: 0.3 towards a larger
      * target, 0.1 towards a smaller, G_8c147b44 = 1 per 30-Hz frame */
-    float k = dt * 30.0f;
     g_steep += (t_steep > g_steep ? 0.3f : 0.1f) * k * (t_steep - g_steep);
     if (g_steep < 0.01f) g_steep = 0.0f;
     g_dir += (fabsf(t_dir) > fabsf(g_dir) ? 0.3f : 0.1f) * k * (t_dir - g_dir);
     if (fabsf(g_dir) < 0.01f) g_dir = 0.0f;
+    *steep = g_steep; *dir = g_dir;
+    return surf;
+}
+void stairs_slope_follow(const struct GameObject *o, float ticks, float *steep, float *dir)
+{
+    float n[3];
+    if (o) slope_follow(o, ticks, steep, dir, n);
+}
+
+const char *hero_stairs_tick(const struct GameObject *o, float dt)
+{
+    if (!enabled() || !o) return NULL;
+    float n[3];
+    int surf = slope_follow(o, dt * 30.0f, &g_steep, &g_dir, n);
 
     static int tr = -1;
     if (tr < 0) tr = getenv("HH_HERO_STAIRS_TRACE") ? 1 : 0;

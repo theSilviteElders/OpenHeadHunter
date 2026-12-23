@@ -80942,3 +80942,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (Index 22, 400 Bilder): geduckt 19 Schritte zu 0,45 statt 7 zu 0,80; Rennen unveraendert 0,50.
 - **Nebenbefund:** Die Lautstaerketabelle 0x8c14b044 (Name -> Lautstaerke, Reichweite) bestaetigt die im Port benutzten Werte; ihre beiden API-Handler (0x8c02907c, 0x8c0290b8) sind nirgends eingetragen.
 - **Regression:** Index 11, 15, 20, 27 je 50 s ohne Absturz.
+
+## (1875) Gegner rennen auf Schraegen etwas langsamer (`ai+0x90`, `ai+0x94`)
+
+- **ROM** (0x8c0fd386..0x8c0fd616, Gegentakt zu (1855)): Steilheit `ai+0x94` = acos(n.y)/30 Grad, Richtung `ai+0x90` = asin(Normale gegen Blick)/90 Grad, beide 0,3 zum groesseren und 0,1 zum kleineren Wert. Je Takt `ai+0xa4 *= 1 - |Richtung| * Steilheit * 0,05`.
+- **Gebaut:** `stairs_slope_follow()` (gemeinsam mit Jack), Aufruf im Gangtakt der Gegner. `HH_ENEMY_SLOPE=0` = alt, Sonde `HH_ENEMY_SLOPE_TRACE=1`.
+- **Geprueft:** Index 13, Gegner 0: Neigung 0,28, Richtung 0,16. Rennende Gegner auf einer steilen Treppe in 16 Leveln à 13..16 s **nicht** angetroffen; die Wirkung (hoechstens 5 % des Rennanteils) ist nur gerechnet.
+- **Lueckenscan:** Die Posenmischer der Gegnerklassen (0x8c05df14, 0x8c062290, 0x8c068ee8, 0x8c06a304, 0x8c06d170) sind durch (1126)/(1700) abgedeckt. Die groessten nie erwaehnten Funktionen (0x8c0d1e14, 0x8c0903d4, 0x8c052e78, 0x8c099f18) sind Entwicklermenues, Zeichen- und Hilfsroutinen.
+- **Regression:** Index 13 und 23 je 50 s ohne Absturz.

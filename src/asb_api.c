@@ -34,6 +34,7 @@ static float asb_tick_hz(void);   /* (1556) */
 #include "kamui2.h"
 #include "hero_hit.h"
 #include "hero_crouch.h"
+#include "hero_stairs.h"
 #include "act_loader.h"
 #include "apt_loader.h"
 #include "ppf_loader.h"
@@ -10258,6 +10259,7 @@ typedef struct {
     int   idle_age;             /* (1700) +0x4c38: KI-Takte seit der letzten Geste */
     unsigned gait_patrol_fr;    /* (1700) letztes Bild des Patrouillengangs (Tempo 1,15) */
     float gait_wr;              /* (1700) ai+0xa4, Laufanteil */
+    float slope_steep, slope_dir;   /* (1875) ai+0x94, ai+0x90 */
     int   gait_tried;
     char  gait_clip[3][48], gait_path[3][160];   /* WALK, WALK_WEAPON, RUN (AAD 2, 3, 8) */
     float fail_tgt[3]; int fail_frames;   /* a target given up on, and for how long */
@@ -12066,6 +12068,23 @@ static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
     } else {
         e->gait_wr += 0.3f * ticks;
         if (e->gait_wr > t) e->gait_wr = t;
+    }
+    {   /* (1875) 0x8c0fd386..0x8c0fd616: the ground under him; a slope takes up
+         * to 5 % of the run share a tick, as with the hero (1855).
+         * HH_ENEMY_SLOPE=0 = alt. */
+        static int sl = -1;
+        if (sl < 0) { const char *v = getenv("HH_ENEMY_SLOPE"); sl = !(v && v[0] == '0'); }
+        if (sl && ticks > 0.0f) {
+            stairs_slope_follow(o, ticks > 1.0f ? 1.0f : ticks, &e->slope_steep, &e->slope_dir);
+            float s = fabsf(e->slope_dir) * e->slope_steep;
+            e->gait_wr *= 1.0f - s * 0.05f * ticks;
+            if (s > 0.02f && getenv("HH_ENEMY_SLOPE_TRACE")) {
+                static unsigned last = 0;
+                if ((unsigned)kmyGetFrameCount() / 30u != last) { last = (unsigned)kmyGetFrameCount() / 30u;
+                    fprintf(stderr, "[gang] Bild %u Gegner %d: Neigung %.2f Richtung %.2f -> Laufanteil %.3f (Ziel %.2f)\n",
+                            (unsigned)kmyGetFrameCount(), (int)(e - g_enemy_spawns), e->slope_steep, e->slope_dir, e->gait_wr, t); }
+            }
+        }
     }
     {   /* (1703) 0x8c0fc046..0x8c0fc0d2, per tick, d = |target yaw - yaw| after
          * the turn filter: d >= 120 degrees -> no run at all; above 75 degrees
@@ -17901,6 +17920,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->fire_frame = -1.0f; e->aim_height = 0.0f; e->aim_el_raw = e->aim_el_mid = e->aim_el = 0.0f; e->aim_layered = 0;     /* (1102) */
     e->wiggle_clip[0] = 0; e->wiggle_path[0] = 0; e->wiggle_tried = 0;  /* (1119) */
     e->wig_walk = e->wig_run = e->wig_phase = 0.0f;
+    e->slope_steep = e->slope_dir = 0.0f;
     e->gait_tried = 0; e->gait_wr = 0.0f; e->gait_patrol_fr = 0; e->idle_age = 0; e->patrol_turn = 0;   /* (1700) */
     e->flinch_on = e->flinch_up = 0; e->flinch_w = 0.0f; e->flinch_clip[0] = 0;   /* (1122) */
     e->ov_on = 0; e->ov_w = 0.0f; e->ov_clip[0] = 0;                     /* (1123) */

@@ -18,6 +18,14 @@ struct GameObject;
 /* Gravity for the hero in units/s^2 (the DC's 1800; HH_HERO_GRAVITY_OLD=1
  * returns the port's former 1000). */
 float hero_fall_gravity(void);
+/* (1855) hero state 11 (0x8c107482, 0x8c1097ec..0x8c10995e): while he falls
+ * (ctx+0xc4) clip 42 FALL comes in by 0.1 a tick and runs to frame 10; he keeps the
+ * way of the last tick on the ground (ctx+0xcc/+0xd0, * 0.99 a tick) and cannot
+ * steer.  Landing with the clip fully in: frames 11 .. count - 5, standing;
+ * before that (under ten ticks) it just fades out.
+ * Every hero tick, before the walk.  1 = he falls or lands, no walking.
+ * HH_HERO_FALL_POSE=0 = alt (steerable, no pose). */
+int   hero_fall_tick(struct GameObject *hero, float dt);
 
 /* Call when the hero lands after a fall. */
 void  hero_fall_landed(const struct GameObject *hero);

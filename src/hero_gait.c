@@ -10,6 +10,7 @@
 #include "aoa_loader.h"
 #include "asb_vm.h"
 #include "hero_aim_pose.h"
+#include "hero_stairs.h"
 #include "object.h"
 
 static float s_walk, s_run;
@@ -44,6 +45,8 @@ void hero_gait_tick(float x, float aim, int crouched, float g)
     else              follow(&s_walk, free_run ? (2.0f * x > 1.0f ? 1.0f : 2.0f * x) : x, g);
     if (s_can_run && s_walk >= 1.0f) follow(&s_run, (x - 0.5f) * 2.0f, g);
     else { s_run -= 0.3f * g; if (s_run < 0.01f) s_run = 0.0f; }
+    /* (1855) 0x8c10a61e: a slope takes up to 5 % of the run a tick */
+    s_run *= 1.0f - fabsf(hero_stairs_dir()) * hero_stairs_steep() * 0.05f * (g > 1.0f ? 1.0f : g);
 }
 
 static int   s_sclip = -1, s_sup, s_srev;    /* (1852) the stair layer */

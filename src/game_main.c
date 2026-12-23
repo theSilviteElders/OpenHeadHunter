@@ -62,6 +62,7 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
 #include "hero_input.h"
 #include "glow_draw.h"
 #include "head_look.h"
+#include "hero_fall.h"
 #include "hero_gait.h"
 #include "root_motion.h"
 #include "hero_turn.h"
@@ -2986,6 +2987,8 @@ static int level_scene_update(float dt)
                 if (g_input.keys[SDL_SCANCODE_W] || g_input.keys[SDL_SCANCODE_UP])    sy =  1.0f;
                 if (g_input.keys[SDL_SCANCODE_S] || g_input.keys[SDL_SCANCODE_DOWN])  sy = -1.0f;
                 if (hero_roll_tick(player, b, sx, sy, ch, dt)) crouch_busy = 1;
+                if (!hero_roll_active() && !crouch_busy && !bike_active() && !hero_action_active() &&
+                    hero_fall_tick(player, dt)) { crouch_busy = 1; hero_gait_reset(); }      /* (1855) */
             }
             if (crouch_busy) { dx = dz = 0.0f; }
 

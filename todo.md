@@ -80757,3 +80757,14 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** `hero_turn_action_tick()`. `HH_ROLL_TURN_OLD=1` = alt.
 - **Gemessen** (Index 22, Stick 90° zur Blickrichtung, Rolle nach 6 Bildern): Gier geht während der Rolle von 136 auf 90°, alt bleibt sie bei 136.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1855) Jack fällt: Heldenzustand 11 mit FALL-Clip, Schwung und Landung; Schrägen bremsen das Rennen
+
+- **ROM:** Beim Sturz (`ctx+0xc4`, 0x8c107482) blendet Clip 42 `FALL` mit 0,1 je Takt ein und läuft bis Bild 10. Der Weg des letzten Takts am Boden bleibt erhalten (`+0xcc/+0xd0`, 0,99 je Takt), lenken geht nicht. War der Clip bei der Landung ganz da (ab zehn Takten), folgen im Stehen Bild 11 bis N − 5, sonst blendet er nur aus.
+- **Vorher:** Jack fiel in Geh- oder Stehpose und ließ sich in der Luft steuern.
+- **Schrägen** (0x8c10a61e): Der Rennwert `+0xec` verliert je Takt bis zu 5 % (|Richtung| · Steilheit).
+- **Gebaut:** `hero_fall_tick()` in `hero_fall.c`, `HH_HERO_FALL_POSE=0` = alt; Schräge in `hero_gait.c`.
+- **Prüfschalter:** `HH_FALL_TEST="<Bild>:<Höhe>"` hebt Jack an und lässt ihn fallen.
+- **Gemessen** (Index 22, aus dem Lauf 300 hoch): Schwung 568 u/s bleibt bis zum Hindernis, danach Landung; Fall und Landung im Bild angesehen. An einer echten Kante ist er nicht gelaufen.
+- **Hinweis:** Clipnummern im ROM zählen jeden Namen der .AAD, auch vierstellige (`FALL`, `WALK`).
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

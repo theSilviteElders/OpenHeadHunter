@@ -4456,8 +4456,27 @@ static void level_send_shutdown_event(void)
     }
 }
 
+/* (1883) Nothing the hero was in the middle of outlives his level.  These sat in
+ * agd_loat_register_all(), so a level without an .AGD (the bike licences) kept
+ * a running roll and stepped it through the freed clip; the lower ones had no
+ * caller at all.  HH_HERO_LEVEL_RESET=0 = alt. */
+static void hero_level_reset(void)
+{
+    extern void head_look_reset(void), hero_turn_reset(void), hero_crouch_reset(void), hero_roll_reset(void),
+                hero_wall_reset(void), hero_stealth_reset(void), hero_hit_reset(void), hero_aim_pose_reset(void),
+                hero_grenade_reset(void), hero_mine_reset(void), hero_run_factor_reset(void), hero_stairs_reset(void),
+                hero_trace_reset(void), hero_action_reset(void), hero_gait_reset(void);
+    const char *e = getenv("HH_HERO_LEVEL_RESET");
+    if (e && e[0] == '0') return;
+    head_look_reset(); hero_turn_reset(); hero_mine_reset(); hero_grenade_reset();
+    hero_crouch_reset(); hero_roll_reset(); hero_wall_reset(); hero_stealth_reset(); hero_hit_reset();
+    hero_aim_pose_reset(); hero_run_factor_reset(); hero_stairs_reset(); hero_trace_reset();
+    hero_action_reset(); hero_gait_reset();
+}
+
 static void level_scene_shutdown(void)
 {
+    hero_level_reset();
     kmySetPostRenderHook(NULL);
     kmySetPreTranslucentHook(NULL);   /* (1449) */
     title_screen_stop();        /* (670) before the objects go */

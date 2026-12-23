@@ -81011,3 +81011,10 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** Der Absender wartet mit (`g_call_wait`, `asb_api.c`); beim Levelabbau endet eine offene Szene. `HH_FIRE_WAIT_OLD=1` = alt.
 - **Geprueft:** Saat 308 alt/neu: alt Wechsel in der Vorblende, neu Szene -> VR-Menue -> Buero ohne verirrte Szene. 18 Levelwechsel ohne haengenden Absender.
 - **Offen:** Ziel -4 (alle Skripte) laesst den Absender weiterhin nicht warten.
+
+## (1883) Heldenzustand ueberlebt den Levelwechsel nicht mehr
+
+- **Absturz** (Kette Saat 603, S. Motorradlizenz `LICENCE_AA01`): Jack rollte beim Levelwechsel, `hero_roll_tick()` las danach den freigegebenen Clip.
+- **Ursache:** Rolle, Hocke, Wand, Treffer, Kopf und Drehung wurden in `agd_loat_register_all()` zurueckgesetzt, also nur bei Leveln mit `.AGD`. Fuer Zielhaltung, Granate, Mine, Lauffaktor, Treppe und Gangspur gab es Ruecksetzer ohne Aufrufer.
+- **Gebaut:** `hero_level_reset()` bei jedem Levelabbau. `HH_HERO_LEVEL_RESET=0` = alt.
+- **Geprueft:** gleiche Kette alt Absturz, neu nicht. Dazu Levelketten ueber beide Discs mit Zufallstasten, zwei davon im ASan-Bau, ohne Absturz.

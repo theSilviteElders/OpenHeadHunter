@@ -80400,3 +80400,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Verhalten ändert sich in allen Levels mit Gegnern:** Patrouillen drehen am Wegpunkt weiter, statt ein Bild stehen zu bleiben. In Katalog 22 verschiebt das die Begegnung im `HH_FIRE_TEST` reproduzierbar (Gegner 1 steht beim ersten Schuss 3041 statt 3053 entfernt, Gegner 0 sieht Jack nicht sofort).
 - **Port-Näherungen:** `aim_hold` fällt beim Zielwechsel (im ROM löschen es die Zielhandler). Aim (1) wartet nicht selbst, das Warten übernimmt Fire.
 - **Offen:** Nicht am Original verglichen, wie oft die Biker dort treffen.
+
+## (1819) Fire wartet auch auf den vollen Erfassungspegel `+0xb0`, statt den Schuss zu verschlucken
+
+- **ROM (`FUN_8c0ddda4`, 0x8c0dde44..0x8c0dde50):** Fire geht nur bei `+0xbc` == 1 **und** `+0xb0` == 1 weiter. Sonst setzt es `+0x324` und `+0x320` und bleibt stehen.
+- **Port vorher:** Die Wartebedingung kannte nur `+0xbc`. Bei Pegel < 1 verwarf `asb_enemy_shoot_spread` den Schuss, das Teilziel war trotzdem verbraucht.
+- **Gebaut:** `asb_enemy_raise_wait()` wartet auf beide und setzt den Riegel. `HH_LEVEL_WAIT_OLD=1` = alt. `HH_ENEMY_SHOT_TRACE` meldet jeden verworfenen Schuss mit Bild und Ziel.
+- **Gemessen:** Der Fall ist selten. Katalog 29: 1 verworfener Schuss auf 840, in Ziel 2 (FIRE_FOREVER, das den Schuss selbst wiederholt), mit dem Umbau unverändert. S22_GS mit `HH_FIRE_TEST=1`: 19 gegen 21 Schüsse, erster Schuss im selben Bild. Eine sichtbare Wirkung ist also nicht belegt, nur die ROM-Regel erfüllt.
+- **Nachmessung zu (1818), Endstand:** 12 Dosentreffer, 94 von 96 Schüssen unter 2° neben der Dose.

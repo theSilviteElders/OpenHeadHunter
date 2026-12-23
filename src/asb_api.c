@@ -12643,10 +12643,9 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         static int det = -1;
         if (det < 0) { const char *v = getenv("HH_ENEMY_FIRE_DETECT"); det = !(v && v[0] == '0'); }
         if (det && what && strcmp(what, "the player") == 0 && laser_detect_level(i) < 1.0f) {
-            if (getenv("HH_ENEMY_RELOAD_TRACE")) {
-                static int n = 0;
-                if (n++ < 6) fprintf(stderr, "[asb] enemy %d: Pegel %.2f < 1 -- noch kein Schuss\n", i, laser_detect_level(i));
-            }
+            if (getenv("HH_ENEMY_SHOT_TRACE"))
+                fprintf(stderr, "[asb] enemy %d: Pegel %.2f < 1 -- kein Schuss (Bild %u, Ziel %d)\n", i,
+                        laser_detect_level(i), (unsigned)kmyGetFrameCount(), e->dir.goal);
             return;
         }
     }
@@ -14384,8 +14383,17 @@ static int asb_enemy_raise_wait(AsbEnemySpawn *e, GameObject *o)
         if (!clip && model) clip = objtype_find_clip_like_t(e->res_handle, model, "GUN_FIRE_MID");
         if (!clip || !asb_enemy_aim_clips(e, o, clip)) return 0;
     }
-    if (e->aim_up >= 1.0f) return 0;
+    /* (1819) and until the detection level ai+0xb0 is full: the tail of
+     * FUN_8c0ddda4 (0x8c0dde52 fails) raises +0x324 AND +0x320.  The port let
+     * the Fire through and swallowed the shot in asb_enemy_shoot_spread, the
+     * subgoal was spent.  HH_LEVEL_WAIT_OLD=1 = alt. */
+    static int lwold = -1;
+    if (lwold < 0) { const char *v = getenv("HH_LEVEL_WAIT_OLD"), *d = getenv("HH_ENEMY_FIRE_DETECT");
+                     lwold = (v && v[0] == '1') || (d && d[0] == '0'); }
+    int level_low = !lwold && laser_detect_level((int)(e - g_enemy_spawns)) < 1.0f;
+    if (e->aim_up >= 1.0f && !level_low) return 0;
     e->aim_req = 1;
+    if (level_low) e->target_latch = 1;
     return 1;
 }
 

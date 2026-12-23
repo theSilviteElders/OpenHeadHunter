@@ -79033,7 +79033,7 @@ Schalter: `HH_WALL_EDGE_TARGET=0`, `HH_RETICLE_NEXT=0`, `HH_LOCK_TURN_OLD=1`, `H
 
 **Gebaut:** `hero_hip_height()` in `hero_crouch.c`, `hero_target_base_y()` in `hero_target.c`. Schalter `HH_HERO_HIP_OLD=1` = alt.
 
-**Offen:** Der Waffenwinkel (`hero_aim_pose.c`, `AIM_EYE_Y`) rechnet weiter ab Füße + 80. Das ROM nimmt dort (0x8c10e2d4) die Höhe aus `ctx+0x1c8`; das Feld ist nicht gelesen.
+~~**Offen:** Der Waffenwinkel (`hero_aim_pose.c`, `AIM_EYE_Y`) rechnet weiter ab Füße + 80. Das ROM nimmt dort (0x8c10e2d4) die Höhe aus `ctx+0x1c8`; das Feld ist nicht gelesen.~~ Gebaut in (1709), vollständig in (1820).
 
 ## (1706) Öffnungswinkel: 65,2° statt 80° für die Lauf-, Wand- und Zielkamera, gilt in allen Levels
 
@@ -80408,3 +80408,21 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gebaut:** `asb_enemy_raise_wait()` wartet auf beide und setzt den Riegel. `HH_LEVEL_WAIT_OLD=1` = alt. `HH_ENEMY_SHOT_TRACE` meldet jeden verworfenen Schuss mit Bild und Ziel.
 - **Gemessen:** Der Fall ist selten. Katalog 29: 1 verworfener Schuss auf 840, in Ziel 2 (FIRE_FOREVER, das den Schuss selbst wiederholt), mit dem Umbau unverändert. S22_GS mit `HH_FIRE_TEST=1`: 19 gegen 21 Schüsse, erster Schuss im selben Bild. Eine sichtbare Wirkung ist also nicht belegt, nur die ROM-Regel erfüllt.
 - **Nachmessung zu (1818), Endstand:** 12 Dosentreffer, 94 von 96 Schüssen unter 2° neben der Dose.
+
+## (1820) Jacks Lauf zeigt aufs Ziel statt seiner Körperachse: Zielpunkt wie FUN_8c10e0c0, Filter wie FUN_8c10e810
+
+- **ROM (0x8c10e2ac..0x8c10e4c4), solange ein Ziel erfasst ist:**
+  - A = Jacks Matrix, W = Waffenmatrix `ctx+0x1c8`. Auge E = (A.x, W.y, A.z), Versatz O = A − W ohne Höhe.
+  - Zielpunkt T = Matrix des Ziels + Vorhalt (Weg je Takt · Abstand / (Zeile+0x14 · 100 / (fps >> 1))) + Satzhöhe + O.
+  - O zählt voll ab 200 Abstand, zwischen 100 und 200 anteilig, darunter gar nicht.
+  - `ctx+0x248`/`+0x24c` = Höhenwinkel und Gier von E nach T. `FUN_8c10e810` führt `+0x23c`/`+0x240` nach: höchstens 7° je Takt, dann 0,4; bei gesenkter Waffe (`+0x104` < 0,01) sofort.
+- **Port vorher:** Der Körper drehte sich mit seiner Achse genau zum Ziel, die Waffe zeigte daneben. Kein Vorhalt, kein Filter.
+- **Gebaut:** `aim_point_tick()` und `hero_target_aim_angles()` in `hero_target.c`. Nutzer: Körperdrehung (`hero_lock_yaw`), Waffenhöhe (`hero_aim_pose.c`), Heraustreten aus der Deckung (`hero_wall.c`, nimmt wie das ROM die ungefilterte Gier `+0x24c`; erledigt den Rest aus (1712)). `HH_AIM_POINT_OLD=1` = alt.
+- **Gemessen** (Katalog 22, `HH_FIRE_TEST=1 HH_FIRE_TRACE=1`, Winkel Lauf gegen Ziel beim Schuss):
+
+  | Abstand | neu | alt |
+  |---|---|---|
+  | etwa 3000 | 0,0–0,1° | 0,3–0,4° |
+  | 640–660, Ziel steht (`HH_HERO_GOTO=1500:3100:990:23900:-3.1`) | 0,0° | 1,5–1,7° |
+
+  Regression 11/15/27 err=0. Nicht gemessen: Heraustreten aus der Deckung und ein quer laufendes Ziel.

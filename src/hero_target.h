@@ -65,6 +65,9 @@ float hero_target_weight(void);         /* rec+0x18, scales the shot deviation (
 float hero_target_aim_height(void);     /* rec+0x14 of the locked record */
 int  hero_target_mode(void);            /* ctx+0x264 */
 float hero_target_base_y(const struct GameObject *o, int cls);   /* (1705) */
+/* (1820) where he aims: ctx+0x23c (pitch, up positive), ctx+0x240 (port yaw)
+ * and ctx+0x24c (the yaw before the filter).  0 = no lock. */
+int  hero_target_aim_angles(float *pitch, float *yaw, float *yaw_raw);
 int  hero_target_wall(void);            /* (1704) ctx+0x340 */
 int  hero_target_next(int *cls, float *height);   /* (1704) ctx+0x298: objman slot or -1 */
 void hero_target_reset(void);

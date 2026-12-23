@@ -261,6 +261,7 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         }
         float dx = t->pos[0] - E[0], dz = t->pos[2] - E[2];
         float pitch = atan2f(ty - E[1], sqrtf(dx * dx + dz * dz));
+        if (!pold) hero_target_aim_angles(&pitch, NULL, NULL);   /* (1820) with lead and filter */
         s_height = weapon_aim_height(pitch);
     } else {
         if (s_pending || s_hold > 0.0f) {

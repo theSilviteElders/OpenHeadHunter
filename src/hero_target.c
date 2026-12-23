@@ -10,9 +10,13 @@
 #include "hero_crouch.h"
 #include "hud_radar.h"
 #include "camera.h"
+#include "hero_weapon.h"
+#include "weapon_table.h"
+#include "hero_aim_pose.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define HT_MAX          256
 #define HT_EYE_Y        80.0f          /* 0x8c10db84 */
@@ -277,6 +281,88 @@ static void score_pass(const GameObject *hero, float aim)
     }
 }
 
+/* (1820) WHERE HE AIMS, FUN_8c10e0c0 0x8c10e2ac..0x8c10e4c4, while there is a
+ * lock:
+ *   A = his matrix (ctx+0x24 + 8), W = the weapon matrix ctx+0x1c8
+ *   E = (A.x, W.y, A.z), O = (A - W) with y = 0
+ *   T = the target's matrix, d = |T - W|
+ *   T += (its move of one tick) * d / (row+0x14 * 100 / (fps >> 1)): the lead
+ *   T.y += rec+0x14
+ *   O *= 1 beyond 200, (d - 100) / 100 between, 0 below 100;  T += O
+ *   ctx+0x248 = pitch E -> T, ctx+0x24c = yaw E -> T
+ * So the BARREL points at the target, not the body axis beside it.  Then
+ * FUN_8c10e810: ctx+0x23c/+0x240 follow at 7 degrees (0.122173) a tick and
+ * 0.4, and snap while the gun layer ctx+0x104 is below 0.01.
+ * HH_AIM_POINT_OLD=1 = alt (his axis straight to the target, no filter). */
+static int   g_aim_valid;
+static float g_aim_raw[2], g_aim_mid[2], g_aim_cur[2];     /* pitch, yaw */
+static const GameObject *g_lead_obj;
+static float g_lead_pos[3];
+
+static int aim_point_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_AIM_POINT_OLD"); old = (e && e[0] == '1'); }
+    return old;
+}
+
+static void aim_point_tick(const GameObject *hero, float dt)
+{
+    int slot = hero_target_locked();
+    ObjectManager *mgr = objman_get_global();
+    const GameObject *t = (mgr && slot >= 0 && slot < mgr->count) ? mgr->slots[slot] : NULL;
+    if (!t || aim_point_old()) { g_aim_valid = 0; g_lead_obj = NULL; return; }
+    float vel[3] = { 0, 0, 0 };
+    if (t == g_lead_obj && dt > 1e-4f)
+        for (int k = 0; k < 3; k++) vel[k] = (t->pos[k] - g_lead_pos[k]) / dt;
+    if (vel[0]*vel[0] + vel[1]*vel[1] + vel[2]*vel[2] > 3000.0f * 3000.0f)
+        vel[0] = vel[1] = vel[2] = 0.0f;                  /* PORT: a script moved it */
+    g_lead_obj = t;
+    memcpy(g_lead_pos, t->pos, sizeof g_lead_pos);
+
+    float M[12], W[3] = { hero->pos[0], hero->pos[1] + HT_EYE_Y, hero->pos[2] };
+    if (hero_weapon_muzzle(hero, M)) {
+        float x = M[3] - hero->pos[0], y = M[7] - hero->pos[1], z = M[11] - hero->pos[2];
+        if (x*x + y*y + z*z < 350.0f * 350.0f) { W[0] = M[3]; W[1] = M[7]; W[2] = M[11]; }   /* PORT: not posed yet */
+    }
+    float T[3] = { t->pos[0], hero_target_base_y(t, hero_target_locked_class()), t->pos[2] };
+    float dx = T[0] - W[0], dy = T[1] - W[1], dz = T[2] - W[2];
+    float d = sqrtf(dx*dx + dy*dy + dz*dz);
+    const WeaponDesc *w = weapon_desc(hero_weapon_desc_row(hero_weapon_current()));
+    float lead = (w && w->ammo_max > 0.0f) ? d / (w->ammo_max * 100.0f) : 0.0f;
+    float k = (d - 100.0f) / 100.0f;
+    k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
+    T[0] += vel[0] * lead + (hero->pos[0] - W[0]) * k;
+    T[1] += vel[1] * lead + hero_target_aim_height();
+    T[2] += vel[2] * lead + (hero->pos[2] - W[2]) * k;
+    float ex = T[0] - hero->pos[0], ez = T[2] - hero->pos[2], h = sqrtf(ex*ex + ez*ez);
+    if (h < 1.0f) return;
+    g_aim_raw[0] = atan2f(T[1] - W[1], h);
+    g_aim_raw[1] = obj_yaw_for_direction(ex, ez);
+    if (!g_aim_valid || hero_aim_pose_weight() < 0.01f) {
+        memcpy(g_aim_mid, g_aim_raw, sizeof g_aim_mid);
+        memcpy(g_aim_cur, g_aim_raw, sizeof g_aim_cur);
+    } else {
+        float G = dt * 30.0f, rate = 0.122173f * G, sm = 0.4f * G;
+        if (sm > 1.0f) sm = 1.0f;
+        for (int i = 0; i < 2; i++) {                     /* FUN_8c0feff8 */
+            float e = remainderf(g_aim_raw[i] - g_aim_mid[i], 6.28318531f);
+            g_aim_mid[i] = fabsf(e) > rate ? g_aim_mid[i] + (e > 0.0f ? rate : -rate) : g_aim_raw[i];
+            g_aim_cur[i] = remainderf(g_aim_cur[i] + remainderf(g_aim_mid[i] - g_aim_cur[i], 6.28318531f) * sm, 6.28318531f);
+        }
+    }
+    g_aim_valid = 1;
+}
+
+int hero_target_aim_angles(float *pitch, float *yaw, float *yaw_raw)
+{
+    if (!g_aim_valid) return 0;
+    if (pitch)   *pitch   = g_aim_cur[0];
+    if (yaw)     *yaw     = g_aim_cur[1];
+    if (yaw_raw) *yaw_raw = g_aim_raw[1];
+    return 1;
+}
+
 int hero_target_tick(const GameObject *hero, float dt)
 {
     if (!hero || !hero_target_enabled()) { g_lock = -1; return -1; }
@@ -346,6 +432,7 @@ int hero_target_tick(const GameObject *hero, float dt)
         fprintf(stderr, "[target] lock -> %s%d (object %d, mode %d, chain %d, next %d)\n",
                 g_lock < 0 ? "none " : "record ", g_lock, owner, g_mode, g_chain_n, g_next);
     }
+    aim_point_tick(hero, dt);                            /* (1820) */
     return hero_target_locked();
 }
 
@@ -398,4 +485,5 @@ void hero_target_reset(void)
     g_mode = 0; g_lock = -1; g_prev_run = 0.0f;
     g_chain_n = 0; g_next = -1; g_sn = 0; g_wall = g_eye = 0;
     g_x_prev = g_x_now = 0; g_x_frames = 0.0f;
+    g_aim_valid = 0; g_lead_obj = NULL;
 }

@@ -542,7 +542,9 @@ static void peek_aim_at_target(const GameObject *jack)
     ObjectManager *mgr = objman_get_global();
     const GameObject *t = (mgr && o >= 0 && o < mgr->count) ? mgr->slots[o] : NULL;
     if (!t) return;
-    float d = obj_yaw_for_direction(t->pos[0] - jack->pos[0], t->pos[2] - jack->pos[2]) - g_peek_yaw1;
+    float ty = obj_yaw_for_direction(t->pos[0] - jack->pos[0], t->pos[2] - jack->pos[2]);
+    hero_target_aim_angles(NULL, NULL, &ty);              /* (1820) ctx+0x24c itself */
+    float d = ty - g_peek_yaw1;
     d = remainderf(d, 6.28318531f);
     g_peek_aim = fabsf(d) > 0.7853982f ? 0.0f : d;
 }

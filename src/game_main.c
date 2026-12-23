@@ -54,6 +54,7 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
     if (!t || !pl) return 0;
     float dx = t->pos[0] - pl->pos[0], dz = t->pos[2] - pl->pos[2];
     if (dx * dx + dz * dz < 1.0f) return 0;
+    if (hero_target_aim_angles(NULL, out, NULL)) return 1;   /* (1820) ctx+0x240 */
     *out = obj_yaw_for_direction(dx, dz);
     return 1;
 }

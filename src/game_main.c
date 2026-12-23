@@ -3312,6 +3312,9 @@ static int level_scene_update(float dt)
                  * sprang nach Wandkontakt zurueck.  HH_BIKE_TURN_OLD=1 = alt. */
                 static int bto = -1;
                 if (bto < 0) { const char *e = getenv("HH_BIKE_TURN_OLD"); bto = (e && e[0] == '1'); }
+                if (hero_turn_action_on() && !bike_active() && hero_wall_contact() <= 0.0f && (hero_roll_active() || hero_crouch_busy()))
+                    player->rot[1] = hero_turn_action_tick(player->rot[1], hero_lock_yaw(player, &lock_yaw), lock_yaw, dt * 30.0f);   /* (1854) */
+                else
                 if (!moving && (bto || !bike_active()))
                     player->rot[1] = hero_turn_tick(player->rot[1], 0, 0.0f,
                                                     hero_lock_yaw(player, &lock_yaw) && !hero_stealth_owns(), lock_yaw,   /* (1832) */

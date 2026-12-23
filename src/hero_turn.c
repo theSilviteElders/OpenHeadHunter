@@ -103,6 +103,26 @@ float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
 
 
 
+int hero_turn_action_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_ROLL_TURN_OLD"); on = !(e && e[0] == '1'); }
+    return on;
+}
+
+float hero_turn_action_tick(float cur_yaw, int locked, float lock_yaw, float g)
+{
+    if (locked) { s_target = lock_yaw; s_have_target = 1; }
+    if (!s_have_target || g <= 0.0f) return cur_yaw;
+    float d = remainderf(s_target - cur_yaw, 2.0f * (float)M_PI);
+    float st = d * (0.32f * g > 1.0f ? 1.0f : 0.32f * g), cap = TURN_CAP * g;
+    st = st > cap ? cap : st < -cap ? -cap : st;
+    if (getenv("HH_HERO_TURN_TRACE") && fabsf(d) > 0.02f)
+        fprintf(stderr, "[turn] Aktion: noch %.0f Grad, Schritt %.1f\n", d * 57.2958f, st * 57.2958f);
+    s_steer += (0.0f - s_steer) * (STEER_RATE * g > 1.0f ? 1.0f : STEER_RATE * g);
+    return remainderf(cur_yaw + st, 2.0f * (float)M_PI);
+}
+
 float hero_turn_lean_tick(float fwd, float run, float action, float g)
 {
     static int on = -1;

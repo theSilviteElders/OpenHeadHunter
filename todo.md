@@ -80749,3 +80749,11 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen** (Index 16, `HH_FORCE_IN_PLAY=0`): Greywolf geht 237 und läuft 473 u/s (Laufanteil 0,55 bei Tempo 1,55).
 - **Nicht gelaufen:** Ramirez und Adam2 gingen im Test nicht.
 - **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.
+
+## (1854) Rollen und Hinhocken drehen weiter zur gemerkten Richtung (0x8c10997c..0x8c109a62)
+
+- **ROM:** Läuft Clip 24, 37 oder 38 (Hocke, Rolle seitwärts/vorwärts) ohne Wandkontakt, dreht der Körper weiter zu `ctx+0x388`: 0,32 des Rests je Takt, höchstens 15°. Mit Waffe oben und Ziel ist das die Zielrichtung.
+- **Vorher:** Der Port vergaß die Richtung beim Beginn der Rolle; wer beim Drehen rollte, rollte schräg.
+- **Gebaut:** `hero_turn_action_tick()`. `HH_ROLL_TURN_OLD=1` = alt.
+- **Gemessen** (Index 22, Stick 90° zur Blickrichtung, Rolle nach 6 Bildern): Gier geht während der Rolle von 136 auf 90°, alt bleibt sie bei 136.
+- **Regression:** Index 11, 15, 27 je 50 s ohne Absturz.

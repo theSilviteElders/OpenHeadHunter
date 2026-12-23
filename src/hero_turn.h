@@ -61,6 +61,15 @@ float hero_turn_forward_cap(void);
  * next tick adopts the hero's yaw as the target. */
 void hero_turn_reset(void);
 
+/* (1854) while he crouches down, gets up or rolls (clips 24, 37, 38 with a weight,
+ * no wall contact) the body goes on turning to the REMEMBERED direction
+ * ctx+0x388 -- with a lock and the gun up to the target -- by 0.32 of the rest a
+ * tick, at most 15 degrees (0x8c10997c..0x8c109a62).  So a roll begun in the
+ * middle of a turn ends up where the stick pointed.  HH_ROLL_TURN_OLD=1 = alt.
+ * Returns the new yaw; steer decays as with no turn of his own. */
+int   hero_turn_action_on(void);
+float hero_turn_action_tick(float cur_yaw, int locked, float lock_yaw, float g);
+
 /* (1848) HE LEANS INTO THE BEND, ctx+0x90 (0x8c109e8a..0x8c10a08e): while the
  * forward value ctx+0xe4 is over 0.7,
  *   target = steer * 5 deg * (fwd - 0.7) / 0.3 * (1 + 1.5 * run) * (1 - body

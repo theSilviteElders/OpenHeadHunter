@@ -17351,10 +17351,10 @@ void asb_enemy_tick(void)
             if (every < 0) { const char *v = getenv("HH_ENEMY_POS_EVERY"); every = v ? atoi(v) : 0; }
             int fr = (int)kmyGetFrameCount();   /* (1531) was counted by enemy 0 alone: held/dead -> silent */
             if (every > 0 && fr % every == 0)
-                fprintf(stderr, "[enemypos] Bild %d Gegner %d (%.0f, %.0f, %.0f) Gier %.2f Blende %.2f/%d Clip %s Tempo %.1f\n", fr, i,
+                fprintf(stderr, "[enemypos] Bild %d Gegner %d (%.0f, %.0f, %.0f) Gier %.2f Blende %.2f/%d Clip %s Tempo %.1f Ziel %d Punkt %d/%d Sicht %d%d%d\n", fr, i,
                         o->pos[0], o->pos[1], o->pos[2], o->rot[1], o->blend_alpha, o->anim ? o->anim->clip_count : 0,
                         (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? o->anim->clips[o->anim_clip].name : "-",
-                        asb_enemy_gait_speed(e, o));
+                        asb_enemy_gait_speed(e, o), e->dir.goal, e->ap, e->ap_step, e->los_cached, e->sphere_cached, e->fire_line);
         }
         if (e->stealth_wait > 0 && !e->dead) {           /* (1574) Zustand 0x16 */
             /* (1767) FUN_8c0fb6f0 0x8c0fcb04..0x8c0fcb98: class 0, clip 0x26 --

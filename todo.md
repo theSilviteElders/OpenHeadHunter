@@ -80477,3 +80477,12 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Gemessen:** Katalog 29, 676 Schüsse: 4 Mal „sieht Jack, aber die Waffe nicht“, jeweils nur ein Raster lang, danach geht der Kampf weiter. In 20 ändert sich nichts (134 Schüsse in beiden Armen), in 12 und 22 kam der Fall nicht vor. Regression 11/12/15/16/27/32/47/52 err=0 (52 = S14_FA hat keine `.ASW`, wie zuvor).
 - **Port-Näherungen:** Der Port rechnet Sicht und Schusslinie im selben Raster. Höhenbezug ist der Boden unter dem Gegner (`ai+0x50` so gelesen).
 - **Nicht gebaut:** `+0x4ca0`/`+0x4ca4` (ein Kamerad steht in der Schusslinie, `FUN_8c05b92a`): Das ROM weicht dann über `FUN_8c01f7c0` aus.
+
+## (1825) Vergleichslauf zu (1818)–(1824): keine Hänger; Gegner bewegen sich im Kampf mehr
+
+- **Verfahren:** Binary vor (1818) gegen den neuen Stand, `HH_GOD=1 HH_ENEMY_POS_EVERY=60`, bis Bild ≈ 7000. Die Spur `[enemypos]` nennt jetzt auch Ziel, Deckungspunkt/Schritt und Sicht/Kugel/Schusslinie.
+- **Katalog 20 (nur Patrouille):** alle fünf Gegner legen in beiden Ständen denselben Weg zurück (0/2939/3532).
+- **Katalog 29 (Kampf):** Gegner 1 legt 13 067 statt 3 005 zurück. Das ist keine Streuung (altes Binary mit leicht versetztem Jack: 2 480–6 574); mit allen neuen Schaltern auf „alt“ kommt genau das alte Ergebnis heraus.
+  - Allein wirken das stehende Drehziel (1818) und die Laufausrichtung (1821), Schusslinie und Waffenhöhe dagegen kaum.
+  - Der Mehrweg ist Laufen in FindHero (Ziel 1) und Alerted (Ziel 19), nachdem der Gegner Jack verloren hat, dazu Seitwärtsgänge zwischen Deckungspunkten. Danach steht er wieder mit Sicht und Schusslinie im Angriff.
+- **Offen:** Wird nur eine der beiden Änderungen eingeschaltet, pendelt Gegner 1 lange zwischen Ziel 1 und 19 (der Kamerad alarmiert ihn immer wieder), ohne den stehenden Jack zu finden. Ob das Original das auch tut, ist nicht geprüft.

@@ -81122,3 +81122,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** Versionszaehler `g_gbsp_version` statt Adresse.
 - **Geprueft:** Zaehlprobe ueber neun Motorradlevel: in 1 von 7 Neubauten haette die alte Pruefung den freigegebenen Baum benutzt. Der ASan-Absturz selbst liess sich nicht wiederholen (haengt an der Speichervergabe), der Originallauf ist mit der Korrektur sauber.
 - **Merke:** dritter Fall nach FindHero (1884): eine Adresse ist kein Kennzeichen fuer "neues Level".
+
+## (1897) Offene Fenster ueberleben den Levelwechsel nicht mehr
+
+- **Gefunden** beim Durchsuchen aller Modul-Zustaende: Dialogbox (Modus 10), Auswahlmenue (8), Kartenleser (0x10), Bank-Terminal und Fokusfolge hatten keinen Abbau. Auf der DC sind das verschachtelte Schleifen, ein Levelwechsel darin ist unmoeglich.
+- **Folge:** Eine offene Box kam ins neue Level mit und sperrte es, bis man sie wegdrueckte; eine Fokusfolge haette Tueren des alten Levels im neuen zurueckgedreht.
+- **Gebaut:** `*_level_reset()` in `asb_sleep_mode_reset()`, zuletzt `game_mode_stack_clear()` mit Meldung `[mode] ... ueberlebte sein Level`. `HH_MODE_LEAK_OLD=1` = alt.
+- **Gemessen** (`HH_MSGBOX_TEST=60`, Wechsel bei 100): alt zu in Bild 307 (Taste), neu in Bild 99. Fokusfolge: `HH_FOCUS_TEST` loeste in HQ_1 nichts aus, also nur gelesen, nicht gemessen; Auswahlmenue, Kartenleser und Terminal ebenso.
+- Wandposen (`hero_poses_from_hero`) haengen jetzt an Level und Adresse, nicht nur an der Adresse. Durchgesehen und in Ordnung: `asb_level_script_slot`, `g_lead_obj`, `g_rider`, `g_blip_object_seen`.

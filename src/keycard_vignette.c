@@ -120,3 +120,12 @@ int keycard_vignette_start(struct asb_script *s, int icon, int obj_a, int obj_b)
 
 /* (1881) the script is about to be freed */
 void keycard_vignette_forget_script(const struct asb_script *s) { if (g_kv.waiter == s) g_kv.waiter = NULL; }
+
+/* (1897) the level goes away during the vignette */
+void keycard_vignette_level_reset(void)
+{
+    if (!g_kv.active) return;
+    if (g_kv.mode_handle) game_mode_pop(g_kv.mode_handle);
+    g_kv.mode_handle = 0; g_kv.active = 0; g_kv.waiter = NULL;
+    player_control_set(1);
+}

@@ -247,3 +247,6 @@ void choice_menu_init(void)
 
 /* (1881) the script is about to be freed */
 void choice_menu_forget_script(const struct asb_script *s) { if (g_cm.waiter == s) g_cm.waiter = NULL; }
+
+/* (1897) the level goes away under the open menu */
+void choice_menu_level_reset(void) { cm_finish(0, "Levelwechsel"); }

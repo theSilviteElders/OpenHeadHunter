@@ -71,6 +71,18 @@ void game_mode_pop(int handle)
     s_gm_depth--;
 }
 
+/* (1897) No mode outlives its level: on the DC these are nested loops, so none
+ * can be open when the level changes.  What is left here is a forgotten one. */
+int game_mode_stack_clear(void)
+{
+    int n = 0;
+    while (s_gm_depth > 0) {
+        fprintf(stderr, "[mode] Modus %d ueberlebte sein Level -- abgebaut\n", s_gm_stack[s_gm_depth - 1].mode);
+        game_mode_pop(s_gm_stack[s_gm_depth - 1].handle); n++;
+    }
+    return n;
+}
+
 unsigned game_mode_tick_flags(int mode)
 {
     if (mode < 0 || mode >= 32) return 0xffff;   /* an unknown mode gates nothing */

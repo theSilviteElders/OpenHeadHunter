@@ -161,6 +161,7 @@ static int hh_aim_test_now(void)
  * 16 STRAFE_RIGHT, reversed for the left -- JACK.AAD has no STRAFE_LEFT;
  * straight back WALK reversed.  HH_JACK_STRAFE=0 = alt. */
 static float jack_strafe_dir[2];
+static unsigned s_level_serial;      /* (1897) +1 with every level that ends */
 static void hero_level_reset(void);
 void acm_play_stop(void);
 static int g_level_main_script = -1;   /* (1880) the level's own .ASB among g_level_scripts, -1 = the only one */
@@ -3141,7 +3142,8 @@ static int level_scene_update(float dt)
                     static const char *const k_wall_poses[4] = { "STANDWALLLEFT", "STANDWALLRIGHT",
                                                                  "CROUCHSTANDWALLLEFT", "CROUCHSTANDWALLRIGHT" };
                     static const void *loaded = NULL;   /* (1736) je Figur, nicht je Programmlauf */
-                    if (loaded != (const void *)player->anim) { loaded = player->anim;
+                    static unsigned loaded_in = ~0u;    /* (1897) the next level's clips may lie at the same address */
+                    if (loaded != (const void *)player->anim || loaded_in != s_level_serial) { loaded = player->anim; loaded_in = s_level_serial;
                         fprintf(stderr, "[hero_wall] Wandposen aus HERO: %d von 4\n", hero_poses_from_hero(player, k_wall_poses, 4)); }
                     edge = k_wall_poses[(ws == -1 ? 0 : 1) + (cr ? 2 : 0)];
                 }
@@ -4504,6 +4506,8 @@ static void level_scene_shutdown(void)
     camera_set_path_hook(NULL);
     objman_clear(objman_get_global()); asb_set_player_slot(-1);
     asb_manager_clear(&g_level_scripts);
+    s_level_serial++;
+    if (!getenv("HH_MODE_LEAK_OLD")) { extern int game_mode_stack_clear(void); game_mode_stack_clear(); }   /* (1897) */
     level_inited = 0;
 }
 

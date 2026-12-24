@@ -28420,6 +28420,14 @@ void asb_sleep_mode_tick(void)
 /* Beim Levelwechsel: die Skripte sind weg, ihre Eintraege auch. */
 void asb_sleep_mode_reset(void)
 {
+    if (!getenv("HH_MODE_LEAK_OLD")) {      /* (1897) boxes, menus and the focus run end with their level */
+        extern void choice_menu_level_reset(void), bankhack_ui_level_reset(void), keycard_vignette_level_reset(void);
+        choice_menu_level_reset(); bankhack_ui_level_reset(); keycard_vignette_level_reset();
+        if (ui_text_message_box_active()) ui_text_dismiss_message_box();
+        g_modal_waiter_count = 0;
+        asb_modal_panel_down();
+        g_focus_step = -1; g_focus_count = 0; g_focus_door_count = 0; g_focus_icon = -1; g_focus_prev_cam = -1; g_focus_waiter = NULL;
+    }
     while (s_sleeper_n > 0) game_mode_pop(s_sleepers[--s_sleeper_n].handle);
     /* (857) eine beim Levelwechsel offene Fokusfolge ebenso */
     if (g_focus_mode_handle) { game_mode_pop(g_focus_mode_handle); g_focus_mode_handle = 0; }

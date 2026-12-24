@@ -507,3 +507,6 @@ void bankhack_ui_init(void)
 
 /* (1881) the script is about to be freed */
 void bankhack_ui_forget_script(const struct asb_script *s) { if (g_ui.waiter == s) g_ui.waiter = NULL; }
+
+/* (1897) the level goes away under the open terminal */
+void bankhack_ui_level_reset(void) { bh_finish(0, "Levelwechsel"); }

@@ -81112,5 +81112,13 @@ Punkt 4 (Tod) ist (1858).
 - **Ursache:** Der Durchlauf waehrend des Ladens (`level_reload_scripts`) fuehrte die Skripte nur aus, wenn das Bild gerade einen 30-Hz-Takt wert war, bei 60 Bildern/s also bei jedem zweiten Laden. Dann liefen Init **und** Ereignis 7 vor Registratur-Start und Checkpoint. Das steckt auch hinter Teilen von (1886)/(1887).
 - **ROM:** `FUN_8c0954b4`: Archiv, Init-Handler, Checkpoint, Ereignis 7.
 - **Gebaut:** `asb_manager_execute_loading()`: waehrend des Ladens laufen keine Skripte, der erste regulaere Durchlauf haelt die Reihenfolge. `HH_LOAD_RUN_OLD=1` = alt.
-- **Geprueft:** in allen vier Levelketten der Disc 1 dieselbe Folge; Ankunft in allen Leveln beider Discs ohne Sturz (ausser `BEACHAREA`; Motorradlizenzen setzt das Skript um); Objektstand bei Wechsel in geradem und ungeradem Bild gleich (HQ_3 0, Bank 7 Gegnerlagen); Laden und Continue 0 Abweichungen; erstes Bild schwarz; Regression 11, 15, 20, 27; ASan ohne Meldung.
+- **Geprueft:** in allen vier Levelketten der Disc 1 dieselbe Folge; Ankunft in allen Leveln beider Discs ohne Sturz (ausser `BEACHAREA`; Motorradlizenzen setzt das Skript um); Objektstand bei Wechsel in geradem und ungeradem Bild gleich (HQ_3 0, Bank 7 Gegnerlagen); Laden und Continue 0 Abweichungen; erstes Bild schwarz; Regression 11, 15, 20, 27; ASan fand dabei (1896).
 - **Neues Spiel** nach einem gespielten Spiel: 0 von 71 Objekten verschieden, Flaggen und Inventar zurueckgesetzt. Die Ortszeile (0x8c24766c) behaelt den alten Namen bis zum naechsten API[237]; ob das ROM sie leert, ist nicht geklaert.
+
+## (1896) Motorradraeder rechneten mit dem Bodenbaum des vorigen Levels
+
+- **Gefunden** mit ASan (Kette Saat 78, `S36_AP_OUT`): `bike_profile.c` las freigegebenen Speicher.
+- **Ursache:** `asw_wheel_ground()` haelt eine Kopie des GBSP-Baums und erkannte ein neues Level an Adresse und Groesse. Alle `AP_OUT`-Level benutzen `F_HILLS.ASW`, die Groesse ist gleich, die Adresse kommt oft wieder.
+- **Gebaut:** Versionszaehler `g_gbsp_version` statt Adresse.
+- **Geprueft:** Zaehlprobe ueber neun Motorradlevel: in 1 von 7 Neubauten haette die alte Pruefung den freigegebenen Baum benutzt. Der ASan-Absturz selbst liess sich nicht wiederholen (haengt an der Speichervergabe), der Originallauf ist mit der Korrektur sauber.
+- **Merke:** dritter Fall nach FindHero (1884): eine Adresse ist kein Kennzeichen fuer "neues Level".

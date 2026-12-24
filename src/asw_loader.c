@@ -2225,6 +2225,7 @@ static int            g_ground_count;
  * else +0x14 (left); a leaf (+0xc != -1) lists ground-triangle indices. */
 typedef struct { float p[3]; uint16_t left, right; int leaf, start, count; } GbspNode;
 static GbspNode *g_gbsp_nodes;
+static unsigned g_gbsp_version;     /* (1896) +1 with every tree: the next one may lie at the same address */
 static int       g_gbsp_node_count;
 static uint16_t *g_gbsp_refs;
 static int       g_gbsp_ref_count;
@@ -2816,7 +2817,7 @@ void asw_ground_tris_reset(void)
 {
     free(g_ground_tris);
     g_ground_tris = NULL;
-    free(g_gbsp_nodes); g_gbsp_nodes = NULL; g_gbsp_node_count = 0;
+    free(g_gbsp_nodes); g_gbsp_nodes = NULL; g_gbsp_node_count = 0; g_gbsp_version++;
     free(g_gbsp_refs);  g_gbsp_refs = NULL;  g_gbsp_ref_count = 0;
     g_ground_count = 0;
 }
@@ -2867,7 +2868,7 @@ static int ground_probe_core(float x, float y_from, float z, float *out_y, int *
                              float out_normal[3], const uint16_t *list, int list_n);
 /* (1306) the bike wheel's ground (FUN_8c0f9058) on the port's GBSP tree */
 #include "bike_profile.h"
-static BpNode *g_bp_nodes; static int g_bp_count; static const GbspNode *g_bp_src;
+static BpNode *g_bp_nodes; static int g_bp_count; static unsigned g_bp_version;
 static int bp_tri(int tri, float v[3][3], int *surface, void *ctx)
 {
     (void)ctx;
@@ -2880,7 +2881,7 @@ int asw_gbsp_loaded(void) { return g_gbsp_nodes && g_gbsp_node_count > 0 && g_gb
 float asw_wheel_ground(const float axis[3], const float P[3], float r, int *surface)
 {
     if (!g_gbsp_nodes || g_gbsp_node_count <= 0 || !g_gbsp_refs) return -9999999.0f;
-    if (g_bp_src != g_gbsp_nodes || g_bp_count != g_gbsp_node_count) {
+    if (!g_bp_nodes || g_bp_version != g_gbsp_version || g_bp_count != g_gbsp_node_count) {
         free(g_bp_nodes);
         g_bp_nodes = calloc((size_t)g_gbsp_node_count, sizeof(BpNode));
         if (!g_bp_nodes) return -9999999.0f;
@@ -2891,7 +2892,7 @@ float asw_wheel_ground(const float axis[3], const float P[3], float r, int *surf
             b->count = n->leaf ? n->count : -1;
             b->tris = n->leaf ? g_gbsp_refs + n->start : NULL;
         }
-        g_bp_src = g_gbsp_nodes; g_bp_count = g_gbsp_node_count;
+        g_bp_version = g_gbsp_version; g_bp_count = g_gbsp_node_count;
     }
     BpProfile prof;
     float h = bprof_ground(g_bp_nodes, g_bp_count, bp_tri, NULL, axis, P, r, &prof);
@@ -4055,7 +4056,7 @@ int asw_load(const char *path, ObjectManager *mgr)
             // Dynamically allocated stack (node_count can exceed 50000 for large levels)
             int *gbsp_stack = (int *)malloc((size_t)node_count * sizeof(int));
             int sp = 0;
-            free(g_gbsp_nodes); free(g_gbsp_refs);
+            free(g_gbsp_nodes); free(g_gbsp_refs); g_gbsp_version++;
             g_gbsp_nodes = (GbspNode *)calloc(node_count ? node_count : 1, sizeof(GbspNode));
             g_gbsp_node_count = node_count; g_gbsp_refs = NULL; g_gbsp_ref_count = 0;
             /* (1407) FUN_8c0bc3c0: `node[count-1] + 0xc = 0` VOR dem Einlesen --

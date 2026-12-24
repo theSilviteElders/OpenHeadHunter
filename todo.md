@@ -80986,6 +80986,7 @@ Punkt 4 (Tod) ist (1858).
 - Mit Sterben und Continue (Index 20, 24) und auf Disc 2 (Index 68) keine Meldung.
 - Disc 2, `LICENCE_AA02`: Start neben dem Boden nach Retry, behoben mit (1880).
 - Drehsprung 62 Grad (Index 24, Saat 72, Bild 4573): Spaehen beginnt, waehrend er sich noch zur Wand dreht. **Original:** 0x8c109b7e setzt die Gier dort hart.
+- **Nachgelesen (24.12.):** `FUN_8c044e1c` fuehrt die Kugel von ctx+0x34 nach obj+8 + Versatz - 20, schreibt das Ergebnis nach ctx+0x34 und setzt obj+8 = Ergebnis - Versatz. Waechst der Versatz gegen eine Wand, schiebt es die Huefte also zurueck, genau wie im Port. Einen Schutz am Gelaender gibt es im ROM **nicht**; die Sicherung ist eine bewusste Abweichung.
 
 ## (1880) VR-Lizenzen: Retry und PLAY AGAIN setzen an Ort und Stelle zurueck
 
@@ -81130,3 +81131,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `*_level_reset()` in `asb_sleep_mode_reset()`, zuletzt `game_mode_stack_clear()` mit Meldung `[mode] ... ueberlebte sein Level`. `HH_MODE_LEAK_OLD=1` = alt.
 - **Gemessen** (`HH_MSGBOX_TEST=60`, Wechsel bei 100): alt zu in Bild 307 (Taste), neu in Bild 99. Fokusfolge: `HH_FOCUS_TEST` loeste in HQ_1 nichts aus, also nur gelesen, nicht gemessen; Auswahlmenue, Kartenleser und Terminal ebenso.
 - Wandposen (`hero_poses_from_hero`) haengen jetzt an Level und Adresse, nicht nur an der Adresse. Durchgesehen und in Ordnung: `asb_level_script_slot`, `g_lead_obj`, `g_rider`, `g_blip_object_seen`.
+
+## (1898) Continue gegen Adam2 und Adam3 geprüft, Boss-Felder folgen dem ROM
+
+- **Gebaut:** `asb_enemy_reset_transients()` setzt auch die eigenen Felder der Bosse zurück (`ad_*`, `gl_*`, `gw_*`, `a1_w`), wie `FUN_8c056dd8` mit ai+0xb0/+0xbc. `HH_BOSS_RESET_OLD=1` = alt. **Kein sichtbarer Fehler vorher:** Vermutung „Adam3 gleitet nach Continue“ gemessen und widerlegt, alt und neu laufen gleich.
+- **Adam2 mit zerschossener Panzerung** (Index 63, `HH_SHOOT_TEST=60:Armor_Body HH_SHOOT_N=400`): nach 118 Treffern weg, nach Continue alle acht Teile zurück, nach weiteren 118 Treffern wieder weg.
+- **Tod gegen Adam3** (`HH_KILL_ENEMY=200:0`): Continue beginnt wieder mit Adam2, 0 von 76 Objekten anders als beim ersten Betreten.
+- **Merke:** Auf dem Game-Over-Bild (Modus 28) steht die Gegner-KI still. `HH_DIE_TEST_PICK` muss rund 180 Bilder nach „game over“ liegen, vorher nimmt das Menü nichts an.
+- Adam1 (Index 59) steht im Direktstart nur da (Ziel 0), der Vergleich dort sagt nichts.

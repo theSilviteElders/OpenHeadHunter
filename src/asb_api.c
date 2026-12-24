@@ -35146,6 +35146,17 @@ static void asb_enemy_reset_transients(AsbEnemySpawn *e, const float pos[3])
     R(fire_frame); R(aim_height); R(aim_el_raw); R(aim_el_mid); R(aim_el); R(aim_layered); R(wig_walk); R(wig_run); R(wig_phase); R(flinch_on); R(flinch_up); R(flinch_w);
     R(ov_on); R(ov_n); R(ov_frame); R(ov_n_out); R(ov_w); R(ov_rate); R(other_w); R(other_idx); R(hit_pellets); R(other_cancel);
     R(turn_t); R(turn_last); R(turn_ph); R(turn_init); R(turn_walking); R(focus_on); R(focus_hero); R(focus_pt_on); R(focus_pt); R(focus_prev); R(fire_wait_seen); R(aim_acc);
+    /* (1898) The bosses' own fields.  FUN_8c056dd8 zeroes ai+0xb0/+0xbc (Adam2's
+     * raised arm) and rebuilds the goal.  No visible fault was found with them
+     * kept (the goal-0 ticks after the reset cleared the gait and the beam);
+     * this only follows the ROM.  HH_BOSS_RESET_OLD=1 = alt. */
+    if (!getenv("HH_BOSS_RESET_OLD")) {
+        R(ad_state); R(ad_weapon); R(ad_frame); R(ad_n); R(ad_fresh); R(ad_goal); R(ad_b); R(ad_w); R(ad_low); R(ad_yaw); R(ad_sweep); R(ad_clip);
+        R(gl_state); R(gl_ticks); R(gl_hitf); R(gl_gait); R(gl_fresh); R(a1_w);
+        R(gw_ap); R(gw_stage); R(gw_ticks); R(gw_strafe); R(gw_charge);
+        e->a1_px = pos[0]; e->a1_pz = pos[2];
+        if (e->behaviour == 5 && ad2_on()) ad2_stop(e->object);
+    }
 #undef R
     /* FUN_8c05b8a0(+0x4c9c, 1): ai+0x74 = +0x318 = +0x7c, so he turns from there */
     e->yaw_cur = e->yaw_mid = e->yaw_out = e->yaw_tgt = e->home_yaw;

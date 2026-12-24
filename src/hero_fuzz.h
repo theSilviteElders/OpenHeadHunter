@@ -11,4 +11,5 @@ void hero_watch_tick(const struct GameObject *hero, int sim);
 /* the same for the enemies, HH_ENEMY_WATCH=1 (on with HH_FUZZ) */
 void enemy_watch_tick(int sim);
 void enemy_watch_reset(void);
+void obj_dump_tick(void);
 #endif

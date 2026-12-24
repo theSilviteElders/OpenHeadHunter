@@ -2872,7 +2872,7 @@ static int level_scene_update(float dt)
                 fr++;
                 int f; float gx, gy, gz, gyaw = 0.0f;
                 if (e && !done && sscanf(e, "%d:%f:%f:%f:%f", &f, &gx, &gy, &gz, &gyaw) >= 4 && fr >= f) {
-                    done = 1;
+                    e = strchr(e, ';'); if (e) e++; else done = 1;      /* several: "<frame>:...;<frame>:..." */
                     obj_set_pos(player, gx, gy, gz);
                     player->rot[1] = gyaw;
                     hero_turn_reset();                  /* (792) a teleport: forget the turn target */
@@ -3303,6 +3303,7 @@ static int level_scene_update(float dt)
             }
 
             enemy_watch_tick(hero_sim);
+            obj_dump_tick();
             hero_watch_tick(player, hero_sim);  /* (1876) HH_FUZZ / HH_HERO_WATCH */
             hero_trace_tick(player, hero_sim);   /* (738) wer versetzt den Helden? */
 

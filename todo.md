@@ -81082,3 +81082,12 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** Kopie jedes Gegners direkt nach dem Spawn (`g_enemy_fresh`), daraus kommen die fluechtigen Felder zurueck (`asb_enemy_reset_transients()`). Unberuehrt: Klasse, Profil, Pfade, Wachposten, Bosszustaende. `HH_ENEMY_TRANSIENTS_OLD=1` = alt. Gilt fuer Continue, API[170]/[171], Nachschub und VR-Retry.
 - **Gemessen** (erste 40 Bilder nach Continue gegen frisches Level, 16 Level beider Discs): gleich bis auf Abzweigungen, die gewuerfelt werden. `S48_HQ_2`, `SXX_LAB_FOYER`, `SXX_LAB_OUTDOOR`: Lauf ohne Continue, nicht verglichen.
 - **Offen:** Bosszustaende (Greywolf, Adam) nach Continue nicht verglichen.
+
+## (1892) Schiebekisten aus einem frueheren Level
+
+- **Gefunden** mit `HH_OBJ_DUMP` (Zustand aller Objekte, Continue gegen frisches Level): In den Sewers standen `holder06..08` nach Continue bei (-12122, 54, -553), dem Kistenplatz aus HQ_1.
+- **Ursache:** Die Kistentabelle ueberlebte den Levelwechsel. `push_grid_restore()` stellte beim Continue die alten Kisten zurueck und versetzte dabei die Objekte des neuen Levels in denselben Speicherplaetzen.
+- **ROM:** `FUN_8c048918`/`FUN_8c048984` leeren sie im Levelstart `FUN_8c094e6c`.
+- **Gebaut:** `push_grid_reset()` in `asb_level_tables_reset()`.
+- **Bosse nach Continue:** Greywolf (HQ_4) und Adam1 (Disc 2, Index 59) beginnen den Kampf vollstaendig neu; Spinnen werden abgeraeumt.
+- `HH_HERO_GOTO` nimmt mehrere Ziele mit `;`.

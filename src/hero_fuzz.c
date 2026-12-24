@@ -205,3 +205,20 @@ void enemy_watch_tick(int sim)
         w->o = o; w->x = o->pos[0]; w->y = o->pos[1]; w->z = o->pos[2]; w->t = o->anim_time; w->clip = o->anim_clip; w->dead = dead;
     }
 }
+
+/* HH_OBJ_DUMP=<frame>[,<frame>...]: every object of the level, for comparing
+ * a Continue with a fresh level. */
+void obj_dump_tick(void)
+{
+    static const char *e = NULL; static int parsed = 0;
+    if (!parsed) { parsed = 1; e = getenv("HH_OBJ_DUMP"); }
+    if (!e || (long)kmyGetFrameCount() < atol(e)) return;
+    ObjectManager *om = objman_get_global();
+    for (int i = 0; om && i < om->count; i++) {
+        const GameObject *o = om->slots[i];
+        if (!o) continue;
+        fprintf(stderr, "[obj] %u %d '%s' (%.0f, %.0f, %.0f) (%.2f, %.2f, %.2f) flags %x mode %d clip %d\n", (unsigned)atol(e), i, o->name,
+                o->pos[0], o->pos[1], o->pos[2], o->rot[0], o->rot[1], o->rot[2], (unsigned)o->flags, o->render_mode, o->anim ? o->anim_clip : -1);
+    }
+    e = strchr(e, ','); if (e) e++;
+}

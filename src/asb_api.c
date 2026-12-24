@@ -35081,6 +35081,10 @@ void asb_level_tables_reset(void)
     for (int i = 0; i < ASB_MAX_TRIGGER_GRIDS; i++)
         if (g_trigger_grid_loaded[i]) { act_free(&g_trigger_grids[i]); g_trigger_grid_loaded[i] = 0; }
     g_asb_scripted_anchor_valid = 0; g_asb_player_anchored = 0;
+    /* (1892) FUN_8c048918 / FUN_8c048984: the push grids.  Continue lays every
+     * crate back on its start cell, so HQ_1's crates moved whatever object of
+     * the Sewers had taken their slots. */
+    push_grid_reset();
     g_fh_agd = NULL; g_fh_path = -1;               /* level_agd_file() is one address for every level */
     free(g_actionpoints); g_actionpoints = NULL;
     g_actionpoint_count = g_actionpoint_capacity = 0;

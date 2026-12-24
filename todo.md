@@ -81039,3 +81039,17 @@ Punkt 4 (Tod) ist (1858).
 - **Geprueft:** Ketten ueber beide Discs, eine davon im ASan-Bau, ohne Absturz und ohne Meldung.
 - **Regression** (1884)/(1885): Index 11, 15, 20, 27 je 50 s ohne Absturz.
 - **Offen:** `S52_BOMB_SEWER_2`, Gegner 0 geraet im Gefecht (Zufallstasten, Saat 801) bei (8090, 23000) an eine Stelle ohne Bodendreieck und springt einmal um 291 nach oben. Ohne Zufallstasten nicht beobachtet, alter Stand gleich.
+
+## (1886) Ankunft genau auf dem Boden
+
+- **ROM:** `FUN_8c10bf4c` schreibt die gelotete Hoehe selbst (ctx+0x6c, ctx+0x60 = Boden + 80). Der Port setzte Jack 50 darueber; verpasste das Einrasten den ersten Takt, begann das Level mit der Fallanimation.
+- **Gebaut:** `asb_spawn_lift()`; `HH_SPAWN_DROP=1` = alt.
+
+## (1887) Startplatz nach einem Levelwechsel
+
+- **Fehler:** Ohne vorgegebenen Eingang (API[234]) wurde der Startplatz aus der Szenenregistratur gegen das Kollisionsnetz des **vorigen** Levels geprueft und verworfen. `LICENCE_AA02` nach `LICENCE_A02`: Jack fiel endlos. Die Strassenlevel `AP_OUT` lagen daneben, weil Strassen nicht im `_col`-Netz stehen.
+- **ROM:** Der Levelstart setzt alle Netze auf 0 (`DAT_8c148cbc`, `8c148cb8`, `8c148ce0`..`ce8`, `8c148cc0`..`cdc`), der Eintrag gilt ohne Pruefung.
+- **Gebaut:** Netze, Raster und Anker in `asb_level_tables_reset()`; der Registratur-Start gilt auch, wenn GBSP-Boden darunter liegt (Abstand unter 400).
+- **Geprueft:** Ankunft in allen Leveln beider Discs nach einem Wechsel (Ketten zu 70 Bildern): vorher ueber 20 mit Sturz oder Absacken, nachher `BEACHAREA` (kein Storylevel) und `S83_BA` (626 -> 754, nicht untersucht). Die Motorradlizenzen setzt das Skript selbst aufs Startfeld. Vorgegebene Eingaenge behalten Vorrang. ASan ohne Meldung. Regression 11, 15, 20, 27 ohne Absturz.
+- **Verfahren:** feste Bildzeit + gleiche Zufallsfolge, also laeuft ein Level nach jeder Vorgeschichte gleich ab; `[hero]`/`[enemypos]` je Bild vergleichen. HQ_3, Bank, Sewers, GS nach einem Gefecht im Vorlevel gleich bis auf Blickpruefungen um ein Bild; HQ_1 weicht bei Leerlaufgesten ab (haengt an der Vorlaufdauer, nicht am Vorlevel).
+- `HH_FUZZ=<Saat>:<ab>:<bis>` laesst ab `<bis>` los. Testlaeufe mit `max_fps=0` sind fuenfmal so schnell.

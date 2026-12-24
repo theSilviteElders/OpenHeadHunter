@@ -39,13 +39,14 @@ static float s_x, s_y;
 
 int hero_fuzz_pad(long frame, float *lx, float *ly, float *tl, float *tr, uint32_t *buttons)
 {
-    static int on = -1; static long from = 700;
+    static int on = -1; static long from = 700; static long upto = 0;
     if (on < 0) {
         const char *e = getenv("HH_FUZZ"); long seed = 0;
-        on = e && sscanf(e, "%ld:%ld", &seed, &from) >= 1;
+        on = e && sscanf(e, "%ld:%ld:%ld", &seed, &from, &upto) >= 1;      /* third value: hands off from there */
         s_rng = (uint32_t)seed * 2654435761u + 1u;
     }
     if (!on || frame < from) return 0;
+    if (upto > 0 && frame >= upto) { *lx = *ly = *tl = *tr = 0.0f; *buttons = 0; memset(s_on, 0, sizeof s_on); return 1; }
     /* how often each control is held, in percent, and for how many frames */
     static const int pct[C_N] = { 70, 30, 45, 35, 15, 10, 12, 6 };
     static const int len[C_N] = { 60, 40, 70,  8,  6, 30,  8, 6 };

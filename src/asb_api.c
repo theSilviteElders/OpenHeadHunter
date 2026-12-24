@@ -2458,7 +2458,11 @@ void asb_apply_registry_spawn(const char *archive_name)
             how = "the loaded .ACT has no upward-facing polygon";
         } else {
             float d = sqrtf(d2);
-            if (d > LEVEL_SPAWN_MAX_FLOOR_DIST) {
+            /* (1887) the roads of the AP_OUT levels are not in _col but in the
+             * .ASW's own ground list, the one the arrival is probed against */
+            float gy; int surf = 0;
+            if (d > LEVEL_SPAWN_MAX_FLOOR_DIST &&
+                !(asw_ground_probe(r->x, r->y, r->z, &gy, &surf) && fabsf(gy - r->y) < 400.0f)) {
                 fprintf(stderr, "[asb] registry spawn: '%s' default is %.0f units "
                                 "from any floor -- not used\n", level, d);
                 return;
@@ -2492,6 +2496,17 @@ void asb_apply_registry_spawn(const char *archive_name)
         spawn_arrival_camera(player->pos, player->rot[1], r->camera_slot);
         entry_record(player->pos, player->rot[1], r->camera_slot);   /* (1791) */
     }
+}
+
+/* (1886) FUN_8c10bf4c writes the probed floor itself (ctx+0x6c = fret, ctx+0x60
+ * = floor + 80): he arrives standing.  The port put him 50 above and let him
+ * drop; when the ground snap missed the first tick he played FALL at every such
+ * arrival.  HH_SPAWN_DROP=1 = alt. */
+static float asb_spawn_lift(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_SPAWN_DROP"); old = (e && e[0] == '1'); }
+    return old ? 50.0f : 0.0f;
 }
 
 static void asb_place_player_on_floor(void)
@@ -2543,7 +2558,7 @@ static void asb_place_player_on_floor(void)
                 fprintf(stderr, "[asb] place_player_on_floor: scripted anchor (%.0f, %.0f, %.0f) -> GBSP ground "
                                 "at Y %.0f (FUN_8c077d9c)\n", cx, sy, cz, gy);
                 g_asb_player_anchored = 1;
-                obj_set_pos(player, cx, gy + 50.0f, cz);
+                obj_set_pos(player, cx, gy + asb_spawn_lift(), cz);
                 player->phys_last_safe_valid = 0;
                 player->phys_vel_y = 0.0f;           /* (1073) no fall carried over the placement */
                 return;
@@ -2570,7 +2585,7 @@ static void asb_place_player_on_floor(void)
             fprintf(stderr, "[asb] place_player_on_floor: scripted anchor (%.0f, %.0f, %.0f) -> floor "
                             "straight below at Y %.0f\n", cx, g_asb_scripted_anchor[1], cz, best_y);
             g_asb_player_anchored = 1;
-            obj_set_pos(player, cx, best_y + 50.0f, cz);
+            obj_set_pos(player, cx, best_y + asb_spawn_lift(), cz);
             player->phys_last_safe_valid = 0;
             player->phys_vel_y = 0.0f;           /* (1073) no fall carried over the placement */
             camera_script_init_behind(0.0f, player->pos, player->rot[1]);
@@ -35040,6 +35055,18 @@ void asb_level_tables_reset(void)
     if (getenv("HH_LEVEL_TABLES_OLD")) return;
     g_asb_room_count = 0; g_asb_current_room = NULL; g_asb_room_snapshot = NULL;
     g_asb_room_selftest_done = 0; g_room_clock = 0.0; g_room_scan_cell = -1;
+    /* (1887) the trees too: DAT_8c148cbc/cb8/ce0..ce8/cc0..cdc = 0, 0x8c235598.. .
+     * asb_apply_registry_spawn() checked the new entrance against the LAST
+     * level's floors and threw it away -- LICENCE_AA02 after LICENCE_A02 had
+     * no start and Jack fell for ever. */
+    if (g_collision_tree_loaded)   { act_free(&g_collision_tree);        g_collision_tree_loaded = 0; }
+    if (g_dec_collision_loaded)    { act_free(&g_dec_collision_tree);    g_dec_collision_loaded = 0; }
+    if (g_camera_collision_loaded) { act_free(&g_camera_collision_tree); g_camera_collision_loaded = 0; }
+    if (g_ambience_zone_loaded)    { act_free(&g_ambience_zone_tree); g_ambience_zone_loaded = 0; }
+    if (g_actionpoint_zone_loaded) { act_free(&g_actionpoint_zone_tree); g_actionpoint_zone_loaded = 0; }
+    for (int i = 0; i < ASB_MAX_TRIGGER_GRIDS; i++)
+        if (g_trigger_grid_loaded[i]) { act_free(&g_trigger_grids[i]); g_trigger_grid_loaded[i] = 0; }
+    g_asb_scripted_anchor_valid = 0; g_asb_player_anchored = 0;
     g_fh_agd = NULL; g_fh_path = -1;               /* level_agd_file() is one address for every level */
     free(g_actionpoints); g_actionpoints = NULL;
     g_actionpoint_count = g_actionpoint_capacity = 0;

@@ -81154,3 +81154,10 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen im Bild** (`HH_PAUSEMENU_FORCE=1 HH_PAUSEMENU_TAB=0 HH_MAP_REVEAL=1`): Sewers, Gier −54° → Spitze rechts unten, alt senkrecht nach unten; HQ_1, Gier 180° → nach oben. Im Flycast nicht verglichen.
 - Nebenbei: `0x8c2305a4` (`FUN_8c052834`/`8c0528b0`/`8c0529e6`/`8c052b88`) ist die Tabelle der Debug-Posts („HERO_POS“, „Rpm, Vrid“), kein Spielinhalt.
 - `S48_HQ_2` (Disc 1!) nach Continue wie frisch: 156 Werte gleich, 1 von 1006 Objekten (gehende Wache) 3 Einheiten weiter. `SXX_LAB_FOYER`/`OUTDOOR` haben keine zu vergleichenden Gegner.
+
+## (1901) Zielkamera: Ausnahme „erste 5 % des Strahls“ entfernt; Nachlesen alter Vermerke
+
+- **ROM** 0x8c0372ae..0x8c0372ee: Jeder Treffer der `_cam`-Abfrage zwischen Held + 100 und Auge zieht das Auge auf den Treffpunkt. Der Port ließ Treffer bei t ≤ 0,05 aus; das stammte von den Torkameras aus (708), die seit (1139) nicht mehr durch diesen Zweig laufen.
+- **Gemessen** (Zählprobe, gezogene Waffe, Zufallstasten, Index 20 und 11): 3900 Abfragen, 28 Treffer, 0 davon im ausgenommenen Bereich. Also ohne sichtbare Wirkung, nur ROM-treu.
+- **Pausenreiter:** `SELECT_frame`/`SELECT_glow` nehmen MAP, ITEM und STAT im ROM immer mit Index 0 (`FUN_8c0854c0`, `FUN_8c087d28`, `FUN_8c08bdec`), der Port stimmt; Kommentar berichtigt.
+- **`S52_BOMB_SEWER_2`, Gegner 0:** Satz-Y 94, Füße −450. Das ist richtig: Dort gibt es nur ein Bodendreieck (23, h −450). Der Sprung um 291 aus (1885) trat in drei weiteren Läufen (Saat 801 zweimal, 804) nicht auf. Offen, nicht reproduzierbar.

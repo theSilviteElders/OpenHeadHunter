@@ -750,7 +750,8 @@ static void car_pick_lane(TrafficCar *c)
     c->lane_off = ((float)lane - (float)(nl - 1) * 0.5f) * width;
 }
 
-/* (1201) Port condition (the DC's spawn check is not read): no new car within
+/* (1201) HH_TRAFFIC_PLACE_OLD=1 only -- the DC's own test is rom_gap_blocked()
+ * below (1591).  Port condition: no new car within
  * 700 of another on the same road and lane -- two cars rolled onto the same
  * point stayed glued together under the follow rule.  Tied to
  * HH_TRAFFIC_FOLLOW. */

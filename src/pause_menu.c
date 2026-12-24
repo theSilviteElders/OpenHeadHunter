@@ -1404,7 +1404,7 @@ static void pause_menu_draw(void)
         } else if (i == 37 || i == 38 || i == 39 || i >= 95) continue;
         /* SELECT_frame[k] / SELECT_glow[k] (0x8c2445e4 / 0x8c2445f4 + 4k):
          * the DATA drawer picks k = the sub-page (line 271/272); the other
-         * tabs' own index is not read yet -- their first. */
+         * tabs always take their first (FUN_8c0854c0/87d28/8bdec read [0]). */
         if ((i >= 40 && i <= 47) && ((i - 40) & 3) != (g_tab == PM_TAB_DATA ? g_data_sub : 0)) continue;
         {   /* (1635) FUN_8c087d28 0x8c087db0: STAT_license (0x8c246124) nur
              * bei _DAT_8c2e1a3c == 0 (Jack), STAT_license_angela (0x8c246128)

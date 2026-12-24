@@ -1417,12 +1417,10 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (camcol && common) {
         float a[3] = { hero_pos[0], hero_pos[1] + cs_ref_y() + CS_HERO_Y, hero_pos[2] };
         ActHit hit;
-        /* PORT DEVIATION, stated: a hit within the first 2 % of the
-         * segment is the hero standing against the polygon (the bike
-         * hugging the gate wall gave t = 0.01), not an occluder between
-         * him and the eye; the DC's FUN_8c0470da (mode 1) is not read
-         * closely enough to know how it treats that case. */
-        if (cs_cam_q(a, k->eye, 1, &hit) && hit.t > 0.05f) {
+        /* (1901) every hit counts, as in the ROM (0x8c0372ae..0x8c0372ee); the
+         * old exemption of the first 5 % came from the gate cameras of (708),
+         * which no longer pass here -- 0 of 3900 aim-camera queries met it. */
+        if (cs_cam_q(a, k->eye, 1, &hit)) {
             static int said = 0;
             if (said < 6) { said++;
                 fprintf(stderr, "[camscript] slot %d: the _cam layer between hero (%.0f, %.0f, %.0f) and the eye (%.0f, %.0f, %.0f): hit t %.2f at (%.0f, %.0f, %.0f) n (%.2f, %.2f, %.2f), poly %d\n",

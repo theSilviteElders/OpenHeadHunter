@@ -81256,3 +81256,9 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** Prüfung nur mit Leveltakt und Heldentakt (`HH_FALL_ANY_MODE=1` = alt); die Bodendaten enden mit dem Level (`game_main.c`).
 - **Gemessen:** HQ_2 → VrMenu: alt Game Over nach 4,5 s, neu 17 s ohne. Ein echter Sturz (`HH_HERO_GOTO=100:90000:500:90000:0`) tötet weiter. Hauptmenü, S65 und LEILA_OFFICE aus HQ_1 heraus: ohne Befund.
 - **PLAY AGAIN** nach bestandener Prüfung (offen aus (1880)): LICENCE_A02, `HH_LICENCE_TEST=300:c,430:a`; Uhr und Startplatz beginnen neu. Erledigt.
+
+## (1915) Werkzeug `tools/sonderbilder.sh`; offen: helles VR-Menü aus HQ_1
+
+- **Werkzeug:** `tools/sonderbilder.sh <Ordner>` macht je ein Bild von 20 Sonderbildschirmen und legt sie als `bogen.png` zusammen (knapp 4 Minuten, stumm, eigener Spielstandordner). Anlass war (1907).
+- **Offen:** Kommt man aus `S27_HQ_1` ins VR-Menü, sind die Balken oben und unten fast weiß; aus den Sewers oder beim Direktstart sind sie dunkel. Unabhängig von (1903)/(1904) (Altschalter gleich). `asw_clear_lights()` beim Levelende behebt es nicht: Die Balken bleiben hell, die Vorschaubilder werden dunkler (zurückgenommen). Verdacht, unbelegt: Himmel- oder Löschfarbe des vorigen Levels hinter den gemischten Flächen.
+  - Aufruf: Index 13, `HH_LEVEL_CHANGE=60:VrMenu`, Bild 500.

@@ -3475,6 +3475,17 @@ static int level_scene_update(float dt)
             {
                 static int prev_f5 = 0, save_at = -2;
                 if (save_at == -2) { const char *e = getenv("HH_SAVE_AT"); save_at = e ? atoi(e) : -1; }
+                {   /* HH_LOAD_AT=<display frame>: slot 1 back, as the title's LOAD GAME does;
+                     * HH_SAVE_AT2 = a second save (slot 2) for the round trip */
+                    static int load_at = -2, save2 = -2;
+                    if (load_at == -2) { const char *e = getenv("HH_LOAD_AT"); load_at = e ? atoi(e) : -1;
+                                         e = getenv("HH_SAVE_AT2"); save2 = e ? atoi(e) : -1; }
+                    if (load_at >= 0 && (int)kmyGetFrameCount() >= load_at) {
+                        load_at = -1;
+                        fprintf(stderr, "[save] HH_LOAD_AT: %s\n", save_game_load(0) ? "loaded" : "refused");
+                    }
+                    if (save2 >= 0 && (int)kmyGetFrameCount() >= save2) { save2 = -1; save_game_write(1); }
+                }
                 int f5 = g_input.keys[SDL_SCANCODE_F5];
                 if ((f5 && !prev_f5) || (save_at >= 0 && (int)kmyGetFrameCount() == save_at))
                     save_game_write(0);

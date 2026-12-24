@@ -399,6 +399,7 @@ int inventory_headroom(int id)
  * the function (0x8c08f2fa..0x8c08f32e). Id 89 is refused outright. */
 int inventory_add(int id, int qty)
 {
+    if (getenv("HH_INV_TRACE")) fprintf(stderr, "[inventory] add(%d, %d), had %d\n", id, qty, inventory_count(id));
     if (inv_trace()) fprintf(stderr, "[inv] add id %d qty %d (have %d)\n", id, qty, inventory_count(id));
     if (qty == 0 || id == 89) return 0;
     if (id < 0 || id >= INV_ITEM_COUNT) return 0;
@@ -430,6 +431,7 @@ int inventory_add(int id, int qty)
 /* FUN_8c08f460. qty == -1 means "all of it, regardless of count". */
 int inventory_remove(int id, int qty)
 {
+    if (getenv("HH_INV_TRACE")) fprintf(stderr, "[inventory] remove(%d, %d), had %d\n", id, qty, inventory_count(id));
     int a = ammo_slot(id);
     if (a >= 0) {
         if (qty == -1) g_ammo_pool[a] = 0;

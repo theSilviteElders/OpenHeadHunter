@@ -81068,3 +81068,9 @@ Punkt 4 (Tod) ist (1858).
 - **Vorfall 24.12.:** Eine Levelkette lief durch `S65_MOVIE`, das am Ende von Disc 1 selbst speichert, und ueberschrieb Slot 1 des Nutzers. Keine Sicherung vorhanden.
 - **Gebaut:** Ohne Fenster (`SDL_VIDEODRIVER=offscreen|dummy`) und ohne `HH_SAVE_DIR` gehen Spielstaende nach `$TMPDIR/hh_test_saves`.
 - **Geprueft:** derselbe Weg noch einmal, Pruefsummen in `saves/` unveraendert.
+
+## (1890) Laden aus dem Hauptmenue: Rundlauf geprueft, kein Fehler
+
+- **Pruefung:** Gefecht, speichern, Hauptmenue, laden, erneut speichern (Sewers, Bank, HQ_3, GS). Ablauf nach dem Laden gegen frisches Level: 0/78/5/0 Abweichungen (Blickpruefung um ein Bild, Leerlaufgesten). Dateien gleich bis auf 1 bis 3 Bytes (Rundung der Gier, Merker der Ankunft).
+- **Schalter:** `HH_LOAD_AT=<Bild>` laedt Slot 1, `HH_SAVE_AT2=<Bild>` schreibt Slot 2, `HH_INV_TRACE=1` zeigt Zu- und Abgaenge im Inventar.
+- Laden aus einem laufenden Level gibt es im Spiel nicht; mit dem Schalter entfernt dann das Ereignis 0x0d des alten Levels z. B. die Pistole (`S05_LAB`).

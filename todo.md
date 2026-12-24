@@ -81240,4 +81240,5 @@ Punkt 4 (Tod) ist (1858).
 - **Fehler:** `indicator.c` und `use_prompt.c` reihten ihren Text je Bild mit Lebensdauer 1 ein, nach dem Zeichner von `ui_text.c`. Trug das Folgebild einen Logiktakt, fiel die Zeile ungezeichnet weg (seit (1001)). Bei 60 Bildern/s fehlte sie in jedem zweiten Bild.
 - **Gemessen:** Leilas „Anfang“, Bilder 700–703: 196/0/196/0 helle Pixel, danach 196 in allen vieren.
 - **Gebaut:** `ui_text_draw_now()` zeichnet sofort. Der Weg über `HH_IND_TEXT_OLD=1` flackert weiter wie früher.
+- **Falle beim Umbau:** `font2d_draw()` hinterlässt Mischung aus und Tiefentest an. Ohne Zurückstellen verschwanden alle weiteren Platten und Symbole derselben Schleife (im Bild gefunden, `HH_PROMPT_TEST=300`, Bild 330).
 - **Merke:** Wer je Bild neu einreiht, gehört nicht in eine Warteschlange, die nach Takten altert.

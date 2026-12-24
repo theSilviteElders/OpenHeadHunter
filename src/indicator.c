@@ -299,6 +299,7 @@ static void indicator_overlay(void)
             /* (1912) at once, not queued: a queued line of life 1 was dropped
              * undrawn whenever the next picture carried a logic tick */
             else     ui_text_draw_now("font_estilesmall", (int)s->x - 2 - w / 2, (int)s->y + 15, mod, s->text);
+            glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND);   /* font2d_draw leaves them the other way round */
         }
         g_visible++;
     }

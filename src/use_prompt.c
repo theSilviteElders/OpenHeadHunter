@@ -293,6 +293,7 @@ static void prompt_overlay(void)
                              (int)(s->x + PROMPT_CAPTION_DX),
                              (int)(s->y + PROMPT_CAPTION_DY),
                              mod, s->caption);
+            glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND);   /* font2d_draw leaves them the other way round */
         }
         g_visible++;
     }

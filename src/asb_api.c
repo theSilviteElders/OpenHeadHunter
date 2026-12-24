@@ -2418,6 +2418,7 @@ static const SceneRegistryEntry *registry_entry_for(const char *archive_name)
     return NULL;
 }
 
+static float asb_spawn_lift(void);
 void asb_apply_registry_spawn(const char *archive_name)
 {
     s_reg_fallback = registry_entry_for(archive_name);
@@ -2490,6 +2491,11 @@ void asb_apply_registry_spawn(const char *archive_name)
     if (player) {
         player->pos[0] = r->x;
         player->pos[1] = r->y;
+        {   /* (1886) FUN_8c0ff994 -> FUN_8c10bf4c probes at once, not a tick later */
+            float gy; int surf = 0;
+            if (asb_spawn_lift() == 0.0f && asw_ground_probe(r->x, r->y, r->z, &gy, &surf) && fabsf(gy - r->y) < 400.0f)
+                player->pos[1] = gy;
+        }
         player->pos[2] = r->z;
         player->rot[1] = r->yaw_deg * 3.14159265f / 180.0f;
         g_asb_player_anchored = 1;
@@ -10716,6 +10722,7 @@ int asb_checkpoint_bomb_continue(void)
 }
 
 static int           g_enemy_kill_count  = 0;   /* _DAT_8c2388e0 (642) */
+static void asb_enemy_reset_home(AsbEnemySpawn *e);
 int asb_checkpoint_restore(void)
 {
     if (!g_ck_valid) return 0;
@@ -10726,11 +10733,16 @@ int asb_checkpoint_restore(void)
     if (!getenv("HH_CK_POINTS_OLD")) skillpoint_hud_restore(g_ck_points);   /* (1794) 0x8c0dcc50 */
     player_hp_heal(player_hp_max());                 /* _DAT_8c2e1ab0 = _DAT_8c2e1aac */
     /* The enemies: back to their spawn records, full health, in play. */
-    int reset = 0;
+    /* (1888) FUN_8c0570b4 runs FUN_8c056dd8 over every enemy, the same function
+     * API[170]/[171] use = asb_enemy_reset_home().  The list below had no start
+     * yaw, and left lying, hit count, cover point, grenade memory and a frozen
+     * clip behind.  HH_CK_ENEMY_OLD=1 = alt. */
+    int reset = 0, ck_old = getenv("HH_CK_ENEMY_OLD") != NULL;
     for (int i = 0; i < g_enemy_spawn_count; i++) {
         AsbEnemySpawn *e = &g_enemy_spawns[i];
         GameObject *o = asb_resolve_obj(e->object);
         if (!o) continue;
+        if (!ck_old) { asb_enemy_reset_home(e); reset++; continue; }
         obj_set_pos(o, e->pos[0], e->pos[1], e->pos[2]);
         o->phys_last_safe_valid = 0;
         o->render_mode = 0;
@@ -35119,6 +35131,9 @@ static void asb_enemy_reset_home(AsbEnemySpawn *e)
     e->aim_point_set = 0; e->head_lastseen = 0; e->aim_at_player = 0; e->last_seen_valid = 0;   /* -666: unknown */
     e->hit_window_frames = 0; e->fire_forever = 0; e->gun_attack_frames = 0;
     e->weapon_ready = 0; e->run = 0;
+    e->mag_drawn = 0; e->reload_on = 0;              /* (1075) a fresh weapon */
+    e->fire_delay = 0.0f; e->target_latch = 0; e->fire_pend = 0; e->aim_hold = 0; e->turn_kind = 0; e->side_on = 0;
+    e->mate = e->mate_low = 0; e->fire_line = 0; e->yaw_init = 0;     /* (1888) FUN_8c05b8a0(+0x4c9c, 1) */
     if (!asb_enemy_reset_old()) {
         /* (1692) Der Rest von FUN_8c056dd8: Zustandsbyte +0xd = 1 (nicht mehr
          * 4/5 = am Boden, sonst ueberspringt enemy_down() ihn), +0x4be0

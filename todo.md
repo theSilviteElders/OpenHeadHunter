@@ -81053,3 +81053,12 @@ Punkt 4 (Tod) ist (1858).
 - **Geprueft:** Ankunft in allen Leveln beider Discs nach einem Wechsel (Ketten zu 70 Bildern): vorher ueber 20 mit Sturz oder Absacken, nachher `BEACHAREA` (kein Storylevel) und `S83_BA` (626 -> 754, nicht untersucht). Die Motorradlizenzen setzt das Skript selbst aufs Startfeld. Vorgegebene Eingaenge behalten Vorrang. ASan ohne Meldung. Regression 11, 15, 20, 27 ohne Absturz.
 - **Verfahren:** feste Bildzeit + gleiche Zufallsfolge, also laeuft ein Level nach jeder Vorgeschichte gleich ab; `[hero]`/`[enemypos]` je Bild vergleichen. HQ_3, Bank, Sewers, GS nach einem Gefecht im Vorlevel gleich bis auf Blickpruefungen um ein Bild; HQ_1 weicht bei Leerlaufgesten ab (haengt an der Vorlaufdauer, nicht am Vorlevel).
 - `HH_FUZZ=<Saat>:<ab>:<bis>` laesst ab `<bis>` los. Testlaeufe mit `max_fps=0` sind fuenfmal so schnell.
+
+## (1888) Continue setzt die Gegner vollstaendig zurueck
+
+- **Gefunden** mit dem Ablaufvergleich: Level frisch betreten gegen Gefecht, Tod, Continue. Die Wachen der Sewers standen am richtigen Platz mit der Blickrichtung vom Moment des Todes.
+- **ROM:** `FUN_8c0570b4` ruft fuer jeden Gegner `FUN_8c056dd8`, dieselbe Funktion wie API[170]/[171]: Platz (+0x4c90), Startgier (+0x4c9c), Zustand, Treffer, Deckungspunkt, Granaten.
+- **Port:** Der Continue-Weg hatte eine eigene, aeltere Liste. Es fehlten Startgier, "liegt am Boden", Trefferzaehler, belegter Deckungspunkt, Granatenwissen, eingefrorener Clip.
+- **Gebaut:** Beide Wege nutzen `asb_enemy_reset_home()`. `HH_CK_ENEMY_OLD=1` = alt.
+- **Gemessen** (Sewers, Zustaende je Bild gegen frisches Level): Gefecht 2168 -> 16 Abweichungen; mit gefaelltem Gegner 2968 -> 16. Der Rest ist die Ueberblendung am Anfang. HQ_1 nur Leerlaufgesten; Bank: Startgier zweier Gegner, API[175] kommt dort nicht vor, im ROM gilt also ebenfalls die Grundrichtung.
+- Der Registratur-Start (1887) lotet sofort statt einen Takt spaeter.

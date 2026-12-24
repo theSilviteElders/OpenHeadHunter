@@ -508,5 +508,7 @@ void bankhack_ui_init(void)
 /* (1881) the script is about to be freed */
 void bankhack_ui_forget_script(const struct asb_script *s) { if (g_ui.waiter == s) g_ui.waiter = NULL; }
 
+int bankhack_ui_is_open(void) { return g_ui.open; }   /* (1904) FUN_8c073eba(0x200, ..): no level tick */
+
 /* (1897) the level goes away under the open terminal */
 void bankhack_ui_level_reset(void) { bh_finish(0, "Levelwechsel"); }

@@ -3067,6 +3067,7 @@ static int texa_count_frame(long t, int pos0, int count, int len)
 }
 
 static float uvan_clock(void);
+int game_mode_get(void); unsigned game_mode_tick_flags(int mode); int bankhack_ui_is_open(void);
 static uint32_t texa_now(void);
 /* (1357) dieselbe Spielbild-Uhr (DAT_8c14a218) fuer die COLA-Zeitsteuerung */
 uint32_t aob_game_clock(void) { return texa_now(); }
@@ -3116,7 +3117,31 @@ static uint32_t texa_now(void)
 {
     static int off = -1;   /* HH_TEXA_RENDER_CLOCK=1: Kontrollarm, alte Uhr */
     if (off < 0) { const char *e = getenv("HH_TEXA_RENDER_CLOCK"); off = (e && e[0] == '1'); }
-    if (!off && video_frames_driven()) return (uint32_t)video_frames();
+    if (!off && video_frames_driven()) {
+        /* (1904) DAT_8c14a218 is stepped by the level tick (0x8c04da76, only
+         * with bit 1 of the mode's flags), by the pause menu (0x8c087e48) and
+         * by the Game Over screen (0x8c07334a, which puts it back on leaving,
+         * 0x8c07368a; the pause menu's own way back is video_clock_set()).
+         * So a video call, a choice menu, the locks, the bank puzzle, the VR
+         * menu and a licence result hold every colour bank, TEXA and light
+         * still.  HH_GAME_CLOCK_OLD=1 = alt (runs always). */
+        static uint32_t clock, last, over_from; static int init, over, old = -1;
+        if (old < 0) { const char *e = getenv("HH_GAME_CLOCK_OLD"); old = (e && e[0] == '1'); }
+        uint32_t f = (uint32_t)video_frames();
+        if (old) return f;
+        if (!init) { init = 1; clock = last = f; }
+        int mode = game_mode_get();
+        int step = (int)(f - last); last = f;
+        if (over && mode != 0x1c) { over = 0; clock = over_from; }
+        if (!over && mode == 0x1c) { over = 1; over_from = clock; }
+        if (step < 0) clock += (uint32_t)step;               /* the pause menu closed */
+        else if (mode == 2 || mode == 0x1c || ((game_mode_tick_flags(mode) & 2) && !bankhack_ui_is_open()))
+            clock += (uint32_t)step;
+        static int tr = -1, said = -99;
+        if (tr < 0) tr = getenv("HH_GAME_CLOCK_TRACE") != NULL;
+        if (tr && mode != said) { said = mode; fprintf(stderr, "[uhr] Modus %d: Spieluhr %u, Bilder %u\n", mode, clock, f); }
+        return clock;
+    }
     return kmyGetFrameCount();
 }
 

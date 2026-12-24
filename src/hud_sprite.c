@@ -3,6 +3,7 @@
 #include "hud_sprite.h"
 #include "vfs.h"
 #include "aob_loader.h"
+#include "asw_loader.h"
 #include "ahf_manager.h"
 #include "pvr_texture.h"
 #include "asset_index.h"
@@ -12,6 +13,97 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+
+/* (1903) COLA colour banks of the 2D models.  The DC's 2D drawers run
+ * FUN_8c113f14 on the sub-object's bank (+0x98) into its colour field before
+ * they draw (FUN_8c0c57ec at 0x8c0c58fc; the 3D one FUN_8c0c3fa4 at 0x8c0c406a),
+ * so GAMEOVER, the bank tunnel, the camera frame ... pulse.  This loader copies
+ * the colours into the corners once; here it remembers which corners a bank
+ * colours, and hud_sprite_cola_tick() rewrites them once a picture.  Keyed by
+ * the corner array, dropped with it.  HH_HUD_COLA_OLD=1 = alt (frozen). */
+typedef struct { unsigned char *r, *g, *b; int k; } ColaCorner;
+typedef struct { const void *owner; AobCola c; uint32_t *now; ColaCorner *v; int n, cap; } HudCola;
+static HudCola *s_hc; static int s_hc_n, s_hc_cap;
+
+static int hud_cola_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HUD_COLA_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+
+static void hud_cola_drop(const void *owner)
+{
+    for (int i = 0; owner && i < s_hc_n; i++)
+        if (s_hc[i].owner == owner) {
+            free(s_hc[i].c.rows); free(s_hc[i].now); free(s_hc[i].v);
+            s_hc[i--] = s_hc[--s_hc_n];
+        }
+}
+
+/* the corner whose colour index is `ai` on surface `si` of `m` */
+static void hud_cola_note(const AOBModel *m, int si, int ai, const void *owner,
+                          unsigned char *r, unsigned char *g, unsigned char *b)
+{
+    if (m->cola_count <= 0 || hud_cola_old()) return;
+    int on = m->surf_obj_node[si], nd = (on >= 0 && on < AOB_MAX_BONES) ? on + 1 : 0;
+    for (int q = 0; q < m->cola_count; q++) {
+        const AobCola *c = &m->colas[q];
+        if (c->nd != nd || !c->rows || c->width <= 0 || c->states <= 0) continue;
+        int k = m->has_explicit_argb ? ai - m->node_argb_base[nd] : 0;
+        if (k < 0 || k >= c->width) continue;
+        HudCola *h = NULL;
+        for (int i = 0; i < s_hc_n; i++)
+            if (s_hc[i].owner == owner && s_hc[i].c.nd == nd) h = &s_hc[i];
+        if (!h) {
+            if (s_hc_n == s_hc_cap) {
+                int nc = s_hc_cap ? s_hc_cap * 2 : 8;
+                HudCola *p = (HudCola *)realloc(s_hc, (size_t)nc * sizeof *p);
+                if (!p) return;
+                s_hc = p; s_hc_cap = nc;
+            }
+            h = &s_hc[s_hc_n]; memset(h, 0, sizeof *h);
+            size_t sz = (size_t)c->states * (size_t)c->width * sizeof(uint32_t);
+            h->c = *c; h->owner = owner;
+            h->c.rows = (uint32_t *)malloc(sz);
+            h->now = (uint32_t *)malloc((size_t)c->width * sizeof(uint32_t));
+            if (!h->c.rows || !h->now) { free(h->c.rows); free(h->now); return; }
+            memcpy(h->c.rows, c->rows, sz);
+            for (int i = 0; i < c->width; i++) h->now[i] = m->argb_table[m->node_argb_base[nd] + i];
+            /* the DC arms at load (0x8c0be5aa/0x8c0be5ca), so a one-shot bank
+             * (INDICATORBG: 1 tick) has run out before its first picture */
+            h->c.armed = 0; h->c.sink = h->now;
+            asw_cola_arm_now(&h->c);
+            s_hc_n++;
+        }
+        if (h->n == h->cap) {
+            int nc = h->cap ? h->cap * 2 : 32;
+            ColaCorner *p = (ColaCorner *)realloc(h->v, (size_t)nc * sizeof *p);
+            if (!p) return;
+            h->v = p; h->cap = nc;
+        }
+        ColaCorner *v = &h->v[h->n++];
+        v->r = r; v->g = g; v->b = b; v->k = k;
+        return;
+    }
+}
+
+void hud_sprite_cola_tick(void)
+{
+    for (int i = 0; i < s_hc_n; i++) {
+        HudCola *h = &s_hc[i];
+        h->c.sink = h->now;
+        asw_cola_eval_sink(&h->c);
+        for (int q = 0; q < h->n; q++) {
+            uint32_t a = h->now[h->v[q].k];
+            *h->v[q].r = (unsigned char)(a >> 16); *h->v[q].g = (unsigned char)(a >> 8); *h->v[q].b = (unsigned char)a;
+        }
+        if (getenv("HH_COLA_TRACE")) {
+            static unsigned fr; if (i == 0) fr++;
+            if (fr % 10 == 0 && fr <= 200) fprintf(stderr, "[hud-cola] %d: Knoten %d, %d Farben, %d Ecken, jetzt %08x\n", i, h->c.nd, h->c.width, h->n, h->now[0]);
+        }
+    }
+}
 
 static const char *find_entry_by_basename(const char *want)
 {
@@ -69,6 +161,7 @@ static unsigned int upload_named_texture(const char *texname, int *additive)
 void hud_sprite_free(HudSprite *sp)
 {
     if (!sp) return;
+    hud_cola_drop(sp->verts);
     free(sp->verts);
     memset(sp, 0, sizeof(*sp));
 }
@@ -202,7 +295,9 @@ int hud_sprite_load(HudSprite *sp, const char *basename)
                 if (bad) continue;
                 for (int c = 0; c < 3; c++) {
                     if (sp->count >= cap) break;
-                    sp->verts[sp->count++] = tri[c];
+                    HudSpriteVert *nv = &sp->verts[sp->count++];
+                    *nv = tri[c];
+                    hud_cola_note(m, si, m->argb_indices[base + off + order[c]], sp->verts, &nv->r, &nv->g, &nv->b);   /* (1903) */
                     if (tri[c].x < minx) minx = tri[c].x;
                     if (tri[c].x > maxx) maxx = tri[c].x;
                     if (tri[c].y < miny) miny = tri[c].y;
@@ -371,7 +466,7 @@ unsigned int hud_sprite_named_texture(const char *texname)
 void hud_sprite_free_groups(HudSpriteGroups *g)
 {
     if (!g) return;
-    for (int i = 0; i < g->ngroups; i++) free(g->group[i].verts);
+    for (int i = 0; i < g->ngroups; i++) { hud_cola_drop(g->group[i].verts); free(g->group[i].verts); }
     free(g->uv);
     free(g->uvan_blob);   /* (865) */
     memset(g, 0, sizeof(*g));
@@ -480,13 +575,15 @@ int hud_sprite_load_groups(HudSpriteGroups *g, const char *basename)
                 if (bad) continue;
                 for (int c = 0; c < 3; c++) {
                     if (grp->count >= cap) break;
-                    grp->verts[grp->count++] = tri[c];
+                    HudSpriteGVert *nv = &grp->verts[grp->count++];
+                    *nv = tri[c];
+                    hud_cola_note(m, si, m->argb_indices[base + off + order[c]], grp->verts, &nv->r, &nv->g, &nv->b);   /* (1903) */
                 }
             }
             off += slen;
         }
 
-        if (grp->count < 3) { free(grp->verts); memset(grp, 0, sizeof(*grp)); continue; }
+        if (grp->count < 3) { hud_cola_drop(grp->verts); free(grp->verts); memset(grp, 0, sizeof(*grp)); continue; }
         g->ngroups++;
     }
     /* (865) take the UVAN blocks along before the model goes */

@@ -116,8 +116,10 @@ const AswLodmEntry *asw_lodm_entry(int i);
 int                asw_apply_color_state(int group, int level);
 /* (1357) FUN_8c113f14 je Bild ueber alle COLA-Baenke; Rundruf FUN_8c114b42 */
 int                asw_cola_tick(void);
+void               asw_cola_model_tick(void *aob_model);   /* (1903) AOBModel that is no object */
 /* (1701) eine herausgeloeste Bank (c->rows, c->sink gesetzt) auswerten */
 void               asw_cola_eval_sink(struct AobCola *c);
+void               asw_cola_arm_now(struct AobCola *c);   /* (1903) FUN_8c114a14/114954 at load */
 int                asw_cola_broadcast(int id, int value);
 /* (1722) FUN_8c1146e6(id, from, to): run the states from..to-1 once */
 int                asw_cola_play(int id, int from, int to);

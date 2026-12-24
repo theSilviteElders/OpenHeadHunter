@@ -81171,4 +81171,21 @@ Punkt 4 (Tod) ist (1858).
 - **Korpus:** alle 44 Aufrufe von API[422] geben Art 1.
 - **Gebaut:** `draw_contact()` in `hud_radar.c`, `HH_RADAR_CONTACT_OLD=1` = alt.
 - **Im Bild geprüft** (Sewers, drei Testkontakte in einer Wegwerfkopie, Bilder 400/412/424): Ziel orange und pulsierend, Ort blau, Quadrat orange. Im Flycast nicht verglichen.
-- **Offen:** Farbe für Art 0 (0x8c0b3068..0x8c0b308a): Alpha = `(int)(1 − 0x8c25bf54) · 255`, im Ruhezustand also 0. Ob `G_8c1899f4` das Alpha auswertet (Objektkontakte ohne Gegner wären dann unsichtbar), ist nicht belegt. Der Port zeigt sie weiter, pulsierend wie bisher.
+- **Farbe für Art 0, geklärt in (1903):** Alpha der Farbe ist im Ruhezustand 0, aber `FUN_8c091050` rechnet `Farbe | Deckkraft << 24` (0x8c09108c) und das Quadrat übergibt 128. Also fest halb durchsichtig, kein Pulsieren; voll gestört 255.
+
+## (1903) 2D-Modelle spielen ihre Farbanimation (COLA): „GAME OVER“ leuchtet auf und ab
+
+- **ROM:** Die 2D- und 3D-Zeichner rufen `FUN_8c113f14` vor dem Zeichnen auf (`FUN_8c0c57ec` 0x8c0c58fc, `FUN_8c0c3fa4` 0x8c0c406a). Der Port kopierte die Farben in `hud_sprite.c` einmal beim Laden.
+- **Betroffen** (Suche nach COLA in allen .AOB): `GAMEOVER`, `PUZZLE_BANK_TUNNEL`, `CAMERA_INTERFACE`, `DATA_BUTTON_A/Y`, `INDICATORBG`.
+- **Gebaut:** `hud_sprite_cola_tick()` schreibt die laufende Farbe je Bild in die Ecken; das Pausenmenü über `asw_cola_model_tick()`. `HH_HUD_COLA_OLD=1` = alt.
+- **Falle:** Das ROM startet eine Bank beim LADEN (0x8c0be5aa). Die Bank von `INDICATORBG` läuft nur einen Takt und ist vor dem ersten Bild vorbei. Beim ersten Zeichnen gestartet, hätte sie falsch gewirkt.
+- **Geprüft im Bild:** Game Over Bild 310/360 dunkel/hell, alt gleichbleibend dunkel; Benutzen-Hinweis 0 Pixel verschieden. A/Y-Tasten, Tunnel und Kameraoberfläche nicht im Bild gesehen.
+- Radarkontakt der Art 0: Alpha 128/255 (siehe (1902)).
+
+## (1904) Spieluhr 0x8c14a218 steht, wo das Level steht
+
+- **ROM:** Erhöht wird sie nur im Leveltakt (0x8c04da76, Bit 1 der Modusflaggen), im Pausenmenü (0x8c087e48) und bei Game Over (0x8c07334a). Beide Bildschirme stellen sie beim Verlassen zurück (0x8c08a99a, 0x8c07368a).
+- **Folge:** In Funkspruch, Auswahlmenü, Codeschloss, Bankrätsel (Flaggen 0x200), VR-Menü und Lizenzergebnis stehen COLA, TEXA und Lichtspuren still. Der Port ließ sie weiterlaufen.
+- **Gebaut:** `texa_now()` in `aob_loader.c`. `HH_GAME_CLOCK_OLD=1` = alt, `HH_GAME_CLOCK_TRACE=1` = Spur je Moduswechsel.
+- **Gemessen:** Game Over 98 → läuft → nach Continue wieder 98; VR-Menü bleibt bei 30 stehen, Hintergrund bewegt sich weiter.
+- API[162] mit Ziel −4 (offen aus (1882)): nur zwei Aufrufstellen (`LICENCE_B04` Ereignis 7, `S22_GS_AS` Ereignis 24), deren Empfänger sofort fertig sind. Kein Bedarf, erledigt.

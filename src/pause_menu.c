@@ -21,6 +21,7 @@
 #include "menu_options.h"
 #include "skillpoint_hud.h"
 #include "aob_loader.h"
+#include "asw_loader.h"
 #include "game_mode.h"
 #include "kamui2.h"
 #include "asb_level.h"
@@ -1620,6 +1621,12 @@ static void pause_menu_draw(void)
                 glBlendFunc(GL_SRC_ALPHA, (!addi_old && m->surf_additive[si]) ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
             }
             argb = m->surf_argb[si];
+            if (m->cola_count > 0 && !getenv("HH_HUD_COLA_OLD")) {   /* (1903) the A/Y buttons pulse through their COLA bank */
+                int on = m->surf_obj_node[si], nd = (on >= 0 && on < AOB_MAX_BONES) ? on + 1 : 0;
+                asw_cola_model_tick(m);
+                for (int q = 0; q < m->cola_count; q++)
+                    if (m->colas[q].nd == nd && m->node_argb_count[nd] > 0) { argb = m->argb_table[m->node_argb_base[nd]]; break; }
+            }
             {   /* (1635) ALPA (Deckkraft je Unterobjekt) wie im 3D-Pfad;
                  * die Platten unter Reitern und Ortsfeld sind im Original
                  * durchscheinend. HH_PM_ALPA_OLD=1 = alt. */

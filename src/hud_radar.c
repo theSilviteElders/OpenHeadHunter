@@ -869,7 +869,10 @@ int  hud_radar_static(void)       { return g_static; }
 
 /* (1902) FUN_8c0b1aac 0x8c0b1d06..0x8c0b1d66, a contact inside the box, by the
  * record's kind (+0x20): 0 = FUN_8c0b19e8, a plain 4 x 4 square in the contact's
- * colour (what an object contact has); 1 = radar_target, 2 = radar_location,
+ * colour (what an object contact has) -- its alpha is steady, no pulse: the
+ * colour carries (int)(1 - 0x8c25bf54) * 255 (0x8c0b3068), FUN_8c091050 ORs the
+ * caller's 128 into it (0x8c09108c), so 128, and 255 when fully jammed (1903);
+ * 1 = radar_target, 2 = radar_location,
  * drawn by FUN_8c0c57ec at 1:1 in the MODEL's colour, which its COLA bank
  * moves (0x8c0c58fc) -- the script's colour only tints the edge arrow.  The
  * port drew radar_target at half size in the contact's colour for all three.
@@ -882,7 +885,7 @@ static int draw_contact(int kind, float x, float y, float sx, float sy, const fl
     if (kind != 1 && kind != 2) {
         glDisable(GL_TEXTURE_2D);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glColor4fv(col);
+        glColor4f(col[0], col[1], col[2], g_jam <= 0.0f ? 1.0f : 128.0f / 255.0f);
         glBegin(GL_QUADS);
             glVertex2f(x - 2.0f * sx, y - 2.0f * sy); glVertex2f(x + 2.0f * sx, y - 2.0f * sy);
             glVertex2f(x + 2.0f * sx, y + 2.0f * sy); glVertex2f(x - 2.0f * sx, y + 2.0f * sy);

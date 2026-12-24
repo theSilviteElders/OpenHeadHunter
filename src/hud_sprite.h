@@ -83,6 +83,7 @@ typedef struct {
  * hud_radar.c uses. Returns 1 on success. Safe to call on an already-loaded
  * sprite (it frees first). */
 int  hud_sprite_load(HudSprite *sp, const char *basename);
+void hud_sprite_cola_tick(void);   /* (1903) once a picture: the models' colour animation */
 void hud_sprite_free(HudSprite *sp);
 
 /* Draws centred on (cx, cy) in whatever 2D pixel space the caller has set up,

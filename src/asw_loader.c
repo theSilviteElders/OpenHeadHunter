@@ -2646,9 +2646,20 @@ static void cola_eval(AOBModel *m, AobCola *c, int32_t now)
     if (tmp != stackbuf) free(tmp);
 }
 
+void asw_cola_arm_now(AobCola *c) { if (c && !c->armed) cola_arm(c, (int32_t)aob_game_clock()); }
+
 void asw_cola_eval_sink(AobCola *c)
 {
     if (c && c->sink && c->rows && c->nd >= 0 && cola_anim_on()) cola_eval(NULL, c, (int32_t)aob_game_clock());
+}
+
+/* (1903) a model drawn without a GameObject (the pause menu's) */
+void asw_cola_model_tick(void *aob_model)
+{
+    AOBModel *m = (AOBModel *)aob_model;
+    if (!m || !cola_anim_on()) return;
+    for (int k = 0; k < m->cola_count; k++)
+        if (m->colas[k].nd >= 0) cola_eval(m, &m->colas[k], (int32_t)aob_game_clock());
 }
 
 /* (1358) Ein AOB-Modell kann von mehreren Objekten geteilt werden; die

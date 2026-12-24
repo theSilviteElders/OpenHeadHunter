@@ -81099,3 +81099,9 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** Continue und VR-Retry rufen `hero_level_reset()`, dazu Neigung und Nachladen auf 0. `HH_CK_HERO_OLD=1` = alt.
 - **Gemessen** (Sewers, Tod mitten in Zufallstasten, danach keine Eingabe): alt bewegte er sich in 2 von 4 Saaten (bis 150 Einheiten), neu steht er in 11 von 11 genau am Eingang.
 - Objektvergleich (`HH_OBJ_DUMP`) nach Continue: HQ_1..4, Bank, Sewers, MALL_BAS/MF/SHOP gleich bis auf Verkehr, Ratten und Gegnergang.
+
+## (1894) Motorradlevel im Direktstart: Blickrichtung aus der Registratur
+
+- Ohne vorgegebenen Eingang stand das Motorrad in `AP_OUT` auf 0 statt 86 Grad, weil API[215] einen neuen Koerper an Jacks Stelle setzt. Mit Eingang (Spielverlauf) war es immer richtig und behaelt Vorrang (geprueft: 30, 45, 120 Grad).
+- Continue auf dem Motorrad funktioniert (`S14_FA`, `S47_AP_OUT`). Restschwung bleibt: `FUN_8c09568c` setzt im Motorradmodus nur Ort, Gier und Matrix.
+- Objektvergleich nach Levelwechsel mit Gefecht im Vorlevel: Sewers, Bank, SHOP, HQ_3, GS, LAB ohne Rest; HQ_1 andere Automodelle im Verkehr.

@@ -2323,8 +2323,12 @@ static void asb_apply_level_spawn(const asb_script_t *s)
  * sets from the registry, only from the staged record. */
 static int g_entry_camera_slot = -1;   /* (710) handed out with the pending level, consumed below */
 
+/* (1894) the registry entrance's heading, for the body the script puts in the
+ * hero's place (API[215]'s bike starts at 0 deg); 1 = still to be handed on */
+static float s_registry_yaw; static int s_registry_yaw_due;
 void asb_set_entry_transform(const float pos[3], float yaw_rad)
 {
+    s_registry_yaw_due = 0;                          /* a staged entrance has its own */
     g_asb_scripted_anchor[0] = pos[0];
     g_asb_scripted_anchor[1] = pos[1];
     g_asb_scripted_anchor[2] = pos[2];
@@ -2482,6 +2486,7 @@ void asb_apply_registry_spawn(const char *archive_name)
     g_asb_scripted_anchor[1] = r->y;
     g_asb_scripted_anchor[2] = r->z;
     g_asb_scripted_anchor_valid = 1;
+    s_registry_yaw = r->yaw_deg * 0.017453292f; s_registry_yaw_due = 1;
 
     /* This runs AFTER the level's scripts, so asb_place_player_on_floor() has
      * already had its turn -- setting the anchor alone would leave nobody to
@@ -2565,6 +2570,8 @@ static void asb_place_player_on_floor(void)
                                 "at Y %.0f (FUN_8c077d9c)\n", cx, sy, cz, gy);
                 g_asb_player_anchored = 1;
                 obj_set_pos(player, cx, gy + asb_spawn_lift(), cz);
+                if (s_registry_yaw_due && s_reg_fallback && cx == s_reg_fallback->x && cz == s_reg_fallback->z) player->rot[1] = s_registry_yaw;
+                s_registry_yaw_due = 0;
                 player->phys_last_safe_valid = 0;
                 player->phys_vel_y = 0.0f;           /* (1073) no fall carried over the placement */
                 return;

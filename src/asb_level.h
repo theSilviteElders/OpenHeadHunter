@@ -329,6 +329,10 @@ void asb_focus_tick(void);
  * with `font`, and suspend `s` until it is dismissed.  Exported so the VM's
  * own measurement can drive the same path the scripts do, rather than a
  * parallel one that could agree with nothing. */
+/* (1913) hang the 2D layers in and load the level's text tables, before the
+ * level's first event -- see asb_api.c. */
+void asb_ui_level_begin(void);
+
 void asb_show_message_box_blocking(struct asb_script *s,
                                    const char *font, const char *body_key);
 

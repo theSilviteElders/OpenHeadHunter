@@ -737,6 +737,17 @@ static void asb_ensure_ui_text(void)
     if (!loaded)
         fprintf(stderr, "[asb] no locale table found for archive '%s'\n", cur);
 }
+/* (1913) The console has its 2D layers and tables from boot on.  Here nine API
+ * handlers brought them in, and S01_04, S06_13 and S65_MOVIE call none of them
+ * at their start: no subtitles, no gauges, no captions until something did.
+ * HH_UI_LEVEL_BEGIN=0 = alt. */
+void asb_ui_level_begin(void)
+{
+    const char *e = getenv("HH_UI_LEVEL_BEGIN");
+    if (e && e[0] == '0') return;
+    asb_ensure_ui_text();
+}
+
 void asb_show_message_box_blocking(struct asb_script *s,
                                    const char *font, const char *body_key)
 {

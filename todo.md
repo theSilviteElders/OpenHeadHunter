@@ -81242,3 +81242,9 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `ui_text_draw_now()` zeichnet sofort. Der Weg über `HH_IND_TEXT_OLD=1` flackert weiter wie früher.
 - **Falle beim Umbau:** `font2d_draw()` hinterlässt Mischung aus und Tiefentest an. Ohne Zurückstellen verschwanden alle weiteren Platten und Symbole derselben Schleife (im Bild gefunden, `HH_PROMPT_TEST=300`, Bild 330).
 - **Merke:** Wer je Bild neu einreiht, gehört nicht in eine Warteschlange, die nach Takten altert.
+
+## (1913) 2D-Schichten und Texttabellen stehen ab Levelstart
+
+- **Fehler:** Neun API-Rümpfe (237, 287, 288, 327, 398, 400, 403, 404, 559) hängten Untertitel, Anzeigen, Hinweise und Tabellen ein (`asb_ensure_ui_text()`). `S01_04_MOVIE`, `S06_13_MOVIE`, `S65_MOVIE` und `5060HZ` rufen beim Start keine davon; auf der Konsole ist alles seit dem Booten da. Das ist die Ursache von (1910).
+- **Gebaut:** `asb_ui_level_begin()` nach dem Laden der Levelskripte. `HH_UI_LEVEL_BEGIN=0` = alt.
+- **Geprüft:** S01_04 lädt alle vier Tabellen vor dem ersten Ereignis; Speicherbildschirm von S65 unverändert. S06_13 nicht gefahren.

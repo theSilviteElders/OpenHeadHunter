@@ -1759,6 +1759,7 @@ static void level_reload_scripts(void)
     }
     if (g_level_scripts.count > 0) {
         fprintf(stderr, "[level] %d ASB script(s) loaded\n", g_level_scripts.count);
+        asb_ui_level_begin();   /* (1913) */
         {   /* event 7 after init (635), declared here: asb_vm.h is not edited */
             extern void asb_manager_request_level_start(asb_manager_t *m);
             asb_manager_request_level_start(&g_level_scripts);

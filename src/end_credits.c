@@ -157,7 +157,7 @@ void end_credits_open(void)
     const char *at = getenv("HH_END_CREDITS_AT");
     if (at) { c.first = atoi(at); c.lead = 0; }
     game_stats_checkpoint();
-    c.mode = game_mode_push(0x16);
+    c.mode = game_mode_push_hook(0x203);   /* (1908) 0x8c072172 */
     c.start_prev = 1;
     c.on = 1;
     if (!hooked) { hooked = 1; kmyAddOverlayHook(draw); }

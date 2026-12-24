@@ -109,7 +109,7 @@ static void open_mode(int mode, asb_script_t *s)
     g_open = mode;
     g_waiter = s; g_slot = s->stack_top;
     player_control_set(0);
-    g_mode = game_mode_push(0x16);
+    g_mode = game_mode_push_hook(0x205);
 }
 
 int safe_puzzle_monitor(asb_script_t *s)

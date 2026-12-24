@@ -158,7 +158,7 @@ int bankhack_ui_open(struct asb_script *s)
     /* (1906) 0x8c0aa162: FUN_8c073eba(0x200, hook, 0) = mode 0x16 without the
      * level tick -- guards, shots and doors rest while he is at the terminal.
      * The port ran the level on behind the picture.  HH_BANKHACK_MODE_OLD=1 = alt. */
-    if (!getenv("HH_BANKHACK_MODE_OLD")) g_ui.mode_handle = game_mode_push(0x16);
+    if (!getenv("HH_BANKHACK_MODE_OLD")) g_ui.mode_handle = game_mode_push_hook(0x200);
     g_ui.open = 1;
     g_ui.waiter = s;
     g_ui.slot = -1;

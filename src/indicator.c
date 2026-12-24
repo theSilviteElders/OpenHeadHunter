@@ -2,6 +2,7 @@
 
 #include "game_mode.h"
 #include "indicator.h"
+#include "font2d.h"
 #include "asb_level.h"
 #include "hud_sprite.h"
 #include "kamui2.h"
@@ -286,8 +287,19 @@ static void indicator_overlay(void)
          * modulated by the same fade). Empty unless the caller passed a text
          * id, which is the usual case, so this normally draws nothing. */
         if (s->text[0])
-            ui_text_push_screen_text("font_estilesmall",
-                                     (int)s->x, (int)s->y + 28, mod, 1, s->text);
+        {
+            /* (1911) 0x8c081db2: FUN_8c0e9168 CENTRES the line on x - 2, y + 15.
+             * It was drawn from x to the right, 13 units too low.
+             * HH_IND_TEXT_OLD=1 = alt. */
+            static int old = -1;
+            if (old < 0) { const char *e = getenv("HH_IND_TEXT_OLD"); old = e && e[0] == '1'; }
+            const Font2DFont *f = ui_text_font("font_estilesmall");
+            int w = f ? (int)font2d_text_width(f, s->text, 1.0f) : 0;
+            if (old) ui_text_push_screen_text("font_estilesmall", (int)s->x, (int)s->y + 28, mod, 1, s->text);
+            /* (1912) at once, not queued: a queued line of life 1 was dropped
+             * undrawn whenever the next picture carried a logic tick */
+            else     ui_text_draw_now("font_estilesmall", (int)s->x - 2 - w / 2, (int)s->y + 15, mod, s->text);
+        }
         g_visible++;
     }
 

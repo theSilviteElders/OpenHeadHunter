@@ -70,21 +70,7 @@
  * die Platte hat fuenf Mappen, und das ist hier kein Widerspruch, sondern
  * ein anderer Traeger.
  *
- * ---- Was hier NICHT gebaut ist ----
- *
- * Zwei Dinge des DC-Fensters fehlen, und zwar benannt statt verschwiegen:
- *
- *   Die zwei **Hintergrundrechtecke**. `FUN_8c0948d2` schiebt sie ueber
- *       `(*_DAT_8c1899f4)(...)` mit `0x80000000` und `0xff000000` in die
- *       Zeichenliste; dieser Port hat fuer diesen Haken keine Flaechenroutine,
- *       und eine zu erfinden hiesse, die Masse zu raten -- der Aufruf gibt
- *       vier Eckpunkte aus einem Stapelfeld weiter, das Ghidra in Floatpaaren
- *       zerlegt. Der Text steht deshalb direkt auf dem Bild.
- *   Der **Hinweis 0x6d** aus `FUN_8c0822cc(0x6d, 0x140, 0x185, 0, 0x3a)`.
- *       Die Hinweisschicht dieses Ports (`indicator.c`, `use_prompt.c`) kann
- *       ihn, die Zeile 0x3a der `STRING_COLLECTION.CSV` ist da -- aber die
- *       Kopplung an dieses Fenster ist ungeprueft, und eine ungepruefte
- *       Kopplung ist kein Gewinn.
+ * (1909) Kasten, Randstriche und der Hinweis 109 sind gebaut (leila_help.c).
  */
 
 #define LEILA_HELP_COUNT    6        /* die Schleife in FUN_8c094660 */

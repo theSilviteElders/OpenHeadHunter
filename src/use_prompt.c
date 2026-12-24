@@ -289,12 +289,10 @@ static void prompt_overlay(void)
         hud_sprite_draw_frame(&g_item, ix, iy, iw * ry, mod, s->id, &icon);
 
         if (s->mode == 0 && s->caption[0]) {
-            /* One frame at a time -- the prompt owns the line, so it is
-             * re-pushed while it is up rather than queued once. */
-            ui_text_push_screen_text("font_estilesmall",
-                                     (int)(s->x + PROMPT_CAPTION_DX),
-                                     (int)(s->y + PROMPT_CAPTION_DY),
-                                     mod, 1, s->caption);
+            ui_text_draw_now("font_estilesmall",   /* (1912) at once, see indicator.c */
+                             (int)(s->x + PROMPT_CAPTION_DX),
+                             (int)(s->y + PROMPT_CAPTION_DY),
+                             mod, s->caption);
         }
         g_visible++;
     }

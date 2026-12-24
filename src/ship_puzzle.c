@@ -81,7 +81,7 @@ int ship_puzzle_start(asb_script_t *s)
     g_open = 1;
     g_waiter = s; g_slot = s->stack_top;         /* where the caller pushes its placeholder */
     player_control_set(0);
-    g_mode = game_mode_push(0x16);
+    g_mode = game_mode_push_hook(0x205);
     new_round();
     return 1;
 }

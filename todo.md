@@ -81210,3 +81210,34 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `kmyDepthClassic()` stellt `glDepthFunc` mit um; dazu Tiefenmaske vor dem Löschen.
 - **Im Bild geprüft:** Kästen, Tunnel und Text; Heldenvorschau im STAT-Reiter unverändert.
 - **Merke:** Nach einer Änderung am Renderer jeden Sonderbildschirm im Bild ansehen, ein Durchspielen ohne Bild beweist nichts.
+
+## (1908) Modus 0x16 trägt die Taktflaggen des Aufrufers
+
+- **ROM:** `FUN_8c073eba(Flaggen, Haken, 0)` füllt den Tabelleneintrag 0x16 zur Laufzeit. Sechs Aufrufer: Abspann 0x203 (0x8c072172), Leila-Hilfe 0x207 (0x8c09471a), Bankrätsel 0x200 (0x8c0aa162), Schlösser und Chemikalien 0x205 (0x8c0abd76, 0x8c0acb3a, 0x8c0ad138). Der Port gab allen 0x205.
+- **Gebaut:** `game_mode_push_hook(Flaggen)`. `HH_HOOK_FLAGS_OLD=1` = alt.
+- **Wirkung:** Unter dem Abspann läuft der Leveltakt weiter (Bild gleich, dahinter ist nichts zu sehen).
+
+## (1909) Leila-Hilfefenster: Kasten, Starthinweis, eigener Modus
+
+- **ROM:** `FUN_8c0948d2` zeichnet eine halbdurchsichtige schwarze Fläche (60,90)–(580,360) und vier 2 breite schwarze Randstriche. `FUN_8c094700` setzt Hinweis 109 bei (320, 389) mit Zeile 58 („Anfang“) und Modus 0x16 mit 0x207: Radar, Zonenereignisse, Zeitgeber und Pausenmenü sind aus, das Level läuft weiter.
+- **Vorher:** Text ohne Fläche direkt auf dem Bild, Radar an, kein Moduswechsel, damit auch keine Sperre für das Pausenmenü. Die alte Notiz „Maße müsste man raten“ ist überholt, der Lift gibt alle Ecken aus.
+- **Nebenfund:** Das Fenster überlebte einen Levelwechsel. Es endet jetzt mit dem Level (`game_main.c`).
+- `HH_LEILA_PANEL=0` = ohne Kasten und Hinweis. Test: `S01_04_MOVIE` (Index 49), das Fenster öffnet sich beim Start selbst. Schließen mit Eingabe geprüft (Modus 22 → 5), am Pad nicht.
+
+## (1910) S01_04_MOVIE: Leilas Untertitel waren unsichtbar
+
+- **Fehler:** Die Textschicht hängt sich erst bei bestimmten Skriptaufrufen ein (`asb_ensure_ui_text()`), die das Level zu diesem Zeitpunkt nicht macht. Die Spur `Leila_X` (9 s) lief, gezeichnet wurde nichts.
+- **Gebaut:** `ui_text_play_subtitle_track()` hängt die Schicht selbst ein, das Hilfefenster auch. `HH_SUB_INIT_OLD=1` schaltet nur den ersten Weg ab; in diesem Level zeigt der Schalter daher keinen Unterschied.
+
+## (1911) Beschriftung der Hinweissymbole zentriert
+
+- **ROM:** 0x8c081db2 ruft `FUN_8c0e9168` (zentriert) mit x − 2, y + 15. Der Port zeichnete linksbündig ab x, bei y + 28.
+- **Betroffen:** alle `indicator_show*` mit Text, also „AKTION“ beim Benutzen, „Neues Ziel“, Leilas „Anfang“, API[346]/[349]. `HH_IND_TEXT_OLD=1` = alt.
+- **Im Bild:** „AKTION“ (HQ_1, `HH_CONDFLAG=96:12 HH_USE_GOTO=200:319:40`, Bild 214) und „Anfang“. „Neues Ziel“ nicht im Bild gesehen.
+
+## (1912) Beschriftung von Hinweisen und Aufsammel-Schildern flackerte
+
+- **Fehler:** `indicator.c` und `use_prompt.c` reihten ihren Text je Bild mit Lebensdauer 1 ein, nach dem Zeichner von `ui_text.c`. Trug das Folgebild einen Logiktakt, fiel die Zeile ungezeichnet weg (seit (1001)). Bei 60 Bildern/s fehlte sie in jedem zweiten Bild.
+- **Gemessen:** Leilas „Anfang“, Bilder 700–703: 196/0/196/0 helle Pixel, danach 196 in allen vieren.
+- **Gebaut:** `ui_text_draw_now()` zeichnet sofort. Der Weg über `HH_IND_TEXT_OLD=1` flackert weiter wie früher.
+- **Merke:** Wer je Bild neu einreiht, gehört nicht in eine Warteschlange, die nach Takten altert.

@@ -4512,6 +4512,7 @@ static void level_scene_shutdown(void)
     objman_clear(objman_get_global()); asb_set_player_slot(-1);
     asb_manager_clear(&g_level_scripts);
     s_level_serial++;
+    { extern void leila_help_dismiss(void); leila_help_dismiss(); }   /* (1909) the help window ends with its level */
     if (!getenv("HH_MODE_LEAK_OLD")) { extern int game_mode_stack_clear(void); game_mode_stack_clear(); }   /* (1897) */
     level_inited = 0;
 }

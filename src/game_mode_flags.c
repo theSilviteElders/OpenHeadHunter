@@ -37,7 +37,8 @@ static const unsigned short k_flags[32] = {
 
 /* (853) siehe game_mode.h */
 #define GM_STACK_MAX 16
-static struct { int handle, mode, prev; } s_gm_stack[GM_STACK_MAX];
+static struct { int handle, mode, prev; unsigned hook; } s_gm_stack[GM_STACK_MAX];
+static unsigned s_hook_flags = 0x205;   /* (1908) table entry 0x16, filled at run time */
 static int s_gm_depth = 0, s_gm_next = 1;
 
 int game_mode_push(int mode)
@@ -51,8 +52,25 @@ int game_mode_push(int mode)
     s_gm_stack[s_gm_depth].handle = h;
     s_gm_stack[s_gm_depth].mode   = mode;
     s_gm_stack[s_gm_depth].prev   = game_mode_get();
+    s_gm_stack[s_gm_depth].hook   = s_hook_flags;
     s_gm_depth++;
     game_mode_set(mode);
+    return h;
+}
+
+/* (1908) FUN_8c073eba(flags, hook, 0): mode 0x16 with the caller's own flags --
+ * 0x200 bank puzzle, 0x203 end credits, 0x205 locks and chemicals, 0x207
+ * L.E.I.L.A.'s help.  The port gave all of them 0x205.
+ * HH_HOOK_FLAGS_OLD=1 = alt. */
+int game_mode_push_hook(unsigned flags)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HOOK_FLAGS_OLD"); old = e && e[0] == '1'; }
+    unsigned before = s_hook_flags;
+    s_hook_flags = old ? 0x205 : flags;
+    int h = game_mode_push(0x16);
+    if (h) s_gm_stack[s_gm_depth - 1].hook = before;
+    else   s_hook_flags = before;
     return h;
 }
 
@@ -63,9 +81,11 @@ void game_mode_pop(int handle)
         if (s_gm_stack[i].handle == handle) break;
     if (i >= s_gm_depth) return;
     if (i == s_gm_depth - 1) {
+        s_hook_flags = s_gm_stack[i].hook;
         if (game_mode_get() == s_gm_stack[i].mode) game_mode_set(s_gm_stack[i].prev);
     } else {
         s_gm_stack[i + 1].prev = s_gm_stack[i].prev;
+        s_gm_stack[i + 1].hook = s_gm_stack[i].hook;
     }
     for (; i < s_gm_depth - 1; i++) s_gm_stack[i] = s_gm_stack[i + 1];
     s_gm_depth--;
@@ -86,7 +106,7 @@ int game_mode_stack_clear(void)
 unsigned game_mode_tick_flags(int mode)
 {
     if (mode < 0 || mode >= 32) return 0xffff;   /* an unknown mode gates nothing */
-    return k_flags[mode];
+    return mode == 0x16 ? s_hook_flags : k_flags[mode];
 }
 
 /* (841) FUN_8c04ddb4, the per-frame 2D pass: the world HUD -- indicators
@@ -126,6 +146,8 @@ int game_mode_indicator_passes(void)
     if (world_hud_off_arm()) return 2;
     int m = game_mode_get();
     int hud = (game_mode_tick_flags(m) & 0x40) != 0;
+    /* (1909) L.E.I.L.A.'s hook draws them itself, FUN_8c081af6 at its end */
+    if (m == 0x16 && s_hook_flags == 0x207) return 1;
     return ((hud || m == 10) ? 1 : 0) + ((hud && !letterbox_on()) ? 1 : 0);
 }
 

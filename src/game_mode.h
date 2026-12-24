@@ -51,6 +51,7 @@ unsigned game_mode_tick_flags(int mode);
  * das nur, wenn ihn inzwischen niemand anders umgestellt hat.
  * Rueckgabe: ein Griff > 0, oder 0, wenn der Stapel voll ist. */
 int  game_mode_push(int mode);
+int  game_mode_push_hook(unsigned flags);   /* (1908) mode 0x16, FUN_8c073eba */
 void game_mode_pop(int handle);
 
 /* (809) 0 in the modes whose object tick skips the hero tick FUN_8c103168

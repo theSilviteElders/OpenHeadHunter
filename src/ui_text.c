@@ -713,6 +713,9 @@ int  ui_text_subtitles_enabled(void)            { return g_subtitles_enabled; }
 
 void ui_text_play_subtitle_track(const struct TxtSubtitleTrack *track)
 {
+    /* (1910) S01_04_MOVIE plays L.E.I.L.A.'s lines without any call that hangs
+     * the text layer in, and they stayed invisible.  HH_SUB_INIT_OLD=1 = alt. */
+    if (!g_installed && !getenv("HH_SUB_INIT_OLD")) ui_text_init();
     g_track = (const TxtSubtitleTrack *)track;
     /* FUN_8c0e3dd8 samples the timer here, not at load time -- the clock runs
      * from activation, which is why the same track can be replayed. */

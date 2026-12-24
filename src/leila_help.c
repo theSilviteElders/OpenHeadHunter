@@ -6,6 +6,11 @@
 #include <dirent.h>
 
 #include "leila_help.h"
+#include "game_mode.h"
+#include "indicator.h"
+#include "locale.h"
+#include "pause_menu.h"
+#include <GL/gl.h>
 #include "asb_level.h"
 #include "paths.h"
 #include "config.h"
@@ -25,6 +30,7 @@ static LeilaEntry g_help[LEILA_HELP_COUNT];
 static int  g_loaded;
 static int  g_selected;
 static int  g_active;
+static int g_mode = 0;   /* (1908) */
 static int  g_hold;
 
 int leila_help_tracing(void)
@@ -147,6 +153,12 @@ int leila_help_hold_left(void) { return g_hold; }
 void leila_help_show(void)   /* API[602] -> FUN_8c094700 */
 {
     leila_help_install();
+    if (!g_mode && !getenv("HH_HOOK_FLAGS_OLD")) g_mode = game_mode_push_hook(0x207);   /* (1908) 0x8c09471a */
+    if (locale_table_row_count("STRING_COLLECTION") == 0) locale_load_from_ahf("STRING_COLLECTION");
+    {   /* (1909) 0x8c09472c: FUN_8c0822cc(109, 320, 389, 0, row 58) */
+        const char *t = locale_table_row("STRING_COLLECTION", 58), *e = getenv("HH_LEILA_PANEL");
+        if (!(e && e[0] == '0')) indicator_show(109, 320, 389, 0, t ? t : "");
+    }
     g_active = 1;
     g_hold   = LEILA_HELP_HOLD;
     fprintf(stderr, "[leila] Fenster auf, Satz %d: \"%s\" (FUN_8c094700)\n",
@@ -156,6 +168,8 @@ void leila_help_show(void)   /* API[602] -> FUN_8c094700 */
 void leila_help_dismiss(void)   /* FUN_8c094758 */
 {
     if (!g_active) return;
+    if (g_mode) { game_mode_pop(g_mode); g_mode = 0; }   /* 0x8c094760 */
+    indicator_hide(109, 0, 0);   /* 0x8c09476c */
     g_active = 0;
     g_hold   = 0;
     if (leila_help_tracing()) fprintf(stderr, "[leila] Fenster zu\n");
@@ -245,6 +259,34 @@ int leila_help_wrap(const char *text, char *buf, int buf_size,
  * FUN_8c094700) und nimmt ihn beim Schliessen wieder heraus. Hier bleibt er
  * haengen und prueft selbst, ob etwas zu zeichnen ist -- `kmyAddOverlayHook`
  * kennt keinen Gegenpart, und ein Haken, der nichts tut, kostet nichts. */
+static float s_ox, s_oy;   /* (1909) the centred 640x480 raster of the menus */
+
+/* (1909) 0x8c094978..0x8c094b86, five quads through G_8c1899f4: the panel in
+ * 0x80000000 and its four 2-unit edges in 0xff000000. */
+static void draw_panel(float sc)
+{
+    static const float q[5][4] = { { 60, 90, 580, 360 }, { 60, 90, 62, 360 }, { 578, 90, 580, 360 },
+                                   { 60, 90, 580, 92 }, { 60, 358, 580, 360 } };
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); glOrtho(0, vw, vh, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_TEXTURE_2D); glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBegin(GL_QUADS);
+    for (int i = 0; i < 5; i++) {
+        glColor4ub(0, 0, 0, i ? 255 : 128);
+        float x0 = s_ox + q[i][0] * sc, y0 = s_oy + q[i][1] * sc, x1 = s_ox + q[i][2] * sc, y1 = s_oy + q[i][3] * sc;
+        glVertex2f(x0, y0); glVertex2f(x1, y0); glVertex2f(x1, y1); glVertex2f(x0, y1);
+    }
+    glEnd();
+    glPopAttrib();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);
+}
+
 static float leila_measure(const char *text, void *ctx)
 {
     const Font2DFont *f = (const Font2DFont *)ctx;
@@ -261,7 +303,7 @@ static int draw_block(const Font2DFont *f, const char *text,
                             leila_measure, (void *)f);
     for (int i = 0; i < n; i++) {
         float y = (float)(line * LEILA_HELP_STEP + LEILA_HELP_Y0);
-        font2d_draw(f, (float)LEILA_HELP_X * sc, y * sc, sc,
+        font2d_draw(f, s_ox + (float)LEILA_HELP_X * sc, s_oy + y * sc, sc,
                     (unsigned char)((argb >> 16) & 0xff),
                     (unsigned char)((argb >> 8) & 0xff),
                     (unsigned char)(argb & 0xff),
@@ -290,13 +332,18 @@ static void leila_overlay(void)
     if (!g_active) return;
     int vw = 640, vh = 480;
     kmyGetDisplayRegionSize(&vw, &vh);
-    const float sc = (float)vh / 480.0f;
+    static int bare = -1;
+    if (bare < 0) { const char *e = getenv("HH_LEILA_PANEL"); bare = e && e[0] == '0'; }
+    float sc = (float)vh / 480.0f;
+    s_ox = s_oy = 0.0f;
+    if (!bare) pause_menu_place_text(vw, vh, 0.0f, 0.0f, PM_ALIGN_L, 0.0f, &s_ox, &s_oy, &sc);
     const Font2DFont *ft = ui_text_font(LEILA_HELP_FONT_TITLE);
     const Font2DFont *fb = ui_text_font(LEILA_HELP_FONT_BODY);
     if (!ft) ft = fb;
     if (!fb) fb = ft;
     if (!ft) return;
 
+    if (!bare) draw_panel(sc);
     int idx = g_selected, line = 0;
     line = draw_block(ft, leila_help_line(idx, 0), LEILA_HELP_COL_TITLE, line, sc);
     line++;                                  /* local_c = local_c + 1 */
@@ -311,6 +358,8 @@ void leila_help_install(void)
     if (done) return;
     done = 1;
     kmyAddOverlayHook(leila_overlay);
+    ui_text_init();     /* (1909) S01_04_MOVIE calls nothing else that would */
+    indicator_init();
 }
 
 /* HH_LEILA_HELP_TEST=1: den Umbruch nachrechnen. Geprueft wird nicht die

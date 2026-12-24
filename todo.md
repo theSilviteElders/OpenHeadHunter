@@ -81091,3 +81091,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `push_grid_reset()` in `asb_level_tables_reset()`.
 - **Bosse nach Continue:** Greywolf (HQ_4) und Adam1 (Disc 2, Index 59) beginnen den Kampf vollstaendig neu; Spinnen werden abgeraeumt.
 - `HH_HERO_GOTO` nimmt mehrere Ziele mit `;`.
+
+## (1893) Continue setzt auch Jack vollstaendig zurueck
+
+- **ROM:** Continue endet mit `FUN_8c09568c` -> `FUN_8c0ff994` -> `FUN_8c10bf4c`; diese Ankunft nullt den ganzen Heldenkontext (+0x80..+0x384: Zustand, Aktion, Hocke, Zielfaktor, vorgemerkter Schuss, Nachladen, Wand).
+- **Port:** nur Todeszustand und Waffe. Starb Jack mitten in einer Aktion, lief oder drehte er sich nach Continue von selbst weiter.
+- **Gebaut:** Continue und VR-Retry rufen `hero_level_reset()`, dazu Neigung und Nachladen auf 0. `HH_CK_HERO_OLD=1` = alt.
+- **Gemessen** (Sewers, Tod mitten in Zufallstasten, danach keine Eingabe): alt bewegte er sich in 2 von 4 Saaten (bis 150 Einheiten), neu steht er in 11 von 11 genau am Eingang.
+- Objektvergleich (`HH_OBJ_DUMP`) nach Continue: HQ_1..4, Bank, Sewers, MALL_BAS/MF/SHOP gleich bis auf Verkehr, Ratten und Gegnergang.

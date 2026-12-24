@@ -161,6 +161,7 @@ static int hh_aim_test_now(void)
  * 16 STRAFE_RIGHT, reversed for the left -- JACK.AAD has no STRAFE_LEFT;
  * straight back WALK reversed.  HH_JACK_STRAFE=0 = alt. */
 static float jack_strafe_dir[2];
+static void hero_level_reset(void);
 void acm_play_stop(void);
 static int g_level_main_script = -1;   /* (1880) the level's own .ASB among g_level_scripts, -1 = the only one */
 static int jack_strafe_mode(void)
@@ -3405,6 +3406,9 @@ static int level_scene_update(float dt)
                     if (bomb) player_death_reset();   /* the change is applied at the end of this frame */
                     if (!bomb && r == PLAYER_DEATH_CONTINUE && asb_checkpoint_restore()) {
                         player_death_revive(player);
+                        /* (1893) FUN_8c09568c -> FUN_8c0ff994 -> FUN_8c10bf4c: the
+                         * arrival clears the hero's whole context */
+                        if (!getenv("HH_CK_HERO_OLD")) { hero_level_reset(); hero_weapon_reload_done(); player->rot[0] = player->rot[2] = 0.0f; player->anim_frozen = 0; player->anim_reverse = 0; }
                         jack_was_moving = 0;
                         return 1;
                     }
@@ -3456,8 +3460,8 @@ static int level_scene_update(float dt)
                         if (g_level_scripts.scripts[i] && (g_level_main_script < 0 || i == g_level_main_script) &&
                             asb_script_fire(g_level_scripts.scripts[i], 1, 0, 0)) n++;
                     fprintf(stderr, "[licence] restart in place: event 1 to %d script(s)\n", n);
-                    hero_roll_abort(player);
-                    hero_crouch_reset(); hero_roll_reset(); hero_hit_reset(); hero_wall_cover_leave();
+                    hero_roll_abort(player); hero_wall_cover_leave();
+                    hero_level_reset(); player->rot[0] = player->rot[2] = 0.0f;       /* (1893) */
                     player->anim_frozen = 0; player->anim_reverse = 0; player->anim_once = 0;
                     if (!bike_active()) obj_blend_to_clip(player, jack_clip_index(player, "STAND"));
                     jack_was_moving = 0;

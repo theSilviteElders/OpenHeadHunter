@@ -81189,3 +81189,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `texa_now()` in `aob_loader.c`. `HH_GAME_CLOCK_OLD=1` = alt, `HH_GAME_CLOCK_TRACE=1` = Spur je Moduswechsel.
 - **Gemessen:** Game Over 98 → läuft → nach Continue wieder 98; VR-Menü bleibt bei 30 stehen, Hintergrund bewegt sich weiter.
 - API[162] mit Ziel −4 (offen aus (1882)): nur zwei Aufrufstellen (`LICENCE_B04` Ereignis 7, `S22_GS_AS` Ereignis 24), deren Empfänger sofort fertig sind. Kein Bedarf, erledigt.
+
+## (1905) Radar im Alarm: das Störbild rauscht
+
+- **ROM** (0x8c0b35fa..0x8c0b3678): Solange der Radar gestört ist, zählt der UVAN-Zähler von `HUD_RADAR_JAM` je Takt eins weiter (65 Bilder, dann von vorn), `FUN_8c112f1e` schreibt die UVs. Der Port zeichnete immer Bild 0.
+- **Gebaut:** `jam_uv_step()` in `hud_radar.c`. `HH_RADAR_JAM_STILL=1` = alt.
+- **Mit dem Original verglichen** (`todos/flycast_vs_pc_port_sewers.webm`, ab 73,6 s, linkes Fenster): Das Rauschen wechselt dort je Bild, Aussehen wie im Port. Tempo nicht ausgemessen.
+- **Aufruf:** Sewers (20), `HH_GOD=1 HH_INVULNERABLE=1 HH_HERO_GOTO=100:-1700:-32:26900:0`: Alarm 3 ab Bild 180.
+- **Nicht betroffen:** `GAMEOVER` trägt auch UVAN, aber `FUN_8c0c57ec` wertet es nicht aus und niemand zählt es weiter.

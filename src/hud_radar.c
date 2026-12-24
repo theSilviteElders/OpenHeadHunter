@@ -105,6 +105,7 @@ typedef struct {
     uint8_t  strip_len[SPR_MAX_STRIPS];
     int      textured;                /* 0 = vertex colours only (RADAR_SCAN) */
     AobCola *cola;                    /* (1701) the object's own one-colour COLA bank */
+    int      uvi[SPR_MAX_CORNERS];    /* (1905) the corners' UV index in the model, for a UVAN block */
     uint32_t cola_argb;
 } SpriteMesh;
 
@@ -125,6 +126,32 @@ typedef struct {
 } SpriteModel;
 
 static SpriteModel  g_model[SPR_COUNT];
+
+/* (1905) The jam picture's running noise, 0x8c0b35fa..0x8c0b3678: while the
+ * radar is disturbed its UVAN counter goes up by one a tick (back to 0 at the
+ * block's length, 65) and FUN_8c112f1e writes the UVs of that frame.  The port
+ * drew the first frame for ever.  HH_RADAR_JAM_STILL=1 = alt. */
+static AobUvAnim s_jam_uvan;
+static uint8_t  *s_jam_blob;
+static void jam_uv_step(float ticks)
+{
+    static int old = -1, frame = 0; static float acc = 0.0f;
+    if (old < 0) { const char *e = getenv("HH_RADAR_JAM_STILL"); old = e && e[0] == '1'; }
+    if (old || !s_jam_blob || g_model[SPR_JAM].count <= 0) return;
+    acc += ticks;
+    while (acc >= 1.0f) { acc -= 1.0f; if (++frame >= s_jam_uvan.frames) frame = 0; }
+    float uv[2 * 16]; int idx[16];
+    int n = aob_uvan_eval_raw(&s_jam_uvan, s_jam_blob, (float)frame, uv, idx, 16);
+    SpriteMesh *st = &g_model[SPR_JAM].state[0];
+    for (int k = 0; k < n; k++)
+        for (int c = 0; c < st->corner_count; c++)
+            if (st->uvi[c] == idx[k]) { st->u[c] = uv[2 * k]; st->v[c] = uv[2 * k + 1]; }
+    if (getenv("HH_RADAR_TRACE")) {
+        static int last = -1;
+        if (frame != last && frame % 8 == 0) fprintf(stderr, "[radar] Stoerbild %d: UV0 (%.3f, %.3f)\n", frame, st->u[0], st->v[0]);
+        last = frame;
+    }
+}
 
 static unsigned int g_tex[SPR_COUNT];
 /* Sprites without an alpha channel are RGB555 art on a black field --
@@ -564,6 +591,7 @@ static void load_sprite_model(int spr, const char *basename)
             st->y[c] = m->vertices[vi].y;
 
             int ui = m->uv_indices[base + c];
+            st->uvi[c] = ui;
             if (ui >= 0 && ui < m->uv_count) {
                 st->u[c] = m->uvs[ui].u;
                 st->v[c] = m->uvs[ui].v;
@@ -604,6 +632,10 @@ static void load_sprite_model(int spr, const char *basename)
             fprintf(stderr, "[radar] %s Zustand %d '%s': COLA %d Zeilen, %08x %08x %08x\n", basename, sm->count, st->name,
                     st->cola->states, st->cola->rows[0], st->cola->rows[1], st->cola->rows[st->cola->states - 1]);
         sm->count++;
+    }
+    if (spr == SPR_JAM && m->uvan_count > 0 && m->uvan_blob) {   /* (1905) */
+        free(s_jam_blob);
+        s_jam_uvan = m->uvan[0]; s_jam_blob = m->uvan_blob; m->uvan_blob = NULL;
     }
 
     if (getenv("HH_RADAR_EXTENT"))   /* (1446) wo liegt der Ursprung des Modells? */
@@ -1545,6 +1577,7 @@ void hud_radar_draw(void)
     if (g_jam > 1.0f) g_jam = 1.0f;
 
     if (g_jam < 1.0f) {
+        jam_uv_step(dcf);
         /* alpha = (1.0 - v) * 255 at 0x8c0b3644, and draw_mesh takes RGB
          * from the model but alpha from here -- the same split the DC
          * makes, which only ever writes the alpha byte into the widget. */

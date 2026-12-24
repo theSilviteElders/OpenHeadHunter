@@ -867,6 +867,41 @@ static int g_static;
 void hud_radar_set_static(int on) { g_static = on ? 1 : 0; }
 int  hud_radar_static(void)       { return g_static; }
 
+/* (1902) FUN_8c0b1aac 0x8c0b1d06..0x8c0b1d66, a contact inside the box, by the
+ * record's kind (+0x20): 0 = FUN_8c0b19e8, a plain 4 x 4 square in the contact's
+ * colour (what an object contact has); 1 = radar_target, 2 = radar_location,
+ * drawn by FUN_8c0c57ec at 1:1 in the MODEL's colour, which its COLA bank
+ * moves (0x8c0c58fc) -- the script's colour only tints the edge arrow.  The
+ * port drew radar_target at half size in the contact's colour for all three.
+ * HH_RADAR_CONTACT_OLD=1 = alt.  Returns 0 when the caller has to draw. */
+static int draw_contact(int kind, float x, float y, float sx, float sy, const float col[4])
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_RADAR_CONTACT_OLD"); old = e && e[0] == '1'; }
+    if (old) return 0;
+    if (kind != 1 && kind != 2) {
+        glDisable(GL_TEXTURE_2D);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glColor4fv(col);
+        glBegin(GL_QUADS);
+            glVertex2f(x - 2.0f * sx, y - 2.0f * sy); glVertex2f(x + 2.0f * sx, y - 2.0f * sy);
+            glVertex2f(x + 2.0f * sx, y + 2.0f * sy); glVertex2f(x - 2.0f * sx, y + 2.0f * sy);
+        glEnd();
+        glEnable(GL_TEXTURE_2D);
+        return 1;
+    }
+    int spr = kind == 1 ? SPR_TARGET : SPR_LOCATION;
+    if (g_model[spr].count <= 0) return 0;
+    SpriteMesh *st = &g_model[spr].state[0];
+    if (st->cola) {
+        st->cola->sink = &st->cola_argb;
+        asw_cola_eval_sink(st->cola);
+        for (int c = 0; c < st->corner_count; c++) st->argb[c] = st->cola_argb;
+    }
+    static const float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    return draw_mesh(spr, 0, x, y, g_model[spr].hw * (sx < sy ? sx : sy), 0.0f, white, 0);
+}
+
 static int   s_rom_alpha;   /* (1178) */
 static float s_pulse = 1.0f, s_pulse_c;
 static float s_my = 1.0f;   /* (1175) */
@@ -1375,6 +1410,7 @@ void hud_radar_draw(void)
             glEnable(GL_TEXTURE_2D);
             continue;
         }
+        if (use_pool && draw_contact(g_blips[i].handle < 0 ? g_blips[i].flag : 0, cx + mx, cy + mz, sx, sy, col)) continue;
         if (!draw_mesh(SPR_TARGET, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
             quad(SPR_TARGET, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
     }
@@ -1403,6 +1439,7 @@ void hud_radar_draw(void)
             col[3] = s_rom_alpha ? g_jam * (200.0f / 255.0f) : 1.0f;   /* (1178) 0x8c0b3242 */
             if (edge_on() && !point_contact_edge(cx, cy, rx, ry, rw, rh, sx, sy, cx + mx, cy + mz, b->flag, col))
                 continue;                                  /* (1338) FUN_8c0b1aac */
+            if (draw_contact(b->flag, cx + mx, cy + mz, sx, sy, col)) continue;
             if (!draw_mesh(SPR_LOCATION, 0, cx + mx, cy + mz, 5.0f * sx, 0.0f, col, 1))
                 quad(SPR_LOCATION, cx + mx, cy + mz, 5.0f * sx, 5.0f * sy, 0.0f, col);
         }

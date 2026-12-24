@@ -81161,3 +81161,14 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (Zählprobe, gezogene Waffe, Zufallstasten, Index 20 und 11): 3900 Abfragen, 28 Treffer, 0 davon im ausgenommenen Bereich. Also ohne sichtbare Wirkung, nur ROM-treu.
 - **Pausenreiter:** `SELECT_frame`/`SELECT_glow` nehmen MAP, ITEM und STAT im ROM immer mit Index 0 (`FUN_8c0854c0`, `FUN_8c087d28`, `FUN_8c08bdec`), der Port stimmt; Kommentar berichtigt.
 - **`S52_BOMB_SEWER_2`, Gegner 0:** Satz-Y 94, Füße −450. Das ist richtig: Dort gibt es nur ein Bodendreieck (23, h −450). Der Sprung um 291 aus (1885) trat in drei weiteren Läufen (Saat 801 zweimal, 804) nicht auf. Offen, nicht reproduzierbar.
+
+## (1902) Radar: Missionsziele pulsieren in eigener Farbe und voller Größe
+
+- **ROM** (`FUN_8c0b1aac`, 0x8c0b1d06..0x8c0b1d66), Kontakt innerhalb des Rahmens, je nach Art (Satz+0x20):
+  - 0: `FUN_8c0b19e8`, ein Quadrat 4 × 4 in Kontaktfarbe;
+  - 1: `radar_target` (0x8c25bf7c), 2: `radar_location` (0x8c25bf80), beide über `FUN_8c0c57ec` in Modellgröße (21 bzw. 9) und mit eigener COLA-Farbe (0x8c0c58fc → `FUN_8c113f14`). Die Skriptfarbe gilt dann nur für den Randpfeil.
+- **Vorher:** für alle drei `radar_target` in halber Größe, fest eingefärbt (kleiner roter Punkt). Damit ist der offene Punkt aus (1701) erledigt.
+- **Korpus:** alle 44 Aufrufe von API[422] geben Art 1.
+- **Gebaut:** `draw_contact()` in `hud_radar.c`, `HH_RADAR_CONTACT_OLD=1` = alt.
+- **Im Bild geprüft** (Sewers, drei Testkontakte in einer Wegwerfkopie, Bilder 400/412/424): Ziel orange und pulsierend, Ort blau, Quadrat orange. Im Flycast nicht verglichen.
+- **Offen:** Farbe für Art 0 (0x8c0b3068..0x8c0b308a): Alpha = `(int)(1 − 0x8c25bf54) · 255`, im Ruhezustand also 0. Ob `G_8c1899f4` das Alpha auswertet (Objektkontakte ohne Gegner wären dann unsichtbar), ist nicht belegt. Der Port zeigt sie weiter, pulsierend wie bisher.

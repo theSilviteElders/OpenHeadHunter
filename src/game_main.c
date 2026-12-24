@@ -171,7 +171,8 @@ static int jack_strafe_mode(void)
     if (on < 0) { const char *e = getenv("HH_JACK_STRAFE"); on = !(e && e[0] == '0'); }
     /* 0x8c103798..0x8c10384c: X held (virtual key 4, S[0x6c]) lifts the mode
      * -- S[0x78], ctx+0xb0 = 0 -- unless the crouch key (key 1, S[0x70]) is
-     * held too, which grants 5/G ticks of grace (ctx+0x218) */
+     * held too, which grants 5/G ticks of grace (ctx+0x218).  (1899) built and
+     * measured: no effect, the crouch key stops him at once; left out. */
     return on && hero_run_factor() > 0.5f && !hero_crouch_active() && !hero_target_x_held();
 }
 /* (1868) crouched with the gun up he stays where he is: ctx+0x224 *= 1 -
@@ -4178,6 +4179,9 @@ static int level_scene_update(float dt)
                         g_ahf_list[g_current_ahf], dest, idx,
                         r == 2 ? ", with entry transform" : "");
                 asb_disc_end_clear();   /* (1672) FUN_8c0954b4 -> FUN_8c0dc9a8: neue Momentaufnahme */
+                /* (1899) FUN_8c095444: memset(0x8c24766c, 0, 0x40) -- the place name goes
+                 * with its level.  HH_PLACE_OLD=1 = alt. */
+                if (!getenv("HH_PLACE_OLD")) { void ui_text_set_subtitle(const char *key); ui_text_set_subtitle(NULL); }
                 aquadome_fight_reset();   /* (1674) Waffenschaden zurueck, Zustand weg */
                 level_send_shutdown_event();      /* (1761) */
                 level_scene_shutdown();

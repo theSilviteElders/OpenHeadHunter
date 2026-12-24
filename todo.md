@@ -81139,3 +81139,9 @@ Punkt 4 (Tod) ist (1858).
 - **Tod gegen Adam3** (`HH_KILL_ENEMY=200:0`): Continue beginnt wieder mit Adam2, 0 von 76 Objekten anders als beim ersten Betreten.
 - **Merke:** Auf dem Game-Over-Bild (Modus 28) steht die Gegner-KI still. `HH_DIE_TEST_PICK` muss rund 180 Bilder nach „game over“ liegen, vorher nimmt das Menü nichts an.
 - Adam1 (Index 59) steht im Direktstart nur da (Ziel 0), der Vergleich dort sagt nichts.
+
+## (1899) Ortszeile endet mit ihrem Level; Schonfrist `ctx+0x218` ohne Wirkung
+
+- **ROM:** `FUN_8c095444` (jeder Levelwechsel) nullt 0x8c24766c (`memset(…, 0, 0x40)`). Der Port behielt den Namen, ein neues Spiel nach den Sewers speicherte deshalb unter „Sewers“ (offen aus (1895)).
+- **Gebaut:** `ui_text_set_subtitle(NULL)` beim Wechsel. `HH_PLACE_OLD=1` = alt. **Gemessen:** Sewers → Hauptmenü → Neues Spiel → Spielstand mit leerer Ortszeile; `S05_LAB` weiterhin „Escape“.
+- **Schonfrist (offen aus (1133)):** 0x8c103798..0x8c103818: X und Hocktaste zusammen, nicht hockend, zählen `ctx+0x218` von 5 herunter, so lange bleibt der Seitwärtsmodus. Gebaut und gemessen (Index 22, Seitwärtsgang, dann X+L): kein Unterschied, weil die Hocktaste ihn sofort anhält. Wieder entfernt.

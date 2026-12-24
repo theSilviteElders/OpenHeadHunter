@@ -4471,7 +4471,7 @@ static void hero_level_reset(void)
     head_look_reset(); hero_turn_reset(); hero_mine_reset(); hero_grenade_reset();
     hero_crouch_reset(); hero_roll_reset(); hero_wall_reset(); hero_stealth_reset(); hero_hit_reset();
     hero_aim_pose_reset(); hero_run_factor_reset(); hero_stairs_reset(); hero_trace_reset();
-    hero_action_reset(); hero_gait_reset();
+    hero_action_reset(); hero_gait_reset(); enemy_watch_reset();
 }
 
 static void level_scene_shutdown(void)

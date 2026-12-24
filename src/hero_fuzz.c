@@ -149,9 +149,12 @@ static void ew_say(int i, const EnemyWatch *w, const GameObject *o, const char *
             (unsigned)kmyGetFrameCount(), i, what, v, c, o->anim_time, o->pos[0], o->pos[1], o->pos[2], w->x, w->y, w->z);
 }
 
+static EnemyWatch ew[EW_MAX];
+void enemy_watch_reset(void) { memset(ew, 0, sizeof ew); }     /* the next level reuses the slots */
+
 void enemy_watch_tick(int sim)
 {
-    static int on = -1; static EnemyWatch ew[EW_MAX];
+    static int on = -1;
     if (on < 0) on = getenv("HH_ENEMY_WATCH") || getenv("HH_FUZZ");
     if (!on) return;
     int n = asb_enemy_spawn_count();

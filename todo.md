@@ -81247,4 +81247,12 @@ Punkt 4 (Tod) ist (1858).
 
 - **Fehler:** Neun API-Rümpfe (237, 287, 288, 327, 398, 400, 403, 404, 559) hängten Untertitel, Anzeigen, Hinweise und Tabellen ein (`asb_ensure_ui_text()`). `S01_04_MOVIE`, `S06_13_MOVIE`, `S65_MOVIE` und `5060HZ` rufen beim Start keine davon; auf der Konsole ist alles seit dem Booten da. Das ist die Ursache von (1910).
 - **Gebaut:** `asb_ui_level_begin()` nach dem Laden der Levelskripte. `HH_UI_LEVEL_BEGIN=0` = alt.
-- **Geprüft:** S01_04 lädt alle vier Tabellen vor dem ersten Ereignis; Speicherbildschirm von S65 unverändert. S06_13 nicht gefahren.
+- **Geprüft:** S01_04 lädt alle vier Tabellen vor dem ersten Ereignis; Speicherbildschirm von S65 unverändert. S06_13 läuft durch bis ANGELA_F1. Sewers, S48_HQ_2 und HQ_1 mit Dialog sind bildgleich zum alten Stand, die Zeichenreihenfolge hat sich also nicht verschoben.
+
+## (1914) VR-Menü: „GAME OVER“ nach fünf Sekunden behoben
+
+- **Fehler (seit (1272), 10.11.):** Der Wächter für den Sturz ins Leere lief in jedem Modus. Das VR-Menü hat keinen Boden, die Bodendaten des vorigen Levels blieben aber stehen; also „kein Boden unter Jack“, HP = 0. Direkt gestartet (Index 2) trat es nicht auf, nur beim Wechsel aus einem Level. Gefunden an einer Levelkette.
+- **ROM:** Der Zähler (0x8c10330e..0x8c10335e) steht im Heldenregler, der ohne Leveltakt nicht läuft.
+- **Gebaut:** Prüfung nur mit Leveltakt und Heldentakt (`HH_FALL_ANY_MODE=1` = alt); die Bodendaten enden mit dem Level (`game_main.c`).
+- **Gemessen:** HQ_2 → VrMenu: alt Game Over nach 4,5 s, neu 17 s ohne. Ein echter Sturz (`HH_HERO_GOTO=100:90000:500:90000:0`) tötet weiter. Hauptmenü, S65 und LEILA_OFFICE aus HQ_1 heraus: ohne Befund.
+- **PLAY AGAIN** nach bestandener Prüfung (offen aus (1880)): LICENCE_A02, `HH_LICENCE_TEST=300:c,430:a`; Uhr und Startplatz beginnen neu. Erledigt.

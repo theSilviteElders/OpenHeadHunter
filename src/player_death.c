@@ -178,7 +178,16 @@ int player_death_tick(GameObject *jack, float dt, int nav, int confirm)
     if (g_state == ST_ALIVE && jack) {
         static int on = -1; static float acc = 0.0f;
         if (on < 0) { const char *e = getenv("HH_FALL_DEATH"); on = !(e && e[0] == '0'); }
-        if (on && !bike_active() && asw_ground_tri_count() > 0) {
+        /* (1914) the counter lives in the hero controller, so it needs the level
+         * tick and the hero's own gate.  Without them the VR menu, which has no
+         * ground, killed him 5 s after he came in from a level.
+         * HH_FALL_ANY_MODE=1 = alt. */
+        static int any = -1;
+        if (any < 0) { const char *e = getenv("HH_FALL_ANY_MODE"); any = e && e[0] == '1'; }
+        int md = game_mode_get();
+        int runs = any || ((game_mode_tick_flags(md) & GM_TICK_LEVEL) && game_mode_runs_hero(md));
+        if (!runs) acc = 0.0f;
+        if (on && runs && !bike_active() && asw_ground_tri_count() > 0) {
             float gy; int surf;
             if (asw_ground_probe(jack->pos[0], jack->pos[1], jack->pos[2], &gy, &surf)) acc = 0.0f;
             else {

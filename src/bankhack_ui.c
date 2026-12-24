@@ -20,6 +20,7 @@
  * HH_BANKHACK_AUTO=<0|1|2>  endet sofort mit diesem Ergebnis
  * HH_API398=0               alter Stummel (gibt 0 zurueck)              */
 #include "bankhack_ui.h"
+#include "game_mode.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,6 +48,7 @@ static struct {
     int    autoplay;       /* 1 = fehlerfreier Spieler */
     int    prev_dx, prev_dy, prev_btn;
     long   frames;
+    int   mode_handle;                 /* (1906) */
 } g_ui;
 
 int asb_script_is_blocked_chain(struct asb_script *s) __attribute__((weak));
@@ -70,6 +72,7 @@ static void bh_finish(int result, const char *why)
     if (g_ui.waiter && g_ui.slot >= 0 && g_ui.slot < g_ui.waiter->stack_top)
         g_ui.waiter->stack[g_ui.slot] = (uint64_t)(uint32_t)result;
     bh_loops(0);                                       /* FUN_8c0d4b9c x2 */
+    if (g_ui.mode_handle) { game_mode_pop(g_ui.mode_handle); g_ui.mode_handle = 0; }
     player_control_set(1);
     fprintf(stderr, "[bankhack] Ende: Ergebnis %d nach %ld Bildern (%s)\n", result, g_ui.frames, why);
     g_ui.open = 0;
@@ -152,6 +155,10 @@ int bankhack_ui_open(struct asb_script *s)
     bankhack_set_sound_fn(bh_sound);                   /* (992) */
     bh_loops(1);
     player_control_set(0);
+    /* (1906) 0x8c0aa162: FUN_8c073eba(0x200, hook, 0) = mode 0x16 without the
+     * level tick -- guards, shots and doors rest while he is at the terminal.
+     * The port ran the level on behind the picture.  HH_BANKHACK_MODE_OLD=1 = alt. */
+    if (!getenv("HH_BANKHACK_MODE_OLD")) g_ui.mode_handle = game_mode_push(0x16);
     g_ui.open = 1;
     g_ui.waiter = s;
     g_ui.slot = -1;
@@ -269,8 +276,9 @@ static int draw3d(void)
     glDisable(GL_LIGHTING); glDisable(GL_FOG); glDisable(GL_CULL_FACE);
     glClearColor(0, 0, 0, 1);
     kmyDepthClassic(1);   /* (1632) eigenes glFrustum: alte Tiefenkonvention */
+    glDepthMask(GL_TRUE);   /* (1907) before the clear: it leaves a masked depth buffer as it is */
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     /* Tunnel, 0x8c0ab018..0x8c0ab14e: Skalierung (2,5; 2,5; 1), Abschnitte

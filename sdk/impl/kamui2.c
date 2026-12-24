@@ -708,6 +708,9 @@ void kmyDepthClassic(int on)
     if (!g_rz) return;
     rz_clip(GL_LOWER_LEFT, on ? GL_NEGATIVE_ONE_TO_ONE : GL_ZERO_TO_ONE);
     glClearDepth(on ? 1.0 : 0.0);
+    /* (1907) the comparison belongs to the convention: left on GEQUAL against a
+     * clear of 1.0 nothing at all passed, and the bank puzzle was black */
+    glDepthFunc(on ? GL_LEQUAL : GL_GEQUAL);
 }
 
 /* FBO an die Zeichenflaeche anpassen und binden. */

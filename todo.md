@@ -81197,3 +81197,16 @@ Punkt 4 (Tod) ist (1858).
 - **Mit dem Original verglichen** (`todos/flycast_vs_pc_port_sewers.webm`, ab 73,6 s, linkes Fenster): Das Rauschen wechselt dort je Bild, Aussehen wie im Port. Tempo nicht ausgemessen.
 - **Aufruf:** Sewers (20), `HH_GOD=1 HH_INVULNERABLE=1 HH_HERO_GOTO=100:-1700:-32:26900:0`: Alarm 3 ab Bild 180.
 - **Nicht betroffen:** `GAMEOVER` trägt auch UVAN, aber `FUN_8c0c57ec` wertet es nicht aus und niemand zählt es weiter.
+
+## (1906) UV-Uhr und Bankrätsel ruhen mit dem Level
+
+- **ROM:** Der UVAN-Zähler eines Objekts läuft in dessen Takt (0x8c0f1f76), also nur mit dem Leveltakt; Pausen- und VR-Menü zählen ihre Bilder selbst. `uvan_clock()` hält sich jetzt daran (Schalter wie (1904)).
+- **Bankrätsel:** 0x8c0aa162 ruft `FUN_8c073eba(0x200, Haken, 0)` = Modus 0x16 ohne Leveltakt. Der Port setzte keinen Modus, das Level lief dahinter weiter. `HH_BANKHACK_MODE_OLD=1` = alt.
+- **Gemessen** (Bank, Index 24, `HH_FIRE_EVENT=6:642`, das ActionObject bei (−5320, 817, 220); früher 634): alt bewegte sich Wache 3 1305 Mal während des Rätsels, neu keine. Mit `HH_BANKHACK_AUTO=play` weiter bis Ergebnis 2 und `S47_BA`.
+
+## (1907) Bankrätsel war seit (1632) schwarz: nur der Text war zu sehen
+
+- **Fehler:** `kmyDepthClassic(1)` stellte Clip-Bereich und Löschwert auf die alte Tiefe um, aber nicht den Vergleich. GEQUAL gegen 1,0 lässt nichts durch; Tunnel, Kästen und Cursor fehlten seit dem 10.12. Das automatische Durchspielen merkte davon nichts.
+- **Gebaut:** `kmyDepthClassic()` stellt `glDepthFunc` mit um; dazu Tiefenmaske vor dem Löschen.
+- **Im Bild geprüft:** Kästen, Tunnel und Text; Heldenvorschau im STAT-Reiter unverändert.
+- **Merke:** Nach einer Änderung am Renderer jeden Sonderbildschirm im Bild ansehen, ein Durchspielen ohne Bild beweist nichts.

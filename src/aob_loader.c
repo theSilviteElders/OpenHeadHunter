@@ -1161,13 +1161,27 @@ int aob_uvan_eval_raw(const AobUvAnim *u, const uint8_t *blob, float frame,
 
 /* (866) The animation clock: DC frames at 30/s (an ASSUMPTION, see
  * todo.md 865), advanced once per rendered frame. */
+/* (1906) FUN_8c112e14 steps an object's counter from its own update
+ * (0x8c0f1f76), i.e. in the level tick; the pause menu (0x8c087e52) and the VR
+ * menu (0x8c119840..) update their own.  In the other modes without a level
+ * tick -- choice menu, locks, bank puzzle, video call, licence result -- the
+ * lasers and screens behind stand still.  HH_GAME_CLOCK_OLD=1 = alt. */
+int game_mode_get(void); unsigned game_mode_tick_flags(int mode); int bankhack_ui_is_open(void);
+static int uvan_runs(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_GAME_CLOCK_OLD"); old = (e && e[0] == '1'); }
+    int mode = game_mode_get();
+    return old || mode == 2 || mode == 3 || ((game_mode_tick_flags(mode) & 2) && !bankhack_ui_is_open());
+}
+
 static float uvan_clock(void)
 {
     static uint32_t last = 0xffffffffu;
     static float t = 0.0f;
     uint32_t f = kmyGetFrameCount();
     if (f != last) {
-        if (last != 0xffffffffu) t += kmyGetDeltaTime() * 30.0f;
+        if (last != 0xffffffffu && uvan_runs()) t += kmyGetDeltaTime() * 30.0f;
         last = f;
     }
     return t;
@@ -3067,7 +3081,6 @@ static int texa_count_frame(long t, int pos0, int count, int len)
 }
 
 static float uvan_clock(void);
-int game_mode_get(void); unsigned game_mode_tick_flags(int mode); int bankhack_ui_is_open(void);
 static uint32_t texa_now(void);
 /* (1357) dieselbe Spielbild-Uhr (DAT_8c14a218) fuer die COLA-Zeitsteuerung */
 uint32_t aob_game_clock(void) { return texa_now(); }

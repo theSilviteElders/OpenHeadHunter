@@ -1318,6 +1318,13 @@ void asb_manager_tick_timers(asb_manager_t *m)
     }
 }
 
+/* (1900) the probes below keep a script across frames; its level may end */
+static int probe_script_gone(const asb_manager_t *m, const asb_script_t *sub)
+{
+    for (int i = 0; sub && i < m->count; i++) if (m->scripts[i] == sub) return 0;
+    return sub != NULL;
+}
+
 /* HH_MSGBOX_TEST=<frame>: at that frame, open a modal box on the first live
  * script through the same entry point API[351] uses, then print, once per
  * frame, the two numbers that decide whether this works -- the reveal counter
@@ -1339,6 +1346,7 @@ static void asb_msgbox_selftest(asb_manager_t *m)
         if (want <= 0) want = 120;
     }
 
+    if (probe_script_gone(m, sub)) { off = 1; return; }
     long frame = (long)kmyGetFrameCount();
     if (!armed) {
         if (frame < want) return;

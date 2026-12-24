@@ -81074,3 +81074,11 @@ Punkt 4 (Tod) ist (1858).
 - **Pruefung:** Gefecht, speichern, Hauptmenue, laden, erneut speichern (Sewers, Bank, HQ_3, GS). Ablauf nach dem Laden gegen frisches Level: 0/78/5/0 Abweichungen (Blickpruefung um ein Bild, Leerlaufgesten). Dateien gleich bis auf 1 bis 3 Bytes (Rundung der Gier, Merker der Ankunft).
 - **Schalter:** `HH_LOAD_AT=<Bild>` laedt Slot 1, `HH_SAVE_AT2=<Bild>` schreibt Slot 2, `HH_INV_TRACE=1` zeigt Zu- und Abgaenge im Inventar.
 - Laden aus einem laufenden Level gibt es im Spiel nicht; mit dem Schalter entfernt dann das Ereignis 0x0d des alten Levels z. B. die Pistole (`S05_LAB`).
+
+## (1891) Zurueckgesetzte Gegner beginnen wie frisch gesetzt
+
+- **Gefunden** mit dem Ablaufvergleich ueber alle Level: Nach Continue sprang die Gier im ersten Bild auf einen alten Wert, die Patrouille bog falsch ab. 160 Felder je Gegner blieben stehen: Drehfilter, Ausweichen, Nachladen, Zielhaltung, Deckungsablauf, Auftragsschlangen, Patrouillenknoten.
+- **ROM:** `FUN_8c056dd8` ruft `FUN_8c05d370` (Schlangen), `FUN_8c0fda3e` (das ganze KI-Objekt), `FUN_8c0e6974` und `FUN_8c05b8a0(+0x4c9c, 1)`: der Drehfilter steht auf der Startgier.
+- **Gebaut:** Kopie jedes Gegners direkt nach dem Spawn (`g_enemy_fresh`), daraus kommen die fluechtigen Felder zurueck (`asb_enemy_reset_transients()`). Unberuehrt: Klasse, Profil, Pfade, Wachposten, Bosszustaende. `HH_ENEMY_TRANSIENTS_OLD=1` = alt. Gilt fuer Continue, API[170]/[171], Nachschub und VR-Retry.
+- **Gemessen** (erste 40 Bilder nach Continue gegen frisches Level, 16 Level beider Discs): gleich bis auf Abzweigungen, die gewuerfelt werden. `S48_HQ_2`, `SXX_LAB_FOYER`, `SXX_LAB_OUTDOOR`: Lauf ohne Continue, nicht verglichen.
+- **Offen:** Bosszustaende (Greywolf, Adam) nach Continue nicht verglichen.

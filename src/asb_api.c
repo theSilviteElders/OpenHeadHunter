@@ -10558,6 +10558,7 @@ static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
 
 
 static AsbEnemySpawn g_enemy_spawns[ASB_MAX_ENEMY_SPAWNS];
+static AsbEnemySpawn g_enemy_fresh[ASB_MAX_ENEMY_SPAWNS];   /* (1891) each one as it left the spawn */
 static int           g_enemy_spawn_count = 0;
 
 /* (875) FUN_8c0218f4 nach FUN_8c05b92a: gehoert der Griff einem Gegner,
@@ -18136,6 +18137,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
             {   const char *yo = getenv("HH_ENEMY_SPAWN_YAW_OLD");
                 if (!(yo && yo[0] == '1')) o->rot[1] = 3.14159265f; }
             e->home_yaw = o->rot[1];          /* (773) until API[175] sets one */
+            g_enemy_fresh[e - g_enemy_spawns] = *e;      /* (1891) */
             memcpy(e->guard_pos, o->pos, sizeof e->guard_pos);   /* (935) +0x4b94 */
             e->guard_yaw = o->rot[1];
             /* (789) FUN_8c0571f4 registers every enemy as the player's
@@ -35103,6 +35105,34 @@ static int asb_enemy_reset_old(void)      /* (1692) HH_ENEMY_RESET_OLD=1: API[17
     if (v < 0) { const char *q = getenv("HH_ENEMY_RESET_OLD"); v = (q && q[0] == '1'); }
     return v;
 }
+/* (1891) FUN_8c056dd8 -> FUN_8c05d370 (order queues), FUN_8c0fda3e (the whole
+ * AI object: turn filter, aim, reload, layers), FUN_8c0e6974 (its tweens): what
+ * he was in the middle of goes back to how the spawn left it.  Kept, as there:
+ * class, profile, paths, guard point, weapon -- and the boss states. */
+static void asb_enemy_reset_transients(AsbEnemySpawn *e, const float pos[3])
+{
+    const AsbEnemySpawn *f = &g_enemy_fresh[e - g_enemy_spawns];
+    if (f->object != e->object || getenv("HH_ENEMY_TRANSIENTS_OLD")) return;
+#define R(m) memcpy(&e->m, &f->m, sizeof e->m)
+    R(patrol_node); R(patrol_prev); R(fh_went); R(fh_point); R(fh_look); R(fh_then49); R(dodge_state); R(dodge_ticks); R(dodge_step); R(stealth_snd);
+    R(shot_dir); R(shot_dir_valid); R(fall_heavy); R(seen_down); R(down_pos); R(hit_dir); R(hit_dir_valid); R(g2_rolled); R(throw_ticks); R(throw_release);
+    R(danger_pos); R(danger_kind); R(danger_r2); R(missile_seen); R(missile_mode); R(missile_dodge); R(flee_node); R(near_ticks); R(tactic);
+    R(ap_step); R(ap_kind); R(ap_ticks); R(ap_shots); R(ap_fire_cd); R(ap_firing_run); R(ap_replan); R(g2_approach); R(ap_step_straight); R(ap_go_cap); R(ap_stuck); R(ap_away); R(ap_roll); R(ap_next); R(ap_between);
+    R(walk_limit); R(walk_count); R(walk_target); R(walk_queue); R(walk_tol); R(walk_speed); R(aim_point); R(last_seen); R(align_on); R(align_queue); R(align_yaw);
+    R(turn_quick); R(turn_queue); R(turn_pt); R(gun_off); R(hit_window_count); R(gun_hit_wait); R(gun_busy); R(mate_side); R(side_left); R(side_pt); R(g2_frames_last);
+    R(perc_acc); R(run_goal_last); R(search_idx); R(nav_wp); R(stuck_pos); R(stuck_frames); R(patrol_best); R(patrol_best_node); R(patrol_stuck); R(patrol_halt); R(patrol_halted_here); R(patrol_turn);
+    R(still_pos); R(still_ticks); R(back_count); R(idle_age); R(gait_patrol_fr); R(gait_wr); R(slope_steep); R(slope_dir); R(fail_tgt); R(stuck_best_tgt); R(notice_ticks); R(sense_ticks);
+    R(ammo); R(reload_n); R(reload_f); R(reload_layered); R(reload_layer_hits); R(flame_t); R(fire_clip_ticks); R(burst_shots); R(fire_wait); R(fire_wait_tick); R(fire_pend_queue);
+    R(last_shot_valid); R(last_shot_tick); R(aim_req); R(aim_posed); R(aim_full); R(aim_hold_goal); R(fire_pend_point); R(aim_up); R(clip_rm); R(clip_rm_done);
+    R(fire_frame); R(aim_height); R(aim_el_raw); R(aim_el_mid); R(aim_el); R(aim_layered); R(wig_walk); R(wig_run); R(wig_phase); R(flinch_on); R(flinch_up); R(flinch_w);
+    R(ov_on); R(ov_n); R(ov_frame); R(ov_n_out); R(ov_w); R(ov_rate); R(other_w); R(other_idx); R(hit_pellets); R(other_cancel);
+    R(turn_t); R(turn_last); R(turn_ph); R(turn_init); R(turn_walking); R(focus_on); R(focus_hero); R(focus_pt_on); R(focus_pt); R(focus_prev); R(fire_wait_seen); R(aim_acc);
+#undef R
+    /* FUN_8c05b8a0(+0x4c9c, 1): ai+0x74 = +0x318 = +0x7c, so he turns from there */
+    e->yaw_cur = e->yaw_mid = e->yaw_out = e->yaw_tgt = e->home_yaw;
+    e->yaw_left = 0.0f; e->yaw_pos[0] = pos[0]; e->yaw_pos[1] = pos[2]; e->yaw_init = 1;
+}
+
 static void asb_enemy_reset_home(AsbEnemySpawn *e)
 {
     GameObject *o = asb_resolve_obj(e->object);
@@ -35148,6 +35178,7 @@ static void asb_enemy_reset_home(AsbEnemySpawn *e)
         memset(e->mine_asked, 0, sizeof e->mine_asked);
         obj_tween_reset_object(e->object);
     }
+    asb_enemy_reset_transients(e, o->pos);
     if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
     if (was_dead) hud_radar_blip_add_object(e->object, (int)(e - g_enemy_spawns) + ASB_ENEMY_HANDLE_BASE);
 }

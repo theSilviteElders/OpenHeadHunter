@@ -81062,3 +81062,9 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** Beide Wege nutzen `asb_enemy_reset_home()`. `HH_CK_ENEMY_OLD=1` = alt.
 - **Gemessen** (Sewers, Zustaende je Bild gegen frisches Level): Gefecht 2168 -> 16 Abweichungen; mit gefaelltem Gegner 2968 -> 16. Der Rest ist die Ueberblendung am Anfang. HQ_1 nur Leerlaufgesten; Bank: Startgier zweier Gegner, API[175] kommt dort nicht vor, im ROM gilt also ebenfalls die Grundrichtung.
 - Der Registratur-Start (1887) lotet sofort statt einen Takt spaeter.
+
+## (1889) Testlaeufe schreiben nie in saves/
+
+- **Vorfall 24.12.:** Eine Levelkette lief durch `S65_MOVIE`, das am Ende von Disc 1 selbst speichert, und ueberschrieb Slot 1 des Nutzers. Keine Sicherung vorhanden.
+- **Gebaut:** Ohne Fenster (`SDL_VIDEODRIVER=offscreen|dummy`) und ohne `HH_SAVE_DIR` gehen Spielstaende nach `$TMPDIR/hh_test_saves`.
+- **Geprueft:** derselbe Weg noch einmal, Pruefsummen in `saves/` unveraendert.

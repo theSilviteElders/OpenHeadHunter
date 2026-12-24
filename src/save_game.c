@@ -29,7 +29,17 @@
 static const char *save_dir(void)
 {
     const char *e = getenv("HH_SAVE_DIR");
-    return (e && *e) ? e : "saves";
+    if (e && *e) return e;
+    /* (1889) A run without a window is a test, whatever its script forgot: a
+     * level chain through S65_MOVIE saved over the player's slot 1. */
+    const char *vd = getenv("SDL_VIDEODRIVER");
+    if (vd && (!strcmp(vd, "offscreen") || !strcmp(vd, "dummy"))) {
+        static char tmp[256];
+        const char *t = getenv("TMPDIR");
+        if (!tmp[0]) snprintf(tmp, sizeof tmp, "%s/hh_test_saves", t && *t ? t : "/tmp");
+        return tmp;
+    }
+    return "saves";
 }
 #define SAVE_DIR save_dir()
 

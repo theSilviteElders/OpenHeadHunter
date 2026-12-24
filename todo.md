@@ -81145,3 +81145,12 @@ Punkt 4 (Tod) ist (1858).
 - **ROM:** `FUN_8c095444` (jeder Levelwechsel) nullt 0x8c24766c (`memset(…, 0, 0x40)`). Der Port behielt den Namen, ein neues Spiel nach den Sewers speicherte deshalb unter „Sewers“ (offen aus (1895)).
 - **Gebaut:** `ui_text_set_subtitle(NULL)` beim Wechsel. `HH_PLACE_OLD=1` = alt. **Gemessen:** Sewers → Hauptmenü → Neues Spiel → Spielstand mit leerer Ortszeile; `S05_LAB` weiterhin „Escape“.
 - **Schonfrist (offen aus (1133)):** 0x8c103798..0x8c103818: X und Hocktaste zusammen, nicht hockend, zählen `ctx+0x218` von 5 herunter, so lange bleibt der Seitwärtsmodus. Gebaut und gemessen (Index 22, Seitwärtsgang, dann X+L): kein Unterschied, weil die Hocktaste ihn sofort anhält. Wieder entfernt.
+
+## (1900) Pausenkarte: Jacks Pfeil zeigt in seine Blickrichtung
+
+- **ROM** (`FUN_8c08b014`, roh): `tst r14,r14; bt 0x8c08b1d4` schickt Platz 0 (Jack) in den Zweig `0x8c245f58 + π`, alle anderen Plätze auf festes π (0x8c08b3c4). (1336) hatte es vertauscht (Nebenbefund aus (1679), jetzt erledigt).
+- `0x8c245f58` = `ctx+0x88`, Jacks Gier beim Öffnen des Menüs (0x8c08a4b6); auf dem Motorrad dessen Richtung (−π/2 − atan2, 0x8c08a5c8).
+- **Gebaut:** `map_hud_draw_jack(…, yaw)`. `HH_MAP_JACK_OLD=1` = alt.
+- **Gemessen im Bild** (`HH_PAUSEMENU_FORCE=1 HH_PAUSEMENU_TAB=0 HH_MAP_REVEAL=1`): Sewers, Gier −54° → Spitze rechts unten, alt senkrecht nach unten; HQ_1, Gier 180° → nach oben. Im Flycast nicht verglichen.
+- Nebenbei: `0x8c2305a4` (`FUN_8c052834`/`8c0528b0`/`8c0529e6`/`8c052b88`) ist die Tabelle der Debug-Posts („HERO_POS“, „Rpm, Vrid“), kein Spielinhalt.
+- `S48_HQ_2` (Disc 1!) nach Continue wie frisch: 156 Werte gleich, 1 von 1006 Objekten (gehende Wache) 3 Einheiten weiter. `SXX_LAB_FOYER`/`OUTDOOR` haben keine zu vergleichenden Gegner.

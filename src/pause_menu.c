@@ -1167,7 +1167,7 @@ static void pm_draw_map_plan(float cx, float cy, float sc)
         map_hud_draw_icons(idx, mx, my, k, g_map_zoom, sc, pl->pos[0], pl->pos[2]);
         map_hud_draw_primary(idx, mx, my, k, g_map_zoom, sc, pl->pos[0], pl->pos[2]);
     }
-    if (!map_hud_draw_jack(idx, mx, my, g_map_zoom, sc))   /* (1336) the mesh, angle pi */
+    if (!map_hud_draw_jack(idx, mx, my, g_map_zoom, sc, pl->rot[1]))   /* (1336)/(1900) the mesh, turned with him */
     {   /* fallback: a small arrow along his facing */
         float yaw = pl->rot[1], r = 6.0f * sc;
         float fx = sinf(yaw), fz = cosf(yaw);

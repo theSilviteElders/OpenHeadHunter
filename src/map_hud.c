@@ -752,8 +752,7 @@ static void draw_marker_mesh(const AOBModel *m, int sub, float px, float py, flo
  *     mapping as the plan (k = scale * zoom / 100);
  *   every sub-object of the marker hidden (obj+0x1a4 = 0), the one numbered
  *     by slot +0x1c shown (0xff) when 0 < n < count, else sub-object 0;
- *   slots > 0: angle = 0x8c245f58 + pi (0x8c08b1d4; f58 is 0 on cd1 as far as
- *     this port knows), size = zoom * 0x8c2456c8[map] / 100 (API[297]'s fifth
+ *   slots > 0: angle = pi (0x8c08b3c4), size = zoom * 0x8c2456c8[map] / 100 (API[297]'s fifth
  *     float), FUN_8c0c5d5a(sub, pos, size, angle).
  * FUN_8c0c5d5a's 2D transform (1175): screen = pos + size * (x cos + z sin,
  * x sin - z cos), y down.  Slot 0 (Jack) and 1 (primary target, set on open
@@ -786,18 +785,21 @@ void map_hud_draw_icons(int index, float ox, float oy, float k, float zoom, floa
 }
 
 /* (1336) Slot 0, MapTargetJack (0x8c245fc8, placed by FUN_8c08ad90 at the
- * player): FUN_8c08b014's own branch (0x8c08b3aa..) draws it with the fixed
- * angle pi (0x8c08b3c4) -- not turned with Jack -- at the same size as the
- * other icons.  Returns 0 when the mesh is missing (the caller then keeps
+ * player), at the same size as the other icons.  (1900) CORRECTED: `tst
+ * r14,r14; bt 0x8c08b1d4` sends slot 0 to the branch with 0x8c245f58 + pi and
+ * the others to the fixed pi (0x8c08b3c4), not the other way round.  0x8c245f58
+ * is ctx+0x88, Jack's yaw, taken when the menu opens (0x8c08a4b6; on the bike
+ * the bike's), so the arrow points where he looks.  HH_MAP_JACK_OLD=1 = alt.  Returns 0 when the mesh is missing (the caller then keeps
  * its own mark). */
-int map_hud_draw_jack(int index, float px, float py, float zoom, float sc)
+int map_hud_draw_jack(int index, float px, float py, float zoom, float sc, float yaw)
 {
     if (index < 0 || index >= g_map_count) return 0;
     ensure_markers();
     ObjectManager *mgr = objman_get_global();
     int h = g_marker[3];
     if (h < 0 || !mgr || h >= mgr->count || !mgr->slots[h] || !mgr->slots[h]->aob_model) return 0;
-    draw_marker_mesh(mgr->slots[h]->aob_model, -1, px, py, zoom * g_maps[index].place[4] / 100.0f * sc, 3.14159265f, 0);
+    draw_marker_mesh(mgr->slots[h]->aob_model, -1, px, py, zoom * g_maps[index].place[4] / 100.0f * sc,
+                     3.14159265f + (getenv("HH_MAP_JACK_OLD") ? 0.0f : yaw), 0);
     return 1;
 }
 
@@ -808,7 +810,7 @@ int map_hud_draw_jack(int index, float px, float py, float zoom, float sc)
  * memset of FUN_8c08c52c (a map being created) -- and (1356) API[300]'s
  * FUN_8c08d164(1) -- so it stays after the run
  * is disarmed.  FUN_8c08b014 draws it with the other slots > 0: angle
- * 0x8c245f58 + pi, sub-object 0 alone, the same size. */
+ * pi, sub-object 0 alone, the same size. */
 void map_hud_set_primary(int map, const float pos[3])
 {
     MapIcon *ic = &g_icons[1];

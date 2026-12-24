@@ -1773,7 +1773,8 @@ static void level_reload_scripts(void)
          * load_script, fire_event(h, 1, 0, 0)) pushes nothing either. */
 
         /* DC scripts run from instr 0 on load (startup / global init code). */
-        asb_manager_execute_all(&g_level_scripts);
+        extern void asb_manager_execute_loading(asb_manager_t *m);
+        asb_manager_execute_loading(&g_level_scripts);
     }
 }
 

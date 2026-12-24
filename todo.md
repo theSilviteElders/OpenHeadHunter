@@ -81105,3 +81105,12 @@ Punkt 4 (Tod) ist (1858).
 - Ohne vorgegebenen Eingang stand das Motorrad in `AP_OUT` auf 0 statt 86 Grad, weil API[215] einen neuen Koerper an Jacks Stelle setzt. Mit Eingang (Spielverlauf) war es immer richtig und behaelt Vorrang (geprueft: 30, 45, 120 Grad).
 - Continue auf dem Motorrad funktioniert (`S14_FA`, `S47_AP_OUT`). Restschwung bleibt: `FUN_8c09568c` setzt im Motorradmodus nur Ort, Gier und Matrix.
 - Objektvergleich nach Levelwechsel mit Gefecht im Vorlevel: Sewers, Bank, SHOP, HQ_3, GS, LAB ohne Rest; HQ_1 andere Automodelle im Verkehr.
+
+## (1895) Levelstart: feste Reihenfolge Skriptstart, Checkpoint, Ereignis 7
+
+- **Gefunden** beim Vergleich "Neues Spiel" frisch gegen nach einem Spiel: Raeume 36 bis 40 im Checkpoint einmal scharf, einmal nicht.
+- **Ursache:** Der Durchlauf waehrend des Ladens (`level_reload_scripts`) fuehrte die Skripte nur aus, wenn das Bild gerade einen 30-Hz-Takt wert war, bei 60 Bildern/s also bei jedem zweiten Laden. Dann liefen Init **und** Ereignis 7 vor Registratur-Start und Checkpoint. Das steckt auch hinter Teilen von (1886)/(1887).
+- **ROM:** `FUN_8c0954b4`: Archiv, Init-Handler, Checkpoint, Ereignis 7.
+- **Gebaut:** `asb_manager_execute_loading()`: waehrend des Ladens laufen keine Skripte, der erste regulaere Durchlauf haelt die Reihenfolge. `HH_LOAD_RUN_OLD=1` = alt.
+- **Geprueft:** in allen vier Levelketten der Disc 1 dieselbe Folge; Ankunft in allen Leveln beider Discs ohne Sturz (ausser `BEACHAREA`; Motorradlizenzen setzt das Skript um); Objektstand bei Wechsel in geradem und ungeradem Bild gleich (HQ_3 0, Bank 7 Gegnerlagen); Laden und Continue 0 Abweichungen; erstes Bild schwarz; Regression 11, 15, 20, 27; ASan ohne Meldung.
+- **Neues Spiel** nach einem gespielten Spiel: 0 von 71 Objekten verschieden, Flaggen und Inventar zurueckgesetzt. Die Ortszeile (0x8c24766c) behaelt den alten Namen bis zum naechsten API[237]; ob das ROM sie leert, ist nicht geklaert.

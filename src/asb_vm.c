@@ -2882,6 +2882,20 @@ void asb_manager_execute_all(asb_manager_t *m)
     }
 }
 
+/* (1895) The pass inside the level load.  It stepped the scripts only when the
+ * frame happened to be worth a 30 Hz tick -- at 60 fps every other load -- and
+ * then init AND event 7 ran before the entrance and the checkpoint were set.
+ * FUN_8c0954b4: archive, init handlers, checkpoint, event 7.  That is the order
+ * of the first regular pass (asb_checkpoint_refresh_on_start), so the scripts
+ * always wait for it.  HH_LOAD_RUN_OLD=1 = alt. */
+void asb_manager_execute_loading(asb_manager_t *m)
+{
+    int keep = s_logic_steps;
+    if (!getenv("HH_LOAD_RUN_OLD")) s_logic_steps = 0;
+    asb_manager_execute_all(m);
+    s_logic_steps = keep;
+}
+
 void asb_manager_request_level_start(asb_manager_t *m)
 {
     (void)m;

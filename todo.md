@@ -81268,3 +81268,11 @@ Punkt 4 (Tod) ist (1858).
 - **Ursache des hellen VR-Menüs aus (1915):** API[57] lädt den Himmel (`.ABD`); gelöscht wurde er nur, wenn das nächste Level einen eigenen lädt. Menüs haben keinen, der Farbverlauf von `HQ_1` schien durch die gemischten Flächen.
 - **Gebaut:** `asw_clear_backdrop()` beim Levelende (`game_main.c`). `HH_BACKDROP_KEEP=1` = alt.
 - **Geprüft im Bild:** VR-Menü aus HQ_1 wie beim Direktstart; zurück nach HQ_1 und Continue unverändert.
+
+## (1917) Tod in HQ_1 nach einem Besuch in HQ_4; fünf fehlende Rücksetzungen aus FUN_8c094e6c
+
+- **Fehler:** Wer in `S28_30_HQ_4` war, fiel danach in `S27_HQ_1` durch den Boden und starb, auch mit mehreren Leveln dazwischen. Das Skript `S28_30_HQ_4_AS` hängt per API[40] ein Objekt an die Kamera. Der Auftrag (`follow_job.c`) wurde nie gelöscht und schrieb die Kameraposition in das Objekt, das im neuen Level denselben Platz hatte.
+- **ROM:** `FUN_8c094e6c`, der volle Levelreset, ist die Liste, an der sich der Port messen muss. Es fehlten: `FUN_8c0a1268` (Folgeaufträge), `FUN_8c0958e4` (Leuchten und 32 Lightmap-Plätze), `FUN_8c0827a0` (Hinweise und Schilder), `FUN_8c0b7184` (Morph-Spuren), dazu `vr_status`, das Lightmap-Nummern hält.
+- **Gebaut:** in `asb_level_tables_reset()`. `HH_LEVEL_RESET2_OLD=1` = alt.
+- **Gemessen:** HQ_4 → HQ_1: alt 4 von 4 Läufen Tod bei (−13097, −218, −1518), neu 0 von 7. Mit allen Rücksetzungen außer dem Folgeauftrag wieder Tod. Lightmaps nach 12 Leveln: vorher 7 von 32 belegt (nach etwa 50 Leveln voll), jetzt 1.
+- **Werkzeugweg:** Rücksetzfunktionen ohne Aufrufer suchen (Aufrufgraph über `src/`), dann die ROM-Aufrufliste danebenlegen.

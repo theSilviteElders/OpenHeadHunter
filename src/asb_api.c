@@ -35124,6 +35124,17 @@ void asb_level_tables_reset(void)
         searchlight_reset_all(); fake_soldier_reset_all(); patrol_halt_reset();
         particle_fx_reset(); obj_use_reset(); footsteps_reset();
     }
+    if (!getenv("HH_LEVEL_RESET2_OLD")) {
+        /* (1917) five more of FUN_8c094e6c's calls that nothing here made:
+         * FUN_8c0a1268 follow jobs (API[40], kept writing the camera's place
+         * into whatever object had the slot in the next level), FUN_8c0958e4
+         * glow pool and its 32 lightmaps, FUN_8c0827a0 indicators and prompts,
+         * FUN_8c0b7184 morph clips. */
+        extern void follow_job_reset(void), glow_pool_reset(void), vr_status_reset(void),
+                    indicator_reset(void), use_prompt_reset(void), morph_anim_reset(void);
+        follow_job_reset(); glow_pool_reset(); vr_status_reset();
+        indicator_reset(); use_prompt_reset(); morph_anim_reset();
+    }
     cani_play_stop();                              /* it holds a path */
     for (int i = 0; i < g_cani_count; i++) cani_free(&g_cani_paths[i]);
     g_cani_count = 0;

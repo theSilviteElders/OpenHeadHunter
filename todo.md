@@ -81260,5 +81260,11 @@ Punkt 4 (Tod) ist (1858).
 ## (1915) Werkzeug `tools/sonderbilder.sh`; offen: helles VR-Menü aus HQ_1
 
 - **Werkzeug:** `tools/sonderbilder.sh <Ordner>` macht je ein Bild von 20 Sonderbildschirmen und legt sie als `bogen.png` zusammen (knapp 4 Minuten, stumm, eigener Spielstandordner). Anlass war (1907).
-- **Offen:** Kommt man aus `S27_HQ_1` ins VR-Menü, sind die Balken oben und unten fast weiß; aus den Sewers oder beim Direktstart sind sie dunkel. Unabhängig von (1903)/(1904) (Altschalter gleich). `asw_clear_lights()` beim Levelende behebt es nicht: Die Balken bleiben hell, die Vorschaubilder werden dunkler (zurückgenommen). Verdacht, unbelegt: Himmel- oder Löschfarbe des vorigen Levels hinter den gemischten Flächen.
+- **Gelöst in (1916):** Kommt man aus `S27_HQ_1` ins VR-Menü, sind die Balken oben und unten fast weiß; aus den Sewers oder beim Direktstart sind sie dunkel. Unabhängig von (1903)/(1904) (Altschalter gleich). `asw_clear_lights()` beim Levelende behebt es nicht: Die Balken bleiben hell, die Vorschaubilder werden dunkler (zurückgenommen). Verdacht, unbelegt: Himmel- oder Löschfarbe des vorigen Levels hinter den gemischten Flächen.
   - Aufruf: Index 13, `HH_LEVEL_CHANGE=60:VrMenu`, Bild 500.
+
+## (1916) Himmel des vorigen Levels stand hinter den Menüs
+
+- **Ursache des hellen VR-Menüs aus (1915):** API[57] lädt den Himmel (`.ABD`); gelöscht wurde er nur, wenn das nächste Level einen eigenen lädt. Menüs haben keinen, der Farbverlauf von `HQ_1` schien durch die gemischten Flächen.
+- **Gebaut:** `asw_clear_backdrop()` beim Levelende (`game_main.c`). `HH_BACKDROP_KEEP=1` = alt.
+- **Geprüft im Bild:** VR-Menü aus HQ_1 wie beim Direktstart; zurück nach HQ_1 und Continue unverändert.

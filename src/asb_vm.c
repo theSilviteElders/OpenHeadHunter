@@ -1251,8 +1251,10 @@ void asb_script_cancel_scheduled(asb_script_t *s)
  * become a burst).  HH_TIMER_PER_FRAME=1 restores the old per-frame way. */
 static int s_logic_steps = 1;
 
+static int s_loading;   /* (1918) inside asb_manager_execute_loading() */
 static void asb_logic_steps_begin(void)
 {
+    if (s_loading) { s_logic_steps = 0; return; }
     static float acc = 0.0f;
     static int per_frame = -1;
     if (per_frame < 0) { const char *e = getenv("HH_TIMER_PER_FRAME"); per_frame = (e && e[0] && e[0] != '0') ? 1 : 0; }
@@ -2867,7 +2869,7 @@ void asb_manager_execute_all(asb_manager_t *m)
      * YIELD synchronously, so "after init" is one instant; here a sleeping
      * or blocked init must be allowed to finish first, since a dispatch
      * would otherwise hijack its PC. */
-    if (g_level_start_pending) {
+    if (g_level_start_pending && !s_loading) {
         int busy = 0;
         for (int i = 0; i < m->count; i++) {
             asb_script_t *sc = m->scripts[i];
@@ -2899,8 +2901,12 @@ void asb_manager_execute_all(asb_manager_t *m)
 void asb_manager_execute_loading(asb_manager_t *m)
 {
     int keep = s_logic_steps;
-    if (!getenv("HH_LOAD_RUN_OLD")) s_logic_steps = 0;
+    /* (1918) setting s_logic_steps = 0 here was not enough: execute_all()
+     * begins by counting the frame's ticks anew, so every other load still ran
+     * init and event 7 early.  HH_LOAD_STEPS_OLD=1 = that state. */
+    if (!getenv("HH_LOAD_RUN_OLD")) { s_logic_steps = 0; s_loading = !getenv("HH_LOAD_STEPS_OLD"); }
     asb_manager_execute_all(m);
+    s_loading = 0;
     s_logic_steps = keep;
 }
 

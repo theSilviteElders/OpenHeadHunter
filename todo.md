@@ -81276,3 +81276,12 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** in `asb_level_tables_reset()`. `HH_LEVEL_RESET2_OLD=1` = alt.
 - **Gemessen:** HQ_4 → HQ_1: alt 4 von 4 Läufen Tod bei (−13097, −218, −1518), neu 0 von 7. Mit allen Rücksetzungen außer dem Folgeauftrag wieder Tod. Lightmaps nach 12 Leveln: vorher 7 von 32 belegt (nach etwa 50 Leveln voll), jetzt 1.
 - **Werkzeugweg:** Rücksetzfunktionen ohne Aufrufer suchen (Aufrufgraph über `src/`), dann die ROM-Aufrufliste danebenlegen.
+
+## (1918) Levelstart lief bei jedem zweiten Laden in falscher Reihenfolge ((1895) griff nur halb)
+
+- **Gefunden** beim Abgleich der Meldungen je Level, Direktstart gegen Kette: Die Nachnahme des Speicherpunkts fehlte streng in jedem zweiten Level.
+- **Ursache:** `asb_manager_execute_loading()` setzte die Taktzahl auf 0, `asb_manager_execute_all()` zählte sie über `asb_logic_steps_begin()` sofort neu. War das Bild einen 30-Hz-Takt wert, liefen Init und Ereignis 7 doch vor Eingang und Speicherpunkt, und die Nachnahme überschrieb den Speicherpunkt des vorigen Levels.
+- **ROM:** `FUN_8c0954b4`: Archiv, Init, Speicherpunkt, Ereignis 7.
+- **Gebaut:** Während des Ladens bleibt die Taktzahl 0, Ereignis 7 wartet (`s_loading`). `HH_LOAD_STEPS_OLD=1` = Stand (1895).
+- **Gemessen:** Wechsel in geradem und ungeradem Bild (80, 81): Reihenfolge überall „gespeichert, Nachnahme, Ereignis 7“; vorher in 14 von 32 Leveln ohne Nachnahme. 37 Wechsel ohne Sturz, Continue nach einem Wechsel, Regression 11/15/20/27 ohne Befund.
+- Nach einem Sprung aus `S52_BOMB_SEWER_*` heraus fehlt der Speicherpunkt weiterhin: Flagge 0xbc/0 (Bombe tickt) sperrt ihn, wie im ROM. Im Spiel gibt es diesen Sprung nicht.

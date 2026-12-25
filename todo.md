@@ -81285,3 +81285,9 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** Während des Ladens bleibt die Taktzahl 0, Ereignis 7 wartet (`s_loading`). `HH_LOAD_STEPS_OLD=1` = Stand (1895).
 - **Gemessen:** Wechsel in geradem und ungeradem Bild (80, 81): Reihenfolge überall „gespeichert, Nachnahme, Ereignis 7“; vorher in 14 von 32 Leveln ohne Nachnahme. 37 Wechsel ohne Sturz, Continue nach einem Wechsel, Regression 11/15/20/27 ohne Befund.
 - Nach einem Sprung aus `S52_BOMB_SEWER_*` heraus fehlt der Speicherpunkt weiterhin: Flagge 0xbc/0 (Bombe tickt) sperrt ihn, wie im ROM. Im Spiel gibt es diesen Sprung nicht.
+
+## (1919) Werkzeug `tools/levelketten.sh`
+
+- `tools/levelketten.sh <Ordner> [Saat] [Disc]` fährt zwei gemischte Levelketten (je 50 s, stumm) und meldet Tode, Moduslecks und eine falsche Reihenfolge beim Levelstart. `BIN=` nimmt einen ASan-Bau.
+- Das Bombenkapitel ist ausgenommen: `S52_FA` setzt 0xbc/0, erst `S52_BOMB_SEWER_6` löscht sie, dazwischen verweigert das Spiel den Speicherpunkt.
+- **Stand:** Saat 12 (Disc 2) und 13 (Disc 1), 82 Wechsel ohne Meldung. Bilder direkt gegen über Umweg: 12 Level, Unterschiede nur bewegte Teile.

@@ -81307,5 +81307,5 @@ Punkt 4 (Tod) ist (1858).
 - **Offen, nur im Original zu klären** (kein Boden an der Skriptlage, Ausweichregel (1417) greift):
   - `*_AP_OUT` bei (10876, −16, −96432) und (25002, −337, 55041).
   - `S37_39_MALL_STAIRS_B` → `S37_39_MALL_SF_B` bei (3250, 1300, 24550): 0 Bodendreiecke. Ohne die Regel stürzt Jack und stirbt, mit ihr steht er am Registry-Start (4094, 20458).
-- **Offen:** `LEILA_OFFICE` → Stadt mit (18650, 0, −42820): Jack stand 280 Einheiten daneben auf y −350, nicht weiter untersucht.
+- **Offen:** Ankunft in `LEILA_OFFICE` mit (18650, 0, −42820): Jack stand 280 Einheiten daneben auf y −350, nicht weiter untersucht.
 - **Werkzeug:** `tools/levelketten.sh` meldet „startet ohne Welt“ und nimmt mit `KETTE=` eine eigene Folge. Gegenprobe mit `HH_ASW_NAME_KEEP=1` schlägt an. Saat 14, Disc 1: 42 Wechsel ohne Meldung.

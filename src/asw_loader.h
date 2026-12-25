@@ -578,6 +578,7 @@ int  asw_load_to_global(const char *path);
 
 /* Archive entry path of the .ASW most recently loaded, or NULL. */
 const char *asw_current_path(void);
+void        asw_forget_current(void);   /* (1920) */
 
 // Quick info without loading objects
 int  asw_info(const char *path, AswInfo *info);

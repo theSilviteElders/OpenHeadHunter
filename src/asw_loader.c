@@ -5206,6 +5206,11 @@ done:
  * against the one the level scene auto-loaded. */
 static char g_asw_current_path[512];
 
+/* (1920) The world ends with its level.  A remembered name made API[56] say
+ * "already loaded" when the next level with a scripted world wanted the same
+ * file -- also with a menu in between -- and it started without any world. */
+void asw_forget_current(void) { g_asw_current_path[0] = 0; }
+
 const char *asw_current_path(void)
 {
     return g_asw_current_path[0] ? g_asw_current_path : NULL;

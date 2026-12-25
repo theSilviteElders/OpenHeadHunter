@@ -81291,3 +81291,10 @@ Punkt 4 (Tod) ist (1858).
 - `tools/levelketten.sh <Ordner> [Saat] [Disc]` fährt zwei gemischte Levelketten (je 50 s, stumm) und meldet Tode, Moduslecks und eine falsche Reihenfolge beim Levelstart. `BIN=` nimmt einen ASan-Bau.
 - Das Bombenkapitel ist ausgenommen: `S52_FA` setzt 0xbc/0, erst `S52_BOMB_SEWER_6` löscht sie, dazwischen verweigert das Spiel den Speicherpunkt.
 - **Stand:** Saat 12 (Disc 2) und 13 (Disc 1), 82 Wechsel ohne Meldung. Bilder direkt gegen über Umweg: 12 Level, Unterschiede nur bewegte Teile.
+
+## (1920) Zweite Motorradlizenz oder zweites Stadtlevel startete ohne Welt
+
+- **Fehler:** Motorradlevel (`*_FA`, `*_BA`, `LICENCE_x01`) haben keine eigene `.ASW`; ihr Skript lädt die Stadt mit API[56] nach. Der Port merkte sich den Namen der letzten Welt über das Level hinaus. Wollte das nächste solche Level dieselbe Datei, hieß es „already loaded“: keine Welt, kein Boden. Menüs dazwischen halfen nicht, sie laden keine Welt.
+- **Gefunden** beim Abfahren der echten Türübergänge (Soll-Lage gegen Jacks Ort).
+- **Gebaut:** `asw_forget_current()` beim Levelende. `HH_ASW_NAME_KEEP=1` = alt.
+- **Im Bild:** `LICENCE_C01` → VR-Menü → `LICENCE_B01`: alt schwarz und Sturz, neu die Stadt (6944 Objekte). `S26_FA` → `S47_FA` steht jetzt auf der verlangten Stelle (18250, −352, −43000), vorher 1433 Einheiten daneben.

@@ -4514,6 +4514,7 @@ static void level_scene_shutdown(void)
     asb_manager_clear(&g_level_scripts);
     s_level_serial++;
     if (!getenv("HH_BACKDROP_KEEP")) asw_clear_backdrop();   /* (1916) API[57]'s sky stood behind the menus after a level */
+    if (!getenv("HH_ASW_NAME_KEEP")) asw_forget_current();   /* (1920) */
     asw_ground_tris_reset();    /* (1914) a level without an .ASW (the menus) kept the last one's floor */
     { extern void leila_help_dismiss(void); leila_help_dismiss(); }   /* (1909) the help window ends with its level */
     if (!getenv("HH_MODE_LEAK_OLD")) { extern int game_mode_stack_clear(void); game_mode_stack_clear(); }   /* (1897) */

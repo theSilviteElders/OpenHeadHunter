@@ -20904,6 +20904,26 @@ int asb_take_pending_level(char *name_out, size_t name_cap,
     if (!g_pending_level_set) return 0;
     if (name_out && name_cap) snprintf(name_out, name_cap, "%s", g_pending_level);
     int have_spawn = g_next_spawn_set;
+    if (have_spawn && strstr(g_pending_level, "_AP_OUT") && !getenv("HH_APOUT_STAGE_OLD")) {
+        /* (1922) PORT RULE, not a ROM finding.  Two entrances into F_HILLS.ASW
+         * lie outside that world.  Each has a sibling in another chapter for the
+         * same way in, and that one is used:
+         *   zone 103 of the city (S26/S31/S36/S47_FA) -> S21_FA's
+         *   Angela's lift (ANGELA_F1_AS to S14)       -> the same to S36
+         * Before, (1417) fell back to the registry start: whoever came from the
+         * city stood in Angela's garage. */
+        static const struct { float x, z, pos[3], yaw; } k_twin[2] = {
+            { 10876.0f, -96432.0f, { 19616.0f,  136.0f, 49239.0f }, -90.0f },
+            { 25002.0f,  55041.0f, { 26897.0f, -352.0f, 56046.0f },  86.0f } };
+        for (int i = 0; i < 2; i++)
+            if (g_next_spawn_pos[0] == k_twin[i].x && g_next_spawn_pos[2] == k_twin[i].z) {
+                fprintf(stderr, "[asb] '%s': entrance (%.0f, %.0f) lies outside the world -> (%.0f, %.0f) (port rule 1922)\n",
+                        g_pending_level, k_twin[i].x, k_twin[i].z, k_twin[i].pos[0], k_twin[i].pos[2]);
+                memcpy(g_next_spawn_pos, k_twin[i].pos, sizeof g_next_spawn_pos);
+                g_next_spawn_yaw = k_twin[i].yaw;
+                break;
+            }
+    }
     if (have_spawn) {
         if (pos) { pos[0] = g_next_spawn_pos[0]; pos[1] = g_next_spawn_pos[1]; pos[2] = g_next_spawn_pos[2]; }
         if (yaw) *yaw = g_next_spawn_yaw;

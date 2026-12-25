@@ -81303,9 +81303,17 @@ Punkt 4 (Tod) ist (1858).
 
 - **Verfahren:** Alle API[234]/[229]-Paare der Skripte (142) mit ihrer Eingangslage angefahren und Jacks Ort gegen das Soll gehalten.
 - **Disc 2:** 53 geprüft, größte Abweichung 97 Einheiten (`SXX_LAB_CORRIDOR`).
-- **Disc 1:** 46 geprüft; 28 von 74 Übergängen nicht erreicht (Laufzeit). `S36_FA`/`S47_FA` behoben in (1920).
-- **Offen, nur im Original zu klären** (kein Boden an der Skriptlage, Ausweichregel (1417) greift):
-  - `*_AP_OUT` bei (10876, −16, −96432) und (25002, −337, 55041).
-  - `S37_39_MALL_STAIRS_B` → `S37_39_MALL_SF_B` bei (3250, 1300, 24550): 0 Bodendreiecke. Ohne die Regel stürzt Jack und stirbt, mit ihr steht er am Registry-Start (4094, 20458).
-- **Offen:** Ankunft in `LEILA_OFFICE` mit (18650, 0, −42820): Jack stand 280 Einheiten daneben auf y −350, nicht weiter untersucht.
+- **Disc 1:** 46 geprüft, der Rest in (1922). `S36_FA`/`S47_FA` behoben in (1920).
 - **Werkzeug:** `tools/levelketten.sh` meldet „startet ohne Welt“ und nimmt mit `KETTE=` eine eigene Folge. Gegenprobe mit `HH_ASW_NAME_KEEP=1` schlägt an. Saat 14, Disc 1: 42 Wechsel ohne Meldung.
+
+## (1922) Aus der Stadt nach Fortune Hills: Ankunft am Straßenende statt in Angelas Garage
+
+- **Verfahren:** `tools/tuerpruefung.py <Ordner> [Disc] [Teil] [Teile]` fährt die echten Übergänge ab. Disc 1: alle 74 geprüft.
+- **Befund:** Zwei Eingangslagen liegen außerhalb von `F_HILLS.ASW` (dort x −24163..36225, z 25807..119612):
+  - (10876, −16, −96432) aus Zone 103 von S26/S31/S36/S47_FA. `S21_FA` hat für dieselbe Zone (19616, 136, 49239), Gier −90.
+  - (25002, −337, 55041) aus Angelas Aufzug nach S14. Derselbe Aufzug führt nach S36 auf (26897, −352, 56046), Gier 86.
+- **Gebaut (Port-Regel, KEIN ROM-Befund):** `asb_take_pending_level()` nimmt die Lage des Gegenstücks. `HH_APOUT_STAGE_OLD=1` = alt (Registry-Start nach (1417), aus der Stadt kommend also die Garage). Was das Original mit diesen Lagen macht, ist nicht gemessen.
+- **Geprüft:** Bilder, Garagentor in S14 offen (Ausfahrt wie in S36), Continue nach dem Tod an beiden Stellen.
+- **Kein Fehler:** `LEILA_OFFICE`: das Skript versetzt Jack nach der Ankunft per API[254] auf (18930, −350, −42820).
+- **`MALL_STAIRS_B` → `MALL_SF_B`** (3250, 1300, 24550) hat keinen Boden; die Ausweichregel (1417) setzt Jack auf (4094, 20458). Der Treppeneingang von `MALL_SF` liegt bei (4120, 20410), also passend.
+- „NEUES ZIEL“ mit zentrierter Beschriftung (offen aus (1911)) im Bild gesehen: S14_AP_OUT.

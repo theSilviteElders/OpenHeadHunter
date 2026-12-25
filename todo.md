@@ -81298,3 +81298,14 @@ Punkt 4 (Tod) ist (1858).
 - **Gefunden** beim Abfahren der echten Türübergänge (Soll-Lage gegen Jacks Ort).
 - **Gebaut:** `asw_forget_current()` beim Levelende. `HH_ASW_NAME_KEEP=1` = alt.
 - **Im Bild:** `LICENCE_C01` → VR-Menü → `LICENCE_B01`: alt schwarz und Sturz, neu die Stadt (6944 Objekte). `S26_FA` → `S47_FA` steht jetzt auf der verlangten Stelle (18250, −352, −43000), vorher 1433 Einheiten daneben.
+
+## (1921) Echte Türübergänge abgefahren; Kettenwerkzeug meldet Level ohne Welt
+
+- **Verfahren:** Alle API[234]/[229]-Paare der Skripte (142) mit ihrer Eingangslage angefahren und Jacks Ort gegen das Soll gehalten.
+- **Disc 2:** 53 geprüft, größte Abweichung 97 Einheiten (`SXX_LAB_CORRIDOR`).
+- **Disc 1:** 46 geprüft; 28 von 74 Übergängen nicht erreicht (Laufzeit). `S36_FA`/`S47_FA` behoben in (1920).
+- **Offen, nur im Original zu klären** (kein Boden an der Skriptlage, Ausweichregel (1417) greift):
+  - `*_AP_OUT` bei (10876, −16, −96432) und (25002, −337, 55041).
+  - `S37_39_MALL_STAIRS_B` → `S37_39_MALL_SF_B` bei (3250, 1300, 24550): 0 Bodendreiecke. Ohne die Regel stürzt Jack und stirbt, mit ihr steht er am Registry-Start (4094, 20458).
+- **Offen:** `LEILA_OFFICE` → Stadt mit (18650, 0, −42820): Jack stand 280 Einheiten daneben auf y −350, nicht weiter untersucht.
+- **Werkzeug:** `tools/levelketten.sh` meldet „startet ohne Welt“ und nimmt mit `KETTE=` eine eigene Folge. Gegenprobe mit `HH_ASW_NAME_KEEP=1` schlägt an. Saat 14, Disc 1: 42 Wechsel ohne Meldung.

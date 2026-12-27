@@ -103,6 +103,10 @@ void  hero_wall_reset(void);
  * Parallelfuehrung mit hero_wall_tick(). */
 int   hero_wall_cover_enabled(void);
 float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g);
+/* (1924) ctx+0x358: no entry into the cover this tick (trigger zone 255, API[245]);
+ * _tick_end() clears it, as the end of FUN_8c10ee2c does. */
+void  hero_wall_cover_forbid(void);
+void  hero_wall_cover_tick_end(void);
 int   hero_wall_cover_active(void);
 float hero_wall_cover_forward(void);     /* ctx+0xe4 an der Wand */
 void  hero_wall_cover_leave(void);

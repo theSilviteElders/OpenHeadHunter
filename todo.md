@@ -20210,6 +20210,8 @@ selbst einen **Kreis**.
 
 ### 7. Zwei Globale, die niemand schreibt
 
+**Falsch, siehe (1924):** Beide sind Felder des Heldenkontexts 0x8c2e1a14 und werden über die Basis geschrieben: `0x8c2e1c10` = +0x1fc (Jack hockt), `0x8c2e1c60` = +0x24c (Zielgier).
+
 * `0x8c2e1c60` (Abschnitt 5): **genau eine** Erwähnung im ganzen Abbild — der Lesezugriff bei
   `0x8c058ff2`. Liegt über `0x8c189340`, also im BSS, also 0.0f. `gegner+0xe4` misst damit den
   eigenen Gierwinkel gegen die feste Weltrichtung 0 — eine Rechnung ohne Gegenüber. Das Feld hat
@@ -42947,7 +42949,7 @@ für unbekannt.
 > **Zwei Kommentare, die einander nicht kennen, sind eine Wissenslücke im Kopf, nicht im Code.**
 > Ein `grep` nach der Adresse hätte in beiden Richtungen gereicht.
 
-### Und die Flagge hat keinen Leser
+### Und die Flagge hat keinen Leser (FALSCH, siehe (1924): ctx+0x358, Leser 0x8c111896)
 
 Literalsuche über das Rohabbild nach `0x8c2e1d6c` findet **zwei** Stellen -- `0x8c025338`
 (`API[245]`) und `0x8c04ecd8` (der Raumverfolger) -- und **beide schreiben**. Im ganzen
@@ -80929,7 +80931,7 @@ Punkt 4 (Tod) ist (1858).
 | Spaehen beginnt (0x8c1040aa, 0x8c10434a) | nicht beim Nachladen, nicht bei gehaltenem Feuer | ohne Bedingung |
 | Spaehen endet (`ctx+0x15c`, 0x8c1048da) | fruehestens 5 Takte nach dem Heraustreten | sofort |
 
-- `ctx+0x358` (Sperre bei 0x8c111896) wird nur genullt: toter Zweig.
+- ~~`ctx+0x358` (Sperre bei 0x8c111896) wird nur genullt: toter Zweig.~~ Falsch, siehe (1924): 0x8c2e1d6c, gesetzt von API[245] und Zone 255.
 - **Gebaut:** `hero_wall.c`, Zustandsbedingung in `game_main.c`. `HH_WALL_SEED_OLD=1` = alt. `HH_PEEK_TEST=<n>:<Dauer>`.
 - **Gemessen** (Index 20, Ecke bei -1895/27300): Anlehnen gelingt, alt lehnten alle Strahlen ab (Seite 1). Danach Seite 1, Spaehen hinaus und zurueck. Y waehrend der Rolle ohne Wirkung (Index 27).
 - **Regression:** Index 11 und 20 je 50 s ohne Absturz.
@@ -81324,3 +81326,18 @@ Punkt 4 (Tod) ist (1858).
 - **Zufallstasten:** je 800–900 Bilder in 20 Fußleveln von Disc 1 (Saaten 901, 902) und 21 von Disc 2 (903, 904): kein Tod durch Sturz, kein hängender Clip.
 - **Fehlalarme der Wache behoben:** Sie verglich über den Levelwechsel hinweg (jetzt 5 Bilder Pause) und hielt `EXPLOSION_BACK` für einen Sprung. Der Clip selbst trägt 99 Einheiten in den ersten drei Bildern (gemessen 57 + 42), Jack fliegt also richtig.
 - **Spielstand:** Slot 1 schreiben, zwei bis drei andere Level, laden, Slot 2 schreiben; Dateien verglichen für Bank, Leilas Büro und Angela auf dem Schiff. Unterschied nur der Blickwinkel in der letzten Stelle (−89,9999 statt −90). Eine Kartenflagge (0x99/4) bei Angela kam vom Laden mitten im Level, das es im Spiel nicht gibt (dort nur aus dem Hauptmenü).
+- **ASan** (Stand (1923)): Saaten 911 (Disc 1, 7 Wechsel, 5400 Bilder) und 912 (Disc 2, 6 Wechsel, 6600 Bilder) sauber.
+
+## (1924) Deckung gesperrt: ctx+0x358 = 0x8c2e1d6c (API[245]); drei falsche „kein Leser/Schreiber“ berichtigt
+
+- **Fehlerquelle:** Eine Literalsuche nach der absoluten Adresse sieht keine Zugriffe über die Basis des Heldenkontexts 0x8c2e1a14. So standen zwei Notizen nebeneinander, die sich widerlegen: „0x8c2e1d6c hat keinen Leser“ und „ctx+0x358 wird nur genullt“. Es ist dieselbe Zelle.
+- **ROM:**
+  - Setzer: `FUN_8c04ec14` 0x8c04ecb6 (Auslöserzone 255) und API[245].
+  - Leser: `FUN_8c111862` 0x8c111896, nur beim Eintritt in die Deckung.
+  - Gelöscht am Ende des Heldentakts (`FUN_8c10ee2c`).
+- **Wirkung:** Keine Auslösedatei der Discs enthält Zone 255 („außerhalb“ liefert `FUN_8c045818` als 0). API[245] rufen nur S27_HQ_1 und S48_HQ_1, je Bild in Zone 100. Dort lehnt sich Jack also nicht an.
+- **Gebaut:** `hero_wall_cover_forbid()`/`_tick_end()`. `HH_WALL_NOCOVER_OLD=1` = alt.
+- **Gemessen** (S27_HQ_1, `HH_ZONE_GOTO=250:100 HH_COVER_TEST=420:440`): neu „Deckung gesperrt“, alt acht Strahlen. An der Ecke in Index 20 lehnt sich Jack weiter an.
+- **API[264]** liest ctx+0x338 (Wandseite) und gibt „Seite == 0“ zurück; vorher fest 1. Einziger Aufruf S01_04_MOVIE, dort unverändert 1.
+- **0x8c2e1c10** = ctx+0x1fc (Jack hockt): die vier KI-Leser sind im Port gebaut, nur die Notiz war falsch.
+- **Nebel je Kartenbereich** (`FUN_8c071a58`, API[576]–[578]): auch auf Disc 2 ohne Aufruf (217 Skripte gezählt), bleibt ungebaut.

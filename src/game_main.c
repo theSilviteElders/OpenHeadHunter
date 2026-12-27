@@ -3307,6 +3307,7 @@ static int level_scene_update(float dt)
                 else
                     player->rot[1] = hero_wall_tick(player->pos, player->rot[1], hold, dt * 30.0f);
             }
+            if (hero_sim) hero_wall_cover_tick_end();   /* (1924) */
 
             enemy_watch_tick(hero_sim);
             obj_dump_tick();

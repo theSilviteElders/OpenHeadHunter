@@ -382,6 +382,20 @@ static int vertical_hit(const float a[3], const float b[3], float n_out[3])
     return 1;
 }
 
+/* (1924) 0x8c2e1d6c = ctx+0x358, "no cover here": set each tick by trigger zone
+ * 255 (0x8c04ecb6, FUN_8c04ec14) and by API[245] (HQ_1, zone 100), read by the
+ * entry alone (0x8c111896), cleared at the end of the hero's tick (FUN_8c10ee2c).
+ * A cover already taken stays.  HH_WALL_NOCOVER_OLD=1 = the old, never set. */
+static int g_cover_block = 0;
+void hero_wall_cover_forbid(void) { g_cover_block = 1; }
+void hero_wall_cover_tick_end(void) { g_cover_block = 0; }
+static int cover_forbidden(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_WALL_NOCOVER_OLD"); old = e && e[0] == '1'; }
+    return g_cover_block && !old;
+}
+
 float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
 {
     static int tr = -1;
@@ -396,6 +410,9 @@ float hero_wall_cover_tick(const float pos[3], float yaw, int y_down, float g)
     /* 0x8c111862..0x8c111b04: ohne Deckung und mit Y -- acht Strahlen zu
      * 70 im 45-Grad-Raster; eine senkrechte Wand, deren beide Seiten
      * weitergehen (Seite 0), startet sie.  ctx+0x350 = 1 */
+    else if (!g_cover && y_down && !g_y_prev && cover_forbidden()) {
+        if (tr) fprintf(stderr, "[hero_wall] Deckung gesperrt (Zone 255 / API[245])\n");
+    }
     else if (!g_cover && y_down && !g_y_prev) {
         float fx, fz;
         obj_forward_from_yaw(yaw, &fx, &fz);

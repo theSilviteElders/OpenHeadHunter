@@ -22076,39 +22076,16 @@ static void api_244(asb_script_t *s)   /* [244] FUN_8c025288  reroll_idle_glance
     else                head_look_set_mode(0, NULL, -1);
 }
 
-static void api_245(asb_script_t *s)   /* [245] FUN_8c025320  force_void_room_state (tentative) */
+static void api_245(asb_script_t *s)   /* [245] FUN_8c025320  forbid_wall_cover_this_tick */
 {
-    /* DC: takes no VM operand — a trivial one-field flag setter
-     * (`_DAT_8c2e1d6c = 1`). Traced the flag's own consumer this round
-     * (`FUN_8c04ec14`, the per-frame room-membership tracker): it does
-     * a collision-mesh room lookup every frame and, when the resolved
-     * room id equals the sentinel `0xff` ("outside every defined
-     * room"), sets this exact flag. So this API forces that "not
-     * currently in any room" state directly, without waiting for the
-     * per-frame tracker to detect it naturally — plausibly a scripted
-     * bootstrap/reset call for scenes that haven't loaded real room
-     * geometry yet. 2 real corpus call sites (`5060HZ.ASB`/
-     * `MAINMENU.ASB`, both pre-gameplay/settings-style screens,
-     * consistent with "no real room exists here yet"). Ground-truthed
-     * via FUN_8c025320/FUN_8c04ec14. Correct empty shape already.
-     *
-     * INERT: die Flagge hat **keinen Leser** (todo.md 524). Literalsuche
-     * ueber das Rohabbild nach `0x8c2e1d6c` findet genau zwei Stellen --
-     * `0x8c025338` (hier) und `0x8c04ecd8` (der Raumverfolger) -- und
-     * beide SCHREIBEN. Im ganzen ausgelieferten Abbild liest sie niemand.
-     *
-     * Das ist ein staerkerer Grund als der bisherige: nicht "dieser Port
-     * hat das Teilsystem nicht", sondern "der DC selbst wertet sie nicht
-     * aus". Dieselbe Gestalt wie `_DAT_8c25c104` beim Spinnen-Nahkampf
-     * (todo.md 509) -- zwei Schreiber, null Leser, mutmasslich ein Rest
-     * aus einer nicht fertiggestellten Fassung.
-     *
-     * Und es loest eine gegenseitige Unbekannte auf: der Kommentar an
-     * `asb_ambience_zone_dispatch_events()` weiter unten nennt genau
-     * dieses Global "a separate, unidentified global". Es ist das hier,
-     * und die Antwort stand die ganze Zeit dreizehntausend Zeilen weiter
-     * oben in derselben Datei. */
+    /* (1924) BUILT.  Stores 1 into 0x8c2e1d6c, takes no operand.  The old note
+     * said "no reader in the whole image": a literal search cannot see it.  The
+     * cell is the hero context 0x8c2e1a14 + 0x358, and FUN_8c111862 reads it
+     * through the base (0x8c111896): no entry into the wall cover while set.
+     * The end of the hero's tick clears it.  Both calls are HQ_1's event 9 with
+     * zone 100 (S27_HQ_1, S48_HQ_1), so every frame he stands in that zone. */
     (void)s;
+    hero_wall_cover_forbid();
 }
 
 static void api_246(asb_script_t *s)   /* [246] FUN_8c02533c  hero_move_to_object(obj, angle) */
@@ -23048,29 +23025,14 @@ static void api_263(asb_script_t *s)   /* [263] FUN_8c025d60  get_player_target_
     asb_push_int(s, -1);
 }
 
-static void api_264(asb_script_t *s)   /* [264] FUN_8c025d7c  get_flag_inv */
+static void api_264(asb_script_t *s)   /* [264] FUN_8c025d7c  hero_wall_side_is_zero */
 {
-    /* Nachgesehen (todo.md 490), weil dieser Handler in einer Sonde nach
-     * "schiebt nur eine Konstante" auftauchte: er tut es NICHT. Der DC
-     * liest `_DAT_8c2e1d4c` und pusht `(wert == 0)` -- `tst r4,r4; movt r4;
-     * add #-1,r4; neg r4,r4` ist genau dieses Praedikat. Der Name stimmt
-     * also, der Rumpf hier ist nur der Ersatzwert.
-     *
-     * INERT: `_DAT_8c2e1d4c` nimmt -1/0/1 an und wird ausschliesslich in
-     * FUN_8c035568/FUN_8c035c08/FUN_8c036950 gelesen -- dem Kamerablock;
-     * einen Schreiber hat dieser Port dafuer nicht, das Global ist hier
-     * nicht nachgebaut. Eine Aufrufstelle in einem Skript.
-     *
-     * (999) BERICHTIGT: Die DC hat auch KEINEN Schreiber. Die Literalsuche
-     * nach 0x8c2e1d4c findet fuenf Stellen, alle LESEND (0x8c025da8 hier,
-     * 0x8c035588/98, 0x8c036256, 0x8c036a0c, 0x8c036c74); die Basis
-     * 0x8c2e1d3c (+0x10) schreibt ebenfalls nicht hinein. Das Global liegt
-     * im BSS und bleibt 0 -- -1/0/1 sind nur die Faelle, die die Leser
-     * VERGLEICHEN. Also pusht der ROM immer (0 == 0) = 1, und die 0 hier
-     * war der FALSCHE Zweig: S01_04_MOVIE (Befehl 794) nahm bisher
-     * API[202](.., 0, 1) + API[26](4) statt API[202](.., 0, 0) + API[26](0).
-     * HH_API264_OLD=1 = Kontrollarm. */
-    asb_push_int(s, getenv("HH_API264_OLD") ? 0 : 1);
+    /* (1924) Pushes (0x8c2e1d4c == 0).  That is the hero context + 0x338, the
+     * side the wall ends to in the cover (-1/0/1), written by FUN_8c111862
+     * through the base.  (999) had searched for the literal address only and
+     * concluded "no writer, always 1".  One call, S01_04_MOVIE, where he is not
+     * at a wall: still 1 there.  HH_API264_OLD=1 = the 0 before (999). */
+    asb_push_int(s, getenv("HH_API264_OLD") ? 0 : hero_wall_side() == 0);
 }
 
 static void api_265(asb_script_t *s)   /* [265] FUN_8c025dac  set_hit_reaction_override (tentative) — FUN_8c025dac -> DAT_8c15211c */
@@ -34586,12 +34548,8 @@ static void api_567(asb_script_t *s)   /* [567] FUN_8c02a0b0  enter_room(room_id
  * So: event 9 fires every frame the player is inside a non-zero zone (arg
  * = current zone id), event 10 fires once on the frame a *different* zone
  * is entered (arg = the zone just left). Faithful port of that dispatch
- * shape; the `iVar1==0xff -> _DAT_8c2e1d6c=1` side effect in the original
- * is **identifiziert** (todo.md 524): es ist die Flagge, die `API[245]`
- * setzt -- "der Held ist in keinem definierten Raum". Weiterhin nicht
- * nachgebaut, aber jetzt aus einem gemessenen Grund statt aus Unwissen:
- * das Global hat im ganzen Abbild **zwei Schreiber und keinen Leser**
- * (Literalsuche: 0x8c025338 und 0x8c04ecd8, beide schreibend).
+ * shape; the `iVar1==0xff -> _DAT_8c2e1d6c=1` side effect forbids the wall
+ * cover for this tick, see API[245] (1924).
  * Call once per frame with
  * the player/camera position, alongside asb_room_check_triggers. */
 static int g_ambience_zone_prev = 0;
@@ -34740,6 +34698,7 @@ void asb_ambience_zone_dispatch_events(const float pos[3])
         g_asb_zone_transition = zone;
         asb_manager_dispatch_all(g_asb_manager, 10, (uint32_t)g_ambience_zone_prev, 0);
     }
+    if (zone == 0xff) hero_wall_cover_forbid();   /* (1924) 0x8c04ecb6; no shipped trigger file has such a zone */
     if (zone != 0) {
         asb_manager_dispatch_all(g_asb_manager, 9, (uint32_t)zone, 0);
         /* (1147) DAT_8c14a160's SECOND writer, 0x8c04ed04: right after the

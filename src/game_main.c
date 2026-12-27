@@ -1,4 +1,6 @@
 #include "hero_roll.h"
+#include "hero_mine.h"
+#include "hero_grenade.h"
 #include "hero_crouch.h"
 #include "asb_fire.h"
 #include "end_credits.h"
@@ -3027,7 +3029,7 @@ static int level_scene_update(float dt)
                 if (!hero_roll_active() && !crouch_busy && !bike_active() && !hero_action_active() &&
                     hero_fall_tick(player, dt)) { crouch_busy = 1; hero_gait_reset(); }      /* (1855) */
             }
-            if (crouch_busy || jack_crouch_aim() || hero_hit_owns(player)) { dx = dz = 0.0f; }   /* (1926) */
+            if (crouch_busy || jack_crouch_aim() || hero_hit_owns(player) || hero_grenade_busy() || hero_mine_busy()) { dx = dz = 0.0f; }   /* (1926) */
 
             int moving = (dx != 0.0f || dz != 0.0f);
 
@@ -3719,7 +3721,7 @@ static int level_scene_update(float dt)
             }
             /* (1926) the heavy hit keeps its clip; afterwards the gait clip is picked afresh */
             static int hit_had = 0;
-            int hit_owns = hero_hit_owns(player);
+            int hit_owns = hero_hit_owns(player) || hero_grenade_busy() || hero_mine_busy();   /* (1927) states 12, 9/10, 2 */
             if (!hit_owns && hit_had) wall_changed = 1;
             hit_had = hit_owns;
             /* (1858) dying (state 0xd) keeps DIE: a stop in the same frame put STAND over it */
@@ -3867,7 +3869,9 @@ static int level_scene_update(float dt)
             g_traffic_ticked_early = 1;
         }
     }
+    asb_enemy_bodies_hold(1);
     objman_update_all(objman_get_global(), sim ? dt : 0.0f);
+    asb_enemy_bodies_hold(0);
     {   /* (1580) HH_OBJ_POS_EVERY=<n>: Messsonde, alle n Bilder jedes Objekt
          * mit Lage, Drehung, Animationszeit und Flaggen -- zwei Laeufe
          * vergleichen, um Nichtdeterminismus einem Objekt zuzuordnen. */

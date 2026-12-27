@@ -52,6 +52,21 @@ static int enabled(void)
 
 void hero_grenade_reset(void) { s_busy = 0; s_thrown = 0; s_t = 0.0f; }
 
+static int owns_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_THROW_OWNS_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+int hero_grenade_busy(void) { return s_busy && !owns_old(); }
+void hero_grenade_abort(void)
+{
+    if (!s_busy || owns_old()) return;
+    fprintf(stderr, "[hgren] Wurf abgebrochen (%s)\n", s_thrown ? "Granate war schon los" : "nichts geworfen");
+    kmySetPlayerInputSuppressed(0);
+    hero_grenade_reset();
+}
+
 /* The DC builder's rows for a pure yaw (as grenade_hand_point, (978)):
  * x -> (cb, 0, -sb), y -> (0, 1, 0), z -> (sb, 0, cb). */
 static void yaw_vec(float yaw, const float v[3], float out[3])

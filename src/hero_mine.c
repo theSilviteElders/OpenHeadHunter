@@ -60,6 +60,22 @@ static void start_clip(GameObject *jack, int clip)
 
 void hero_mine_reset(void) { hero_crouch_hold(0); s_busy = 0; s_laid = 0; s_t = 0.0f; }
 
+/* (1927) as hero_grenade_busy()/_abort(): hero state 2 owns him, a heavy hit ends it */
+static int owns_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_THROW_OWNS_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+int hero_mine_busy(void) { return s_busy == 1 && !owns_old(); }
+void hero_mine_abort(void)
+{
+    if (!s_busy || owns_old()) return;
+    fprintf(stderr, "[mine] Legen abgebrochen (%s)\n", s_laid ? "Mine lag schon" : "nichts gelegt");
+    kmySetPlayerInputSuppressed(0);
+    hero_mine_reset();                                   /* 0x8c10ed32: ctx+0x2a0 = 0 */
+}
+
 int hero_mine_tick(GameObject *jack, int pressed, float dt)
 {
     if (!enabled() || !jack) return 0;

@@ -32,5 +32,7 @@ struct GameObject;
  * busy laying (the caller skips its own fire path then). */
 int  hero_mine_tick(struct GameObject *jack, int pressed, float dt);
 void hero_mine_reset(void);
+int  hero_mine_busy(void);       /* (1927) the laying clip runs */
+void hero_mine_abort(void);
 
 #endif

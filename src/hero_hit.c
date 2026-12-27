@@ -1,5 +1,7 @@
 /* hero_hit.c -- (722) Jack's reaction to a hit.  See hero_hit.h. */
 #include "root_motion.h"
+#include "hero_mine.h"
+#include "hero_grenade.h"
 #include "rumble.h"
 #include "dc_rng.h"   /* (1211) */
 #include "player_hp.h"
@@ -289,11 +291,12 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
              * and both clips moved him.  HH_HIT_ABORT_OLD=1 = alt. */
             if (!abort_old()) {
                 /* the way back is the stand, not the clip of the action that is gone */
-                if (hero_roll_active() || hero_crouch_busy()) {
+                if (hero_roll_active() || hero_crouch_busy() || hero_grenade_busy() || hero_mine_busy()) {
                     int st = find_clip(pl, hero_crouch_active() ? "CROUCH_STAND" : "STAND");
                     if (st >= 0) g_prev_clip = st;
                 }
                 hero_roll_abort(pl);
+                hero_grenade_abort(); hero_mine_abort();          /* (1927) */
                 if (hero_crouch_busy()) { hero_crouch_set(hero_crouch_active()); pl->anim_frozen = 0; }
             }
             obj_blend_to_clip(pl, idx);

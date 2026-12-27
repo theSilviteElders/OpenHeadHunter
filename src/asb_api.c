@@ -10944,6 +10944,27 @@ static void asb_room_note_enemy_down(int enemy_handle);
 
 /* (1719) enemy record +0 == 0: the room system holds him out of the level
  * (hidden, no tick).  Also 1 for a handle without an object. */
+/* (1928) FUN_8c0fb6f0, the enemy's body tick -- gait, clip phase, yaw -- runs
+ * from the enemy manager FUN_8c0582f4 alone, which needs mode bit 0x20 ((852)).
+ * In a message box, a puzzle, the lift menu they stand still on the DC; here
+ * the clips went on and a guard walked on the spot until the box was closed.
+ * Not in a scene: there the scene moves them.  HH_ENEMY_BODY_RUNS=1 = alt. */
+void asb_enemy_bodies_hold(int on)
+{
+    static uint8_t was[ASB_MAX_ENEMY_SPAWNS]; static int held = 0;
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ENEMY_BODY_RUNS"); old = e && e[0] == '1'; }
+    if (on) held = !old && !acm_play_active() && !(game_mode_tick_flags(game_mode_get()) & 0x20);
+    if (!held) return;
+    for (int i = 0; i < g_enemy_spawn_count && i < ASB_MAX_ENEMY_SPAWNS; i++) {
+        GameObject *o = asb_resolve_obj(g_enemy_spawns[i].object);
+        if (!o) continue;
+        if (on) { was[i] = (uint8_t)o->anim_frozen; o->anim_frozen = 1; }
+        else o->anim_frozen = was[i];
+    }
+    if (!on) held = 0;
+}
+
 int asb_enemy_out_of_level(int idx)
 {
     if (idx < 0 || idx >= g_enemy_spawn_count) return 0;
@@ -15792,7 +15813,14 @@ static int grenade_gate_old(void)
 static void asb_enemy_release_grenade(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
 {
     float start[3];
-    grenade_hand_point(o, o->rot[1], start);   /* (978) */
+    /* (1927) 0x8c01b494 / 0x8c01b7ae: hand and direction both go through the
+     * thrower's matrix, i.e. along his FILTERED yaw -- while he still turns the
+     * grenade goes past Jack.  The port aimed from the hand straight at him.
+     * HH_THROW_AIM_OLD=1 = alt. */
+    static int aim_old = -1;
+    if (aim_old < 0) { const char *v = getenv("HH_THROW_AIM_OLD"); aim_old = v && v[0] == '1'; }
+    const float body = (!aim_old && e->yaw_init) ? e->yaw_cur : o->rot[1];
+    grenade_hand_point(o, body, start);   /* (978) */
     float vel[3];
     if (!grenade_arc_pick(start, pl->pos, vel) && grenade_gate_old()) return;
     float d = sqrtf((pl->pos[0]-start[0])*(pl->pos[0]-start[0]) + (pl->pos[2]-start[2])*(pl->pos[2]-start[2]));
@@ -15822,7 +15850,9 @@ static void asb_enemy_release_grenade(int i, AsbEnemySpawn *e, GameObject *o, Ga
         }
         float k = arc ? (crouch ? 0.025f : 0.024f) : crouch ? 0.0185f : 0.017f;
         float st = (sqrtf(0.0025f + k * dd) + 0.05f) / 0.01485f - (arc ? 0.0f : 70.0f);
-        float yaw = obj_yaw_for_direction(tg[0] - start[0], tg[2] - start[2]);
+        float yaw = aim_old ? obj_yaw_for_direction(tg[0] - start[0], tg[2] - start[2]) : body;
+        if (getenv("HH_ARC_TRACE")) fprintf(stderr, "[arc] Koerper %.1f Grad neben Jack\n",
+            asb_wrap_pi(body - obj_yaw_for_direction(tg[0] - o->pos[0], tg[2] - o->pos[2])) * 57.29578f);
         float n = sqrtf(up*up + 0.5f*0.5f);
         float fx = -sinf(yaw), fz = -cosf(yaw);
         float sp = st * 100.0f / 30.0f;

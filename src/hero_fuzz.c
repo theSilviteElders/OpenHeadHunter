@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 /* hero_fuzz.c -- see hero_fuzz.h */
 #include "hero_hit.h"
+#include "game_mode.h"
 #include "hero_fuzz.h"
 
 #include <math.h>
@@ -111,6 +112,16 @@ void hero_watch_tick(const GameObject *h, int sim)
         if (h->anim_clip == pclip && !h->anim_frozen && !h->anim_reverse && h->anim_time + 0.02f < pt && !gait) {
             if (++loops == 2) { fprintf(stderr, "[wache] Bild %u: Aktionsclip %s laeuft als Schleife\n", f, c); state_line(h, c); }
         }
+        {   /* (1927) a one-shot clip cut off by a gait or stand clip well before its end */
+            static int once = 0;
+            if (h->anim_clip != pclip && once && gait && pclip >= 0 && pclip < h->anim->clip_count) {
+                const AoaClip *q = &h->anim->clips[pclip];
+                if (q->fps > 0 && pt < 0.7f * (float)q->frame_count / (float)q->fps) {
+                    fprintf(stderr, "[wache] Bild %u: %s bei %.2f von %.2f s ersetzt durch %s\n", f, q->name, pt, (float)q->frame_count / (float)q->fps, c);
+                    state_line(h, c); }
+            }
+            once = h->anim_once;
+        }
         if (h->anim_clip != pclip) loops = 0;
         float dx = h->pos[0] - px, dz = h->pos[2] - pz, d = sqrtf(dx * dx + dz * dz);
         /* EXPLOSION_FRONT/_BACK: 99 units in the clip's first three frames (57 + 42) */
@@ -166,6 +177,7 @@ void enemy_watch_tick(int sim)
     static int on = -1;
     if (on < 0) on = getenv("HH_ENEMY_WATCH") || getenv("HH_FUZZ");
     if (!on) return;
+    if (!acm_play_active() && !(game_mode_tick_flags(game_mode_get()) & 0x20)) return;   /* (1928) they stand, nothing to count */
     int n = asb_enemy_spawn_count();
     if ((unsigned)kmyGetFrameCount() % 600u == 0) {        /* what it looks at, so that silence means something */
         int seen = 0, walk = 0;

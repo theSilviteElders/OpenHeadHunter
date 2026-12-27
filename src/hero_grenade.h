@@ -36,5 +36,10 @@ struct GameObject;
 
 int  hero_grenade_tick(struct GameObject *jack, int pressed, float dt);
 void hero_grenade_reset(void);
+/* (1927) hero states 9/10 own him: no steering, no gait clip over the throw.  A
+ * heavy hit replaces the state (0x8c10ec92..0x8c10ed32): before the release no
+ * grenade leaves the hand.  HH_THROW_OWNS_OLD=1 = alt (grenade and mine). */
+int  hero_grenade_busy(void);
+void hero_grenade_abort(void);
 
 #endif

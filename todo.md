@@ -81365,3 +81365,20 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (Index 57, Saaten 942/951/952): alt 12 von 12 schweren Treffern ersetzt, neu 0 von 12. Taumeln und Weiterlaufen im Bild angesehen (Index 22, `HH_FORCE_HEAVY=1 HH_FLINCH_TEST=300 HH_KEYS=310:W:400`).
 - **Wache:** meldet jetzt „Treffersturz ersetzt durch …“.
 - **Regression:** Zufallstasten 961 (Disc 1, 6 Wechsel) und 962 (Disc 2, zwei Bosskämpfe) ohne Meldung.
+
+## (1927) Granate, Köder und Mine gehören Jack allein; Gegner werfen in Körperrichtung
+
+- **Gefunden** mit einer neuen Regel der Heldenwache: Ein einmaliger Clip, den ein Gang- oder Standclip vor 70 % seiner Länge ersetzt, wird gemeldet.
+- **Fehler:** Beim Wurf aus der Bewegung verschwand die Wurfbewegung sofort, die Granate flog trotzdem. Die Mine startete mitten in einem Treffersturz.
+- **ROM:** Zustand 9/10 (Wurf) und 2 (Mine) laufen allein. Ein schwerer Treffer ersetzt sie (0x8c10ec92..0x8c10ed32, `ctx+0x2a0` = 0): Vor dem Loslassen fliegt keine Granate.
+- **Gebaut:** `hero_grenade_busy/abort()`, `hero_mine_busy/abort()`; im Sturz kein Wurf. `HH_THROW_OWNS_OLD=1` = alt.
+- **Gemessen** (Index 22, je 1800 Bilder, Waffe 7/8/9): alt 4 + 3 + 2 Meldungen, neu keine. Treffer 20 Bilder vor dem Abwurf: nichts geworfen; 20 danach: Granate unterwegs. Stilles Ausschalten und Benutzen aus der Bewegung sind ohne Meldung.
+- **Gegnerwurf:** Hand und Richtung gehen durch die Matrix des Werfers (0x8c01b494, 0x8c01b7ae), also entlang der gefilterten Gier. Im Port jetzt `yaw_cur` statt Hand → Jack. `HH_THROW_AIM_OLD=1` = alt. Gemessen 1,8 bis 2,8° neben Jack (Drehschwelle 3°).
+
+## (1928) Gegner stehen still, solange ein Fenster offen ist
+
+- **Gefunden** mit Zufallstasten (Bank, Gegner 3): Bei offenem Meldungsfenster ging ein Wächter auf der Stelle.
+- **ROM:** Gang, Clipphase und Drehung laufen in `FUN_8c0fb6f0`, gerufen nur vom Gegnermanager `FUN_8c0582f4`, der Modusflagge 0x20 braucht (852). Sie fehlt u. a. in Meldung (10), Rätsel/Aufzug (9), Auswahl (8), Kartenleser (0x10).
+- **Port vorher:** Der Verstand stand, die Clips liefen weiter.
+- **Gebaut:** `asb_enemy_bodies_hold()` um `objman_update_all()`, nicht in Szenen. `HH_ENEMY_BODY_RUNS=1` = alt.
+- **Gemessen:** Clipzeit bei offenem Fenster alt 0,00/0,75/1,48, neu 0,95/0,98/0,98; nach dem Schließen geht er weiter.

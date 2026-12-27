@@ -15776,12 +15776,25 @@ static int grenade_arc_pick(const float start[3], const float tgt[3], float vel[
     return 0;
 }
 
+/* (1925) The ROM has no look at the flight path before a throw: the planners
+ * (0x8c0643aa, FUN_8c063cbc, FUN_8c063eb0, FUN_8c06407c) ask profile, distance
+ * and dice, the throw itself (FUN_8c01b404) only picks flat or high.  The port's
+ * own test dates from (943), before the DC ballistics, and held grenades back.
+ * It also rolled 1 in 8 for rand(0, 8) == 0 and once per goal instead of at
+ * every plan.  HH_GRENADE_GATE_OLD=1 = all of that as before. */
+static int grenade_gate_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_GRENADE_GATE_OLD"); v = (e && e[0] == '1') || !rb_solver_is_dc() || getenv("HH_GRENADE_PORTARC"); }
+    return v;
+}
+
 static void asb_enemy_release_grenade(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl)
 {
     float start[3];
     grenade_hand_point(o, o->rot[1], start);   /* (978) */
     float vel[3];
-    if (!grenade_arc_pick(start, pl->pos, vel)) return;
+    if (!grenade_arc_pick(start, pl->pos, vel) && grenade_gate_old()) return;
     float d = sqrtf((pl->pos[0]-start[0])*(pl->pos[0]-start[0]) + (pl->pos[2]-start[2])*(pl->pos[2]-start[2]));
     /* (1003) Mit dem DC-Loeser ist der DC-Wurf der Standard: beide Paare
      * (DC-Loeser + DC-Wurf, Port-Loeser + Port-Bogen) explodieren bei z 13188
@@ -15912,6 +15925,13 @@ static void asb_enemy_ap_decide(int i, AsbEnemySpawn *e, GameObject *o, GameObje
     }
     if (t == 2 && e->ap > 0) { asb_ap_release(e->ap); e->ap = 0; }
     e->tactic = t;
+    /* (1925) 0x8c064322: every plan of a Normal Attack stores 120 into the goal's
+     * limit (+0x4b7c), over what the profile gave.  Some profiles give goal 2 no
+     * end, and their men stood in FIRE_FOREVER for good; now they decide anew
+     * every 120 ticks like all others.  HH_G2_LIMIT_OLD=1 = alt. */
+    static int lim_old = -1;
+    if (lim_old < 0) { const char *v = getenv("HH_G2_LIMIT_OLD"); lim_old = v && v[0] == '1'; }
+    if (t == 2 && !lim_old) e->dir.goal_timeout = 120;
     static int said = 0;
     if (said < 10 || getenv("HH_AP_TRACE")) { said++;
         fprintf(stderr, "[ai] enemy %d Ziel 2: %s%s\n", i, t == 1 ? "Action Point" : "Normal Attack",
@@ -15960,7 +15980,7 @@ static int asb_enemy_ap_try_throw(int i, AsbEnemySpawn *e, GameObject *o, GameOb
     float st0[3];
     grenade_hand_point(o, yaw, st0);   /* (978) */
     float v0[3];
-    int clear = d > 300.0f && grenade_arc_pick(st0, pl->pos, v0);
+    int clear = d > 300.0f && (!grenade_gate_old() || grenade_arc_pick(st0, pl->pos, v0));
     if (getenv("HH_AP_TRACE") && !clear)
         fprintf(stderr, "[ap] enemy %d: kein Wurf (%.0f zum Helden%s)\n", i, d, d > 300.0f ? ", Bahn verbaut" : "");
     if (!clear || grenade_pool_init() <= 0) return 0;
@@ -16296,6 +16316,7 @@ static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObj
      * the line sends him aside (0x8c06442c).  Under a running FIRE_FOREVER
      * he only holds his fire. */
     int fresh = e->dir.frames < e->g2_frames_last; e->g2_frames_last = e->dir.frames;
+    if (fresh && e->throw_ticks <= 0 && !grenade_gate_old()) e->g2_rolled = 0;   /* (1925) the goal began anew: planned, so rolled, again */
     if (e->tactic != 1 && e->throw_ticks <= 0 && e->behaviour == 0 &&
         asb_enemy_sidestep(i, e, o, e->mate && (fresh || e->g2_approach), dt)) return;
     if (asb_ap_on() && e->throw_ticks <= 0) {
@@ -16346,6 +16367,10 @@ static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObj
         o->rot[1] = obj_yaw_for_direction(dx, dz);
         if (before > e->throw_release && e->throw_ticks <= e->throw_release)
             asb_enemy_release_grenade(i, e, o, pl);
+        if (e->throw_ticks <= 0 && e->tactic != 1 && !grenade_gate_old()) {   /* (1925) queues empty: FUN_8c0641cc plans, and rolls, again */
+            e->g2_rolled = 0;
+            if (asb_ap_on()) e->ap_replan = 1;
+        }
         return;
     }
     if (!e->g2_rolled && asb_grenades_on()) {
@@ -16359,12 +16384,12 @@ static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObj
         float st0[3];
         grenade_hand_point(o, obj_yaw_for_direction(dx, dz), st0);   /* (978) */
         float v0[3];
-        int clear = has && d > 800.0f && grenade_arc_pick(st0, pl->pos, v0);
+        int clear = has && d > 800.0f && (!grenade_gate_old() || grenade_arc_pick(st0, pl->pos, v0));
         if (has && d > 800.0f && !clear) {
             static int said = 0;
             if (said < 6) { said++; fprintf(stderr, "[ai] enemy %d: Wurfbahn verbaut -- keine Granate\n", i); }
         }
-        if (clear && (always || rand() % 8 == 0) && grenade_pool_init() > 0) {
+        if (clear && (always || (grenade_gate_old() ? rand() % 8 : dc_rand_range(0, 8)) == 0) && grenade_pool_init() > 0) {   /* 0x8c0643cc */
             int t = asb_enemy_overlay_start(e, o, 52, 4, 4); /* (1123) als Einblendung */
             if (t <= 0) t = asb_enemy_play_index(e, o, 52);  /* THROW_GRENADE */
             if (t <= 0) t = 40;
@@ -16384,6 +16409,7 @@ static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObj
             e->g2_approach = 0;
             if (getenv("HH_AP_TRACE"))
                 fprintf(stderr, "[ap] enemy %d: Heranlauf fertig (%.0f) -> Schlangen leer, plant neu (Taktik %d)\n", i, d, e->tactic);
+            if (!grenade_gate_old()) e->g2_rolled = 0;   /* (1925) */
             if (asb_ap_on() && !getenv("HH_G2_REPLAN")) { e->ap_replan = 1; asb_enemy_set_walk(e, o, 0); return; }
         }
         /* in Reichweite: Halt, dann FIRE_FOREVER */

@@ -80695,7 +80695,7 @@ Der Port zeigte Jacks Leiste nur beim Wechsel der Alarmstufe. Das ROM hat drei w
 - **Vorher:** alles ab den Füßen, kein Bogen, keine Streuung, Hocke fest 0. `HH_ENEMY_THROW_OLD=1` = alt.
 - **Prüfschalter:** `HH_ENEMY_THROW_TEST="<Gegner>:<Bilder>"` lässt einen Gegner regelmäßig werfen.
 - **Gemessen:** Index 12, Gegner 3, je 50 s: Wurfweite fast unverändert (rund 10 bis 40 weiter), beide Fassungen rollen über `d` hinaus. Index 13, Gegner 2: Jack hinter der Kiste, der Bogenwurf greift. Mit echtem Gegnerverhalten ist kein Wurf gelaufen.
-- **Offen:** Der Port fragt vor dem Wurf weiter seine eigene Bahnprüfung (`grenade_arc_pick`); sie kann einen Bogenwurf verhindern, den das ROM macht. Das ROM wirft in Körperrichtung, der Port genau auf Jack.
+- **Offen:** ~~Der Port fragt vor dem Wurf weiter seine eigene Bahnprüfung (`grenade_arc_pick`); sie kann einen Bogenwurf verhindern, den das ROM macht.~~ Entfernt in (1925). Das ROM wirft in Körperrichtung, der Port genau auf Jack.
 - **Regression (1844)–(1847):** Index 11, 15, 27 je 50 s ohne Absturz.
 
 ## (1848) Jack legt sich in die Kurve (`ctx+0x90`, 0x8c109e8a..0x8c10a08e)
@@ -81341,3 +81341,17 @@ Punkt 4 (Tod) ist (1858).
 - **API[264]** liest ctx+0x338 (Wandseite) und gibt „Seite == 0“ zurück; vorher fest 1. Einziger Aufruf S01_04_MOVIE, dort unverändert 1.
 - **0x8c2e1c10** = ctx+0x1fc (Jack hockt): die vier KI-Leser sind im Port gebaut, nur die Notiz war falsch.
 - **Nebel je Kartenbereich** (`FUN_8c071a58`, API[576]–[578]): auch auf Disc 2 ohne Aufruf (217 Skripte gezählt), bleibt ungebaut.
+
+## (1925) Gegnergranaten: keine erfundene Bahnprüfung mehr, Würfel 1/9 bei jedem Plan; Normal Attack endet immer nach 120 Takten
+
+- **ROM, Wurfentscheidung:** `FUN_8c064344` (> 800, `rand(0, 8)` == 0), `FUN_8c063cbc`, `FUN_8c063eb0`, `FUN_8c06407c` (> 300) fragen nur Profil, Entfernung und Würfel. Der Wurf `FUN_8c01b404` wählt nur flach oder hoch. Eine Prüfung der Bahn gibt es nicht.
+- **Port vorher:**
+  - Eigene Bahnprüfung aus (943), aus der Zeit vor der DC-Ballistik. War die Bahn „verbaut“, gab es keinen Wurf.
+  - Würfel 1/8 statt 1/9 (die Grenzen von `rand` gelten beide).
+  - Nur ein Wurfwürfel je Zieleintritt; das ROM würfelt bei jedem Plan (leere Schlangen: nach dem Wurf, nach dem Heranlaufen).
+- **ROM, Zielgrenze:** 0x8c064322 schreibt bei jedem Normal Attack 120 nach `+0x4b7c`, über den Profilwert. Das betrifft nur Profile mit einem anderen Wert für Ziel 2: `C02_VREnemy01_Alert` (LICENCE_AA03, 99999999). Dessen Gegner standen im Port für immer im Dauerfeuer.
+- **Gebaut:** `asb_api.c`. `HH_GRENADE_GATE_OLD=1` (Prüfung und Würfel) und `HH_G2_LIMIT_OLD=1` (Grenze) = alt.
+- **Gemessen** (LICENCE_AA03, 45 s, Jack steht still): alt 3 Entscheidungen, 0 Würfe, dreimal „Wurfbahn verbaut“. Neu 36 Entscheidungen, die Gegner rücken vor, 3 Würfe und eine fallengelassene Granate. Mit `HH_GRENADE_ALWAYS=1` fliegt der hohe Wurf aus 1866 Entfernung über die Wand, die die alte Prüfung meldete.
+- **Kein Fehler:** Die fallengelassene Granate fiel bei (−1903, 313) ins Leere. Dort hat das Level weder in GBSP noch in `_col` einen Boden (Mauerblock).
+- **Regression:** Zufallstasten 941 (Disc 1, 6 Wechsel) und 942 (Disc 2, 4 Wechsel) ohne Absturz.
+- **Offen:** Das ROM wirft in Körperrichtung, der Port genau auf Jack. In den Regressionsläufen kam kein natürlicher Wurf vor.

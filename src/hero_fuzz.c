@@ -3,6 +3,7 @@
 #include "hero_hit.h"
 #include "game_mode.h"
 #include "hero_fuzz.h"
+#include "act_loader.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -63,6 +64,29 @@ int hero_fuzz_pad(long frame, float *lx, float *ly, float *tl, float *tr, uint32
     }
     *lx = s_on[C_STICK] ? s_x : 0.0f; *ly = s_on[C_STICK] ? s_y : 0.0f;
     *tl = s_on[C_L] ? 1.0f : 0.0f;    *tr = s_on[C_R] ? 1.0f : 0.0f;
+    if (bike_active()) {                          /* (1931) drive: gas unless he brakes, steer in short bends */
+        static int bl, br, slow; static float sx;
+        int slot = asb_get_player_slot();
+        const GameObject *h = slot >= 0 ? objman_get(objman_get_global(), slot) : NULL;
+        slow = bike_kmh() < 12 && br != 2 ? slow + 1 : 0;
+        if (slow > 90) { slow = 0; br = 2; bl = 70 + (int)rnd(60); sx = rnd(2) ? 1.0f : -1.0f; }    /* stuck: back out */
+        else if (bl-- <= 0 && h) {
+            /* look 7 ways, 4000 far, and steer for the longest; now and then anywhere */
+            float best = -1.0f, bs = 0.0f, a0[3] = { h->pos[0], h->pos[1] + 70.0f, h->pos[2] };
+            for (int k = -3; k <= 3; k++) {
+                float y = h->rot[1] + (float)k * 0.3f, b0[3] = { a0[0] - sinf(y) * 4000.0f, a0[1] + 30.0f, a0[2] - cosf(y) * 4000.0f };
+                ActHit q; memset(&q, 0, sizeof q); float l = 4000.0f;
+                if (asb_collision_query_segment(a0, b0, &q)) { float dx = q.point[0] - a0[0], dz = q.point[2] - a0[2]; l = sqrtf(dx * dx + dz * dz); }
+                l -= fabsf((float)k) * 60.0f;
+                if (l > best) { best = l; bs = (float)k / 3.0f; }
+            }
+            if (getenv("HH_FUZZ_TRACE")) fprintf(stderr, "[fahrer] Bild %ld (%.0f, %.0f) Gier %.0f: weit %.0f bei %+.1f, %d km/h\n", frame, a0[0], a0[2], h->rot[1] * 57.29578f, best, bs, bike_kmh());
+            sx = rnd(100) < 10 ? ((float)rnd(200) - 100.0f) * 0.01f : bs;
+            br = rnd(100) < 4 || (best < 1500.0f && bike_kmh() > 45); bl = 6 + (int)rnd(10);
+        }
+        *lx = sx; *ly = 0.0f; *tr = br ? 0.0f : 1.0f; *tl = br ? 1.0f : 0.0f; *buttons = 0;
+        return 1;
+    }
     uint32_t b = 0;
     if (s_on[C_A]) b |= 1u << SDL_CONTROLLER_BUTTON_A;
     if (s_on[C_B]) b |= 1u << SDL_CONTROLLER_BUTTON_B;
@@ -91,12 +115,30 @@ static int lasting(int k, int cond, int limit)
     return n[k] == limit;
 }
 
+/* (1931) the motorbike: the walking rules do not fit, these do */
+static void bike_watch(const GameObject *h, int sim)
+{
+    static float x, y, z, ox, oz; static int have, still, off, held; static const GameObject *who;
+    if (!sim || acm_play_active() || h != who) { who = h; have = 0; still = off = 0; ox = h->pos[0]; oz = h->pos[2]; held = 30; return; }
+    if (held > 0) { held--; have = 0; }
+    unsigned f = (unsigned)kmyGetFrameCount();
+    float dx = h->pos[0] - x, dz = h->pos[2] - z, d = sqrtf(dx * dx + dz * dz), gy; int s;
+    if (have && d > 130.0f) fprintf(stderr, "[mwache] Bild %u: Ortssprung %.0f bei (%.0f, %.0f, %.0f)\n", f, d, h->pos[0], h->pos[1], h->pos[2]);
+    if (have && fabsf(h->pos[1] - y) > 60.0f) fprintf(stderr, "[mwache] Bild %u: Hoehensprung %.0f bei (%.0f, %.0f, %.0f)\n", f, h->pos[1] - y, h->pos[0], h->pos[1], h->pos[2]);
+    if (fabsf(h->pos[0] - ox) + fabsf(h->pos[2] - oz) > 60.0f) { ox = h->pos[0]; oz = h->pos[2]; still = 0; }
+    else if (++still == 600) fprintf(stderr, "[mwache] Bild %u: haengt seit 10 s bei (%.0f, %.0f, %.0f) Gier %.0f\n", f, h->pos[0], h->pos[1], h->pos[2], h->rot[1] * 57.29578f);
+    off = asw_ground_probe(h->pos[0], h->pos[1] + 100.0f, h->pos[2], &gy, &s) ? 0 : off + 1;
+    if (off == 30) fprintf(stderr, "[mwache] Bild %u: kein Boden bei (%.0f, %.0f, %.0f)\n", f, h->pos[0], h->pos[1], h->pos[2]);
+    x = h->pos[0]; y = h->pos[1]; z = h->pos[2]; have = 1;
+}
+
 static int s_settle;      /* (1923) pictures after a level start in which he is still being placed */
 
 void hero_watch_tick(const GameObject *h, int sim)
 {
     static int on = -1;
     if (on < 0) on = getenv("HH_HERO_WATCH") || getenv("HH_FUZZ");
+    if (on && h && bike_active()) { bike_watch(h, sim); return; }
     if (!on || !h || !h->anim || h->anim_clip < 0 || h->anim_clip >= h->anim->clip_count) return;
     static float px, py, pz, pyaw, pt; static int pclip = -1, have = 0, loops = 0;
     const char *c = h->anim->clips[h->anim_clip].name;

@@ -16,4 +16,5 @@ ASAN_OPTIONS=detect_leaks=0 taskset -c "${CORES:-14,15}" chrt -i 0 ionice -c 3 n
 echo "== $n Ende $? (124 = Zeit um, richtig), $(grep -ac 'level change:' "$L") Wechsel, $(grep -aoE 'wache\] Bild [0-9]+' "$L" | tail -1 | cut -c8-)"
 awk '/level change:/{split($0,a,"\x27"); lv=a[4]}
      /\[g?wache\] Bild [0-9]+/ && !/laeuft, bei/ && !/beobachtet/{print "  " lv ": " substr($0,1,170)}
+     /\[mwache\]/{print "  " lv ": " substr($0,1,170)}
      /\[death\] kein|Reached max|AddressSanitizer|runtime error/{print "  " lv ": " substr($0,1,170)}' "$L"

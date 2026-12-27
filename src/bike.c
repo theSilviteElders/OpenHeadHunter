@@ -1566,7 +1566,20 @@ static int gate_drive(GameObject *player, float dt)
     const RaceGate *rg = race_gate_state();
     if (!rg || !rg->active) return 0;
     g_expect_valid = 0;                                   /* the gate moves him: no wall verdict */
-    RaceGatePhase ph = race_gate_step();
+    /* (1931) FUN_8c0c9930 counts its frames once a hero tick (30 a second), and so do
+     * the fades it starts; the port stepped it once a picture: put back to the
+     * block point at 146/255 of the fade, and through an open gate half the way.
+     * HH_GATE_FAST=1 = alt. */
+    static int fast = -1; static float acc = 1.0f; static RaceGatePhase last = RACE_GATE_IDLE;
+    if (fast < 0) { const char *e = getenv("HH_GATE_FAST"); fast = e && e[0] == '1'; }
+    RaceGatePhase ph;
+    if (fast || race_gate_check_ms() >= 0) { ph = race_gate_step(); acc = 0.5f; }
+    else {
+        acc += dt * 30.0f;
+        if (acc >= 0.999f) { acc -= 1.0f; if (acc < 0.0f) acc = 0.0f; ph = race_gate_step(); }
+        else ph = last == RACE_GATE_FLY ? RACE_GATE_FLY : RACE_GATE_WAIT;
+    }
+    last = ph;
     if (ph != RACE_GATE_CHECK && g_gate_check_on) {
         g_gate_check_on = 0;
         if (g_gate_loop >= 0) { pos_audio_emitter_free(g_gate_loop); g_gate_loop = -1; }

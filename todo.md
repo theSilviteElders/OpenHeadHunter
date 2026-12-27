@@ -81406,3 +81406,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** mit `HH_IMPACT_MATERIAL=11` (Prüfschalter, erzwingt das Material): Index 15 spielt sie, Index 20 (nicht angemeldet) nicht. Nicht angehört.
 - **Kommentare berichtigt:** Gladiatorschritte sind seit (1691) gebaut; `ctx+0x158` ist das Spähen.
 - **Offen:** Beim Spähen fällt der Wandkontakt `+0x328` im ROM womöglich mit 0,1 je Takt; im Port ruht er. Ob `+0x324` dabei gesetzt bleibt, ist nicht gelesen.
+
+## (1931) Zufallsfahrer fürs Motorrad; Renntor zählt in Takten
+
+- **Werkzeug:** `HH_FUZZ` fährt auf dem Motorrad selbst: Gas, Lenkung dorthin, wo die `_col`-Strahlen am weitesten reichen, Zurücksetzen bei Stillstand. `[mwache]` meldet Orts- und Höhensprung, Festhängen (10 s) und fehlenden Boden; `tools/zufallstasten.sh` zeigt sie. Gegenprobe mit `HH_HERO_GOTO` schlägt an.
+- **Gefahren:** rund 360 000 Einheiten in S21_AP_OUT, S47_BA, S52_FA, LICENCE_A01, S36_BA, S14_FA, SXX_FA_NIGHT. Kein Sturz aus der Welt, kein Festhängen.
+- **Fehler:** `gate_drive()` rief `race_gate_step()` je Bild, das ROM (`FUN_8c0c9930`) zählt je Takt. Am verschlossenen Tor sprang das Motorrad bei halbdunklem Bild (146/255) an den Rücksetzpunkt; durch ein offenes Tor kam es in halber Zeit.
+- **Gebaut:** ein Schritt je Takt. `HH_GATE_FAST=1` = alt. Gemessen (Index 53, Saat 1132): Rücksetzen jetzt bei 255. Das offene Tor ist nicht gefahren.
+- **Offen:** S14_FA bei (19040, −48683): Mit 10 km/h schiebt sich das Vorderrad an der Hausecke vorbei auf ein 78 höheres Bodenstück (Sprung um 64 in einem Bild, Saat 1142). Am Original vergleichen.

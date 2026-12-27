@@ -81452,3 +81452,15 @@ Punkt 4 (Tod) ist (1858).
 - **Einheit berichtigt:** Das Tonhöhenfeld `+0x3a` zählt Cent, nicht 1/1024 Oktave ((820)/(821)): Motorklang rechnet mit 1200/log10(2), Doppler mit ±1200 auf dasselbe Feld. Schüsse und `.SEQ`-Schritte angepasst.
 - **Werkzeug** `tools/abschnittsluecken.py`: nie zitierte Abschnitte in großen ROM-Funktionen. Eine Lücke ist nur ein Hinweis: Adam 2 (`FUN_8c060018`), Gegnergang (`FUN_8c062290`) und Zielwechsel (`FUN_8c10e0c0`) sind gebaut oder wirkungslos.
 - **Zufallsläufe** (Saaten 1301–1304): 23 bisher nie so geprüfte Level auf beiden Discs mit Treffern ohne Meldung.
+
+## (1935) `API[28](-1)` liefert Jack, der Port gab „kein Objekt“
+
+- **ROM** `FUN_8c021990`: Kennung −1 → `_DAT_8c2e1a38`, der Held. 34 Aufrufe in 16 Skripten.
+- **Vorher:** −1 als Griff, jeder Nutzer verwarf ihn. Der alte Grund (Jacks Platz kann 0 sein, und 0 heißt für Skripte „nichts“) bleibt gültig.
+- **Gebaut:** eigener Griff −2 (`ASB_HERO_HANDLE`), aufgelöst in `asb_resolve_obj()`, beim Klangbesitzer und beim Schatten. `HH_API28_HERO_OLD=1` = alt, `HH_API28_TRACE=1` druckt.
+- **Wirkung:**
+  - API[17] (12×) gibt Jacks Ort (Beckenhöhe). S22_GS und ANGELA_F1 spielen dort Klänge ab, bisher am Nullpunkt; S27_HQ_1 meldet Ereignis 8, wenn Jack in Kamerazone 8 bei z < −500 steht.
+  - API[371] (7×): Klänge in MALL_BAS, MALL_MF und SHIP_CARGO hängen an Jack.
+  - API[22] (6×) zeigt ihn wieder an, API[154] (3×) setzt die Länge seines Schattens (HQ_4: aus).
+- **Gemessen:** S27_HQ_1 (`HH_FIRE_EVENT=0x9:10,0x9:8`): (−13097, 0, −1518); 7 Klänge an Jack; HQ_4: Schatten aus.
+- **Werkzeug** `tools/feste_griffe.py`: Argumente, die meist aus Variablen kommen und selten fest dastehen. Findet (1934) wieder; die übrigen Treffer (API[250], [28], [44]) sind Türnummern, DYNO-Kennungen und Ereigniswerte, die der Port kennt.

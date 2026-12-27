@@ -913,9 +913,16 @@ static int asb_type_model_bounds(int handle, float bmin[2], float bmax[2],
                                  int *out_verts, int *out_space);
 
 static void asb_rooms_after_checkpoint(void);   /* (1719) */
+/* (1935) API[28](-1) = the hero (FUN_8c021990: _DAT_8c2e1a38).  His own handle,
+ * neither 0 (his slot: a script would read "no object") nor -1 ("no such id"),
+ * which every use dropped: API[17] left the script's x/y/z alone, API[371]'s
+ * sounds had no owner.  HH_API28_HERO_OLD=1 = alt (-1). */
+#define ASB_HERO_HANDLE (-2)
+static int asb_hero_alias(int handle) { return handle == ASB_HERO_HANDLE ? asb_get_player_slot() : handle; }
 static GameObject *asb_resolve_obj(int handle)
 {
     ObjectManager *mgr = objman_get_global();
+    handle = asb_hero_alias(handle);
     if (handle < 0 || handle >= mgr->count) return NULL;
     return mgr->slots[handle];
 }
@@ -4024,8 +4031,12 @@ static void api_017(asb_script_t *s)   /* [ 17] FUN_8c02169c  get_object_positio
     GameObject *obj = asb_resolve_obj(handle);
     if (obj) {
         if (ref_x) memcpy(ref_x, &obj->pos[0], 4);
-        if (ref_y) memcpy(ref_y, &obj->pos[1], 4);
+        float py = obj->pos[1];
+        if (handle == ASB_HERO_HANDLE) py += hero_hip_height();      /* obj+8 is the hero's pelvis */
+        if (ref_y) memcpy(ref_y, &py, 4);
         if (ref_z) memcpy(ref_z, &obj->pos[2], 4);
+        if (handle == ASB_HERO_HANDLE && getenv("HH_API28_TRACE"))
+            fprintf(stderr, "[asb] API[17] Jack bei (%.0f, %.0f, %.0f)\n", obj->pos[0], obj->pos[1], obj->pos[2]);
     }
 }
 
@@ -4719,11 +4730,13 @@ static void api_028(asb_script_t *s)   /* [ 28] FUN_8c021990  get_object_by_game
      * `.AGD` DYNO id has a real GameObject behind it and this lookup resolves
      * for real (agd_dyno_object_from_id, the port of FUN_8c0567f8). What still
      * pushes -1 is the `id == -1` player branch and any id the current room
-     * does not define -- the latter faithfully (the DC's own lookup misses
-     * too), the former for the falsy-handle reason above, unchanged. */
+     * does not define, faithfully (the DC's own lookup misses too).
+     * (1935) The player branch now pushes ASB_HERO_HANDLE. */
     int32_t id = asb_pop_int(s);
     if (id == -1) {
-        asb_push_int(s, -1);   /* DC: _DAT_8c2e1a38, the player -- see above */
+        static int old = -1;                       /* (1935) */
+        if (old < 0) { const char *e = getenv("HH_API28_HERO_OLD"); old = e && e[0] == '1'; }
+        asb_push_int(s, old || asb_get_player_slot() < 0 ? -1 : ASB_HERO_HANDLE);
         return;
     }
     asb_push_int(s, agd_dyno_object_from_id(id));
@@ -8986,7 +8999,7 @@ static void api_154(asb_script_t *s)   /* [154] FUN_8c023be4  set_shadow_length(
      * `FUN_8c09934a`; 0 schaltet ab. */
     int laenge = asb_pop_int(s);
     int obj    = asb_pop_int(s);
-    ShadowDesc *d = shadow_desc_for(obj);
+    ShadowDesc *d = shadow_desc_for(asb_hero_alias(obj));
     if (!d) return;
     shadow_desc_set_length(d, laenge);
     fprintf(stderr, "[shadow] API[154]: Objekt %d Wurflaenge %d%s\n",
@@ -26753,6 +26766,10 @@ static void api_370(asb_script_t *s)   /* [370] FUN_8c027678  register_sound_emi
  * einen falschen "keiner"-Wert bekommen. */
 static int asb_emitter_owner_slot(int owner)
 {
+    if (owner == ASB_HERO_HANDLE) {                                /* (1935) */
+        if (getenv("HH_API28_TRACE")) fprintf(stderr, "[asb] Klang haengt an Jack (Platz %d)\n", asb_get_player_slot());
+        return asb_get_player_slot();
+    }
     if (owner <= 0) return -1;               /* DC: Nullzeiger = kein Besitzer */
     return asb_resolve_obj(owner) ? owner : -1;
 }

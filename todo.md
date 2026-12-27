@@ -81498,7 +81498,7 @@ Punkt 4 (Tod) ist (1858).
 
 - **Anlass:** (1497) hatte `FUN_8c035080` als „nur cd2“ liegen gelassen; cd2 ist seit 2026-12-14 im Rahmen. Modus 0 (Deckboss) kam mit (1747).
 - **Modus 2** (`FUN_8c06176c`, jedes Bild, solange Adam 2 im Spiel ist): Kamera auf der Linie Boss–Jack, 1,1 d + 300 vom Boss, Höhe wie Modus 0, Blick 200 − d/3 über seinen Ursprung.
-- **Modus 1** (`FUN_8c01afb0`, Jack hebt Adams Waffe): Auge 150 über Jacks Becken minus 1,2 × Höhenunterschied, Blick 100 − d/3 über dem Ziel, ohne Wandtest. Nicht im Lauf erreicht.
+- **Modus 1** (`FUN_8c01afb0`, Jack hebt Adams Waffe): Auge 150 über Jacks Becken minus 1,2 × Höhenunterschied, Blick 100 − d/3 über dem Ziel, ohne Wandtest. Gemessen (Adam 2 mit `HH_KILL_ENEMY=60:0` tot, `a3f_start()` per gdb): Platz 0 aktiv, nach dem Fallenlassen wieder Platz 8.
 - **Startplatz:** `FUN_8c09568c` wählt den Kameraplatz über `FUN_8c037520`, also mit Eintrag ins Register `0x8c2055d0`. Der Port setzte den Platz direkt. SXX_LAB_DOME_BOSS bittet gleich danach um Platz 0; das galt als „schon gewählt“, und die Verfolgerkamera (Platz 8) blieb.
 - **Schalter:** `HH_BOSSCAM_OLD=1`, `HH_ARRIVAL_SLOT_OLD=1` = alt.
 - **Gemessen:** Index 63, Disc 2: Platz 0 aktiv, Auge (−16088, −194, −1548). 24 Level beider Discs alt gegen neu: sonst überall derselbe aktive Platz.
@@ -81512,3 +81512,4 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen:** SXX_LAB_DOME_BOSS (Index 63, Disc 2), 16 Proben: alt 14-mal verborgen, neu 16-mal sichtbar. Sieben Kampflevel beider Discs mit gleicher Saat: gleich viele Schüsse und Treffer.
 - **Deckboss:** `FUN_8c0b4b60` (0x8c0b4d0c) wirft mit Drall 0; `grenade_pool_throw_spin()`. Kampf mit `HH_DECK_TEST=120:10` bis zum Sieg gelaufen, vier Würfe.
 - **Nachgesehen, längst gebaut:** Gladiatorschritte `AQFOOT1..3` (1691), `Lab\LBCold2`, Unterziel 0x3a des Gladiators (`aquadome_fight.c`).
+- **Tod und Continue** (Index 63 und 73, `HH_DIE_TEST=400 HH_DIE_TEST_PICK=800`): Bosskamera und Kampf stehen danach wieder. ASan über vier Bosslevel sauber.

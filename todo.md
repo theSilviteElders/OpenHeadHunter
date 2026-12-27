@@ -81414,3 +81414,11 @@ Punkt 4 (Tod) ist (1858).
 - **Fehler:** `gate_drive()` rief `race_gate_step()` je Bild, das ROM (`FUN_8c0c9930`) zählt je Takt. Am verschlossenen Tor sprang das Motorrad bei halbdunklem Bild (146/255) an den Rücksetzpunkt; durch ein offenes Tor kam es in halber Zeit.
 - **Gebaut:** ein Schritt je Takt. `HH_GATE_FAST=1` = alt. Gemessen (Index 53, Saat 1132): Rücksetzen jetzt bei 255. Das offene Tor ist nicht gefahren.
 - **Offen:** S14_FA bei (19040, −48683): Mit 10 km/h schiebt sich das Vorderrad an der Hausecke vorbei auf ein 78 höheres Bodenstück (Sprung um 64 in einem Bild, Saat 1142). Am Original vergleichen.
+- **ASan** (Stand (1931)): Index 53, Saat 1132, danach S27_HQ_3 sauber.
+
+## (1932) Lizenzprüfung: Abdunklung und Pulsieren in Takten
+
+- **Fehler:** `draw()` in `licence_test.c` zählte die Abdunklung und die beiden pulsierenden Zeilen („neuer Rekord“, „Lizenz erteilt“) je Bild. `FUN_8c09346c` zählt sie in derselben Funktion wie `msg_delay` (`G_8c150e48`), das der Port schon je Takt führt.
+- **Gebaut:** alle drei je Takt. `HH_LICENCE_PULSE_OLD=1` = alt, `HH_LICENCE_TRACE=1` druckt die Abdunklung.
+- **Gemessen** (LICENCE_A02, `HH_LICENCE_TEST=100:c`): 14 Schritte in 26 Bildern, vorher 13. Die beiden Zeilen selbst sind nicht im Bild nachgezählt.
+- **Geprüft:** Die Renn-Uhr zählt schon je Logiktakt.

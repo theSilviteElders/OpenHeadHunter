@@ -247,6 +247,26 @@ static void goto_aid(int fr)
     fprintf(stderr, "[licence] goto: hero to (%.0f, %.0f, %.0f) at frame %d\n", x, y, z, fr);
 }
 
+/* (1932) FUN_8c09346c runs once a tick (30 a second) and counts the panel, the two
+ * pulsing lines and msg_delay there; the port counted the first three once a
+ * picture, twice as fast at 60.  HH_LICENCE_PULSE_OLD=1 = alt. */
+static int per_picture(void)
+{
+    static int o = -1;
+    if (o < 0) { const char *e = getenv("HH_LICENCE_PULSE_OLD"); o = e && e[0] == '1'; }
+    return o;
+}
+static void panel_step(void)
+{
+    if (g.result < 0 || !asb_cond_flag_query(0x84, 0xff)) return;
+    if (g.panel < PANEL_MAX && getenv("HH_LICENCE_TRACE"))
+        fprintf(stderr, "[licence] panel %d at picture %u\n", g.panel, (unsigned)kmyGetFrameCount());
+    g.panel += 0xf; if (g.panel > PANEL_MAX) g.panel = PANEL_MAX;
+    if (g.msg_delay >= 1) return;
+    if (g.beat) g.beat++;
+    if (g.granted) g.granted++;
+}
+
 int licence_test_tick(float dt, int nav, int confirm, int cancel)
 {
     /* HH_LICENCE_TEST="<frame>:<key>,..." keys u/d/a/b (30 Hz frames) */
@@ -277,6 +297,7 @@ int licence_test_tick(float dt, int nav, int confirm, int cancel)
             c += 2; if (*c == ',') c++;
         }
         if (g.msg_delay > -1) g.msg_delay--;
+        if (!per_picture()) panel_step();
     }
     if (!g.list_up) return LICENCE_TEST_NONE;
     if (nav < 0 && g.cursor > 0) { g.cursor--; menu_sound(1); }
@@ -344,7 +365,7 @@ static void draw(void)
         return;
     }
     /* the panel: the DC's _DAT_8c1899f4 quad over the whole screen */
-    g.panel += 0xf; if (g.panel > PANEL_MAX) g.panel = PANEL_MAX;
+    if (per_picture()) panel_step();
     {
         GLint vp[4];
         glGetIntegerv(GL_VIEWPORT, vp);
@@ -383,7 +404,6 @@ static void draw(void)
     }
     if (g.beat) {
         text("Font_Options_Small", 0x140, 0x8f, PM_ALIGN_C, pulse(g.beat), locale_table_row("STRING_COLLECTION", 36));
-        g.beat++;
     }
     if (g.granted) {
         static const char *grp[4] = { "C", "B", "A", "AAA" };    /* 0x8c13be0c */
@@ -391,7 +411,6 @@ static void draw(void)
         char line[96];
         snprintf(line, sizeof(line), fmt ? fmt : "%s LICENSE GRANTED", grp[(g.licence >> 2) & 3]);
         text("Font_Options_Small", 0x140, 0xa5, PM_ALIGN_C, pulse(g.granted), line);
-        g.granted++;
     }
     if (g.list_up) {        /* FUN_8c11d41c(list, 0, 255, 640, 2 * Font_Estile height); mode 1 */
         float lh = ui_text_line_height("Font_Estile");

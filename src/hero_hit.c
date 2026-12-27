@@ -191,6 +191,17 @@ static int hit_root_on(void)
 static int g_force_heavy;
 void hero_hit_force_heavy(int on) { g_force_heavy = on; }
 
+/* (1926) HH_HIT_OWNS_OLD=1 = alt: only the pace was held, so a stick pressed or
+ * let go in the fall put RUN / STAND over it and he trod on the spot. */
+int hero_hit_owns(const GameObject *pl)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HIT_OWNS_OLD"); old = e && e[0] == '1'; }
+    return !old && g_left > 0.0f && pl && s_rm_clip >= 0 && pl->anim_clip == s_rm_clip;
+}
+
+int hero_hit_lost(const GameObject *pl) { return g_left > 0.0f && pl && s_rm_clip >= 0 && pl->anim_clip != s_rm_clip; }
+
 int hero_hit_knocked_down(const GameObject *pl)
 {
     if (g_left <= 0.0f || !pl || !pl->anim || pl->anim_clip < 0 || pl->anim_clip >= pl->anim->clip_count) return 0;

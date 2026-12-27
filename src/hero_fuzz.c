@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 /* hero_fuzz.c -- see hero_fuzz.h */
+#include "hero_hit.h"
 #include "hero_fuzz.h"
 
 #include <math.h>
@@ -130,6 +131,9 @@ void hero_watch_tick(const GameObject *h, int sim)
     if (lasting(6, hero_crouch_busy(), 60))                    { fprintf(stderr, "[wache] Bild %u: Hockwechsel haengt\n", f); state_line(h, c); }
     if (lasting(7, hero_aim_pose_body_busy(), 400))            { fprintf(stderr, "[wache] Bild %u: Koerperaktion haengt\n", f); state_line(h, c); }
     static unsigned said = 0;
+    { static int lost = 0; int l = hero_hit_lost(h);      /* (1926) */
+      if (l && !lost) { fprintf(stderr, "[wache] Bild %u: Treffersturz ersetzt durch %s\n", f, c); state_line(h, c); }
+      lost = l; }
     if (f / 1800u != said) { said = f / 1800u; fprintf(stderr, "[wache] Bild %u laeuft, bei (%.0f, %.0f, %.0f) %s\n", f, h->pos[0], h->pos[1], h->pos[2], c); }
     px = h->pos[0]; py = h->pos[1]; pz = h->pos[2]; pyaw = h->rot[1]; pt = h->anim_time; pclip = h->anim_clip; have = 1;
 }

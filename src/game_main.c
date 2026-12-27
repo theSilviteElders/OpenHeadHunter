@@ -3027,7 +3027,7 @@ static int level_scene_update(float dt)
                 if (!hero_roll_active() && !crouch_busy && !bike_active() && !hero_action_active() &&
                     hero_fall_tick(player, dt)) { crouch_busy = 1; hero_gait_reset(); }      /* (1855) */
             }
-            if (crouch_busy || jack_crouch_aim()) { dx = dz = 0.0f; }
+            if (crouch_busy || jack_crouch_aim() || hero_hit_owns(player)) { dx = dz = 0.0f; }   /* (1926) */
 
             int moving = (dx != 0.0f || dz != 0.0f);
 
@@ -3717,8 +3717,13 @@ static int level_scene_update(float dt)
                 if (!cl_old && !hero_crouch_busy() && player->anim && player->anim_clip >= 0 && player->anim_clip < player->anim->clip_count &&
                     strncasecmp(player->anim->clips[player->anim_clip].name, "CROUCH", 7) == 0) wall_changed = 1;
             }
+            /* (1926) the heavy hit keeps its clip; afterwards the gait clip is picked afresh */
+            static int hit_had = 0;
+            int hit_owns = hero_hit_owns(player);
+            if (!hit_owns && hit_had) wall_changed = 1;
+            hit_had = hit_owns;
             /* (1858) dying (state 0xd) keeps DIE: a stop in the same frame put STAND over it */
-            if (!crate_owned && !bike_owned && !crouch_busy && !player_death_active() && player->anim &&
+            if (!hit_owns && !crate_owned && !bike_owned && !crouch_busy && !player_death_active() && player->anim &&
                 (wall_changed || stairs_changed || moving != jack_was_moving || (moving && walking != jack_was_walking) || crouched != jack_was_crouched)) {
                 if (wall_clip) {                   /* (1025) FUN_8c10c266: clips 18/20/32/34 */
                     int w_prev = player->anim_clip;

@@ -82,5 +82,8 @@ int   hero_hit_death(struct GameObject *pl);
 void  hero_hit_death_end(void);
 /* (1752) ctx+0x188 != 0 and ctx+0x194 == 77 / 78: a blast has thrown him down */
 int   hero_hit_knocked_down(const struct GameObject *pl);
+/* (1926) hero state 12 runs: EXPLOSION_* / STUMBLE_* own him -- no steering, no gait clip */
+int   hero_hit_owns(const struct GameObject *pl);
+int   hero_hit_lost(const struct GameObject *pl);      /* its time still runs, but another clip took over */
 
 #endif

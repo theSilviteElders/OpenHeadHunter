@@ -81355,3 +81355,13 @@ Punkt 4 (Tod) ist (1858).
 - **Kein Fehler:** Die fallengelassene Granate fiel bei (−1903, 313) ins Leere. Dort hat das Level weder in GBSP noch in `_col` einen Boden (Mauerblock).
 - **Regression:** Zufallstasten 941 (Disc 1, 6 Wechsel) und 942 (Disc 2, 4 Wechsel) ohne Absturz.
 - **Offen:** Das ROM wirft in Körperrichtung, der Port genau auf Jack. In den Regressionsläufen kam kein natürlicher Wurf vor.
+
+## (1926) Schwerer Treffer: Sturz und Taumeln bleiben, auch wenn der Stick sich bewegt
+
+- **Gefunden** mit Zufallstasten (Index 57, Saat 942): `EXPLOSION_BACK` brach nach zwei Clipbildern ab, Jack trat rund 3 s auf der Stelle.
+- **Ursache:** Der Port hielt bei einem schweren Treffer nur das Tempo an. Stickrichtung, Körperdrehung und Clipwahl liefen weiter. Jeder Wechsel (Stick gedrückt oder losgelassen, Hocke, Seitschritt) legte RUN, WALK oder STAND über den Sturz.
+- **ROM:** Heldenzustand 12 gehört der Reaktion allein; er zieht nur die Gier zum Treffer (0x8c109aa2).
+- **Gebaut:** `hero_hit_owns()` sperrt Stick und Clipwahl, danach wird der Gangclip neu gewählt. `HH_HIT_OWNS_OLD=1` = alt.
+- **Gemessen** (Index 57, Saaten 942/951/952): alt 12 von 12 schweren Treffern ersetzt, neu 0 von 12. Taumeln und Weiterlaufen im Bild angesehen (Index 22, `HH_FORCE_HEAVY=1 HH_FLINCH_TEST=300 HH_KEYS=310:W:400`).
+- **Wache:** meldet jetzt „Treffersturz ersetzt durch …“.
+- **Regression:** Zufallstasten 961 (Disc 1, 6 Wechsel) und 962 (Disc 2, zwei Bosskämpfe) ohne Meldung.

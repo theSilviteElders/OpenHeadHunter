@@ -289,7 +289,7 @@ void enemy_watch_tick(int sim)
         }
         if (w->o == o && w->dead == dead) {
             float dx = o->pos[0] - w->x, dz = o->pos[2] - w->z, d = sqrtf(dx * dx + dz * dz);
-            if (!(d < 30.0f * ew_scale())) ew_say(i, w, o, c, "Ortssprung", d);
+            if (!(d < 45.0f * ew_scale())) ew_say(i, w, o, c, "Ortssprung", d);
             if (!(fabsf(o->pos[1] - w->y) < 60.0f)) ew_say(i, w, o, c, "Hoehensprung", o->pos[1] - w->y);
             if (dead && d > 25.0f) ew_say(i, w, o, c, "Toter bewegt sich", d);
             if (o->anim_clip != w->clip && w->once && !dead && ew_loop_ok(c) && w->clip >= 0 && w->clip < o->anim->clip_count && !o->anim_reverse) {

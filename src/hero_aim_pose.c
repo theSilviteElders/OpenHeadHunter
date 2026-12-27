@@ -1,5 +1,7 @@
 /* hero_aim_pose.c -- see hero_aim_pose.h. */
 #include "hero_aim_pose.h"
+#include "hero_mine.h"
+#include "hero_grenade.h"
 #include "video_mode.h"   /* (1542) */
 #include "kamui2.h"
 #include "hero_target.h"
@@ -165,7 +167,9 @@ int hero_action_slot_taken(void)
 {
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_ACTION_GATE_OLD"); old = e && e[0] == '1'; }
-    return !old && s_body > 0.0f;
+    /* (1929) s_body rises one picture after the action began: a throw and a roll
+     * (or getting up) begun in the same picture both went through */
+    return !old && (s_body > 0.0f || hero_grenade_busy() || hero_mine_busy() || hero_hit_running());
 }
 int hero_aim_pose_body_clear(void) { return s_body <= 0.0f || s_body_crouch; }
 int hero_aim_pose_body_busy(void) { return s_body >= 1.0f && !s_body_crouch; }

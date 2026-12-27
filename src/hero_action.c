@@ -6,6 +6,13 @@
 #include <strings.h>
 #include "hero_action.h"
 #include "hero_input.h"
+#include "asw_loader.h"
+#include "hero_hit.h"
+#include "hero_roll.h"
+#include "hero_crouch.h"
+#include "hero_grenade.h"
+#include "hero_mine.h"
+#include "hero_aim_pose.h"
 #include "object.h"
 #include "screen_fade.h"
 
@@ -80,16 +87,30 @@ static int clip_frame(const GameObject *o)
     return (int)(o->anim_time * (float)c->fps);
 }
 
+static int s_gate;
+int hero_action_refused(void) { return s_gate; }
+
 int hero_action_start(GameObject *hero, const float pos_a[3], const float *pos_b,
                       int obj, float angle_deg, void *script, int scheme, int mode, int duration)
 {
     (void)scheme;
+    s_gate = 0;
     if (!hero || !hero_action_enabled()) return 0;
-    /* 0x8c10b03e..0x8c10b084: the gates.  The port has ctx+0xfc (the gun
-     * raised, (792)) and its own action in flight; ctx+0x128/+0xc4/+0x2d4/
-     * +0x188/+0x37c are not modelled. */
+    /* 0x8c10b03e..0x8c10b084: the gates, in the ROM's order: ctx+0x128 a parked
+     * shot, +0xc4 falling, +0x2d4 the light hit sequence, +0x188 a body action,
+     * +0xfc the gun raised.  (1929) all but the last were missing: a door could be
+     * opened out of the stumble.  +0x37c (the quick turn into the cover) is not
+     * asked here.  HH_ACTION_GATES_OLD=1 = alt. */
     const char *why = NULL;
+    static int gates_old = -1;
+    if (gates_old < 0) { const char *e = getenv("HH_ACTION_GATES_OLD"); gates_old = e && e[0] == '1'; }
+    int pa, pb; float pw, pe;
     if (g.active) why = "eine Aktion laeuft schon";
+    else if (!gates_old && hero_aim_pose_pending()) why = "Schuss vorgemerkt (ctx+0x128)";
+    else if (!gates_old && hero->phys_falling) why = "faellt (ctx+0xc4)";
+    else if (!gates_old && hero_hit_pose_state(&pa, &pb, &pw, &pe)) why = "leichter Treffer laeuft (ctx+0x2d4)";
+    else if (!gates_old && (hero_hit_owns(hero) || hero_roll_active() || hero_crouch_busy() || hero_grenade_busy() || hero_mine_busy()))
+        why = "Koerperaktion laeuft (ctx+0x188)";
     else if (hero_run_factor() != 0.0f) why = "Waffe gehoben (ctx+0xfc)";
     float th;
     if (!why) {
@@ -102,6 +123,7 @@ int hero_action_start(GameObject *hero, const float pos_a[3], const float *pos_b
             if (fabsf(wrap_pi(th - hero->rot[1])) > 0.7853982f) why = "mehr als 45 Grad abgewandt";
         }
     }
+    s_gate = why != NULL && !gates_old;
     if (why) {
         fprintf(stderr, "[hero_action] Modus %d abgelehnt: %s (Gier %.0f, Winkel %.0f)\n",
                 mode, why, hero->rot[1] * 57.29578f, angle_deg);
@@ -185,6 +207,10 @@ static void report(GameObject *hero)
     if (g.has_b) {                                           /* FUN_8c0ff994 */
         hero->pos[0] = g.pos_b[0]; hero->pos[1] = g.pos_b[1]; hero->pos[2] = g.pos_b[2];
         hero->phys_last_safe_valid = 0;
+        /* (1929) FUN_8c0ff994 -> FUN_8c10bf4c finds the floor at once ((1886)); pos_b
+         * of API[248] has the height of the door's middle, and he dropped from there */
+        float gy;
+        if (!getenv("HH_ACTION_GATES_OLD") && asw_ground_probe(hero->pos[0], hero->pos[1], hero->pos[2], &gy, NULL)) hero->pos[1] = gy;
     }
     if (g.duration) screen_fade_start(0, g.duration, 0);     /* FUN_8c070114(0, 0, d) */
     if (g_done_cb && g.script) g_done_cb(g.script, g.obj);

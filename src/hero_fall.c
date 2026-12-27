@@ -5,6 +5,9 @@
 #include <strings.h>
 #include "aoa_loader.h"
 #include "hero_fall.h"
+#include "hero_hit.h"
+#include "hero_grenade.h"
+#include "hero_mine.h"
 #include "object.h"
 #include "positional_audio.h"
 
@@ -54,6 +57,15 @@ int hero_fall_tick(struct GameObject *o, float dt)
     }
     if (o != who) { who = o; state = 0; px = o->pos[0]; pz = o->pos[2]; vx = vz = 0.0f; }
     float g = dt * 30.0f, dx = (o->pos[0] - px) / dt, dz = (o->pos[2] - pz) / dt;
+    /* (1929) the ROM looks once a tick, after the collision; here a clip's root step
+     * could carry him over a gap for one picture (the cell under a crate) and that
+     * already was a fall.  It has to last a tick, and states 12, 9/10 and 2 keep
+     * their clip -- only state 0 asks (0x8c107482).  HH_FALL_EAGER=1 = alt. */
+    static int eager = -1; static float air = 0.0f;
+    if (eager < 0) { const char *e = getenv("HH_FALL_EAGER"); eager = e && e[0] == '1'; }
+    air = o->phys_falling ? air + g : 0.0f;
+    int wait = !eager && state == 0 && (air < 0.99f || !hero_hit_lets_fall(o) || hero_grenade_busy() || hero_mine_busy());
+    if (state == 0 && o->phys_falling && wait) return 0;
     if (state == 0 && !o->phys_falling) {
         vx = dx; vz = dz;
         if (vx * vx + vz * vz > 900.0f * 900.0f) vx = vz = 0.0f;      /* PORT: placed by a script */
@@ -64,6 +76,7 @@ int hero_fall_tick(struct GameObject *o, float dt)
     if (fc < 0) return 0;
     const AoaClip *c = &o->anim->clips[fc];
     if (state == 0) {
+        if (!eager) hero_hit_give_way(o);
         state = 1; w = 0.0f; frame = 0.0f;
         obj_blend_to_clip(o, fc);
         o->blend_dur = 10.0f / 30.0f;                                 /* ctx+0x184 = 0.1 */

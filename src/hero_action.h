@@ -22,6 +22,9 @@ struct GameObject;
 #define HERO_ANGLE_ANY (-99999.0f)
 
 int  hero_action_enabled(void);
+/* (1929) 1 = the last start was turned down by one of the ROM's own gates: on the DC
+ * nothing happens then, no event either -- the player presses again */
+int  hero_action_refused(void);
 
 /* FUN_8c10b000.  pos_a: the target point the approach is built from;
  * pos_b: where he is put at the report frame, or NULL.  angle in DEGREES

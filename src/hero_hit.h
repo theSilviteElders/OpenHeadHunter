@@ -84,6 +84,12 @@ void  hero_hit_death_end(void);
 int   hero_hit_knocked_down(const struct GameObject *pl);
 /* (1926) hero state 12 runs: EXPLOSION_* / STUMBLE_* own him -- no steering, no gait clip */
 int   hero_hit_owns(const struct GameObject *pl);
+/* (1929) may a fall begin now?  0 = the reaction has him (state 12); in its first
+ * four ticks, while it fades in, he is still in state 0 and the fall wins
+ * (0x8c107482).  _give_way() ends the reaction for it. */
+int   hero_hit_running(void);                          /* a heavy reaction has time left */
+int   hero_hit_lets_fall(const struct GameObject *pl);
+void  hero_hit_give_way(struct GameObject *pl);
 int   hero_hit_lost(const struct GameObject *pl);      /* its time still runs, but another clip took over */
 
 #endif

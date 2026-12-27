@@ -1,5 +1,7 @@
 /* player_fire.c -- see player_fire.h. */
 #include "player_fire.h"
+#include "hero_crouch.h"
+#include "hero_roll.h"
 #include "player_death.h"
 #include "kamui2.h"   /* kmyGetFrameCount */
 #include "lockon_reticle.h"
@@ -322,7 +324,7 @@ void player_fire_tick(int pressed)
             if (hand_press || !hero_weapon_fire_held()) want = 0;
         } else want = 0;
     }
-    if (hero_hit_owns(pl) && !getenv("HH_THROW_OWNS_OLD")) hand_press = 0;   /* (1927) state 12: no throw, no mine */
+    if ((hero_hit_owns(pl) || hero_roll_active() || (hero_crouch_busy() && !hero_mine_busy())) && !getenv("HH_THROW_OWNS_OLD")) hand_press = 0;   /* (1927) state 12: no throw, no mine */
     if (hero_mine_tick(pl, hand_press, projectile_last_dt())) return;   /* (950) Zustand 2: Mine legen */
     if (hero_grenade_tick(pl, hand_press, projectile_last_dt())) return;   /* (1004) Zustand 9: Granate werfen */
     /* (804) the NeuroStunner fires on RELEASE after a full charge */

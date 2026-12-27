@@ -165,7 +165,7 @@ static int hh_aim_test_now(void)
 static float jack_strafe_dir[2];
 static unsigned s_level_serial;      /* (1897) +1 with every level that ends */
 static void hero_level_reset(void);
-void acm_play_stop(void);
+#include "acm_play.h"
 static int g_level_main_script = -1;   /* (1880) the level's own .ASB among g_level_scripts, -1 = the only one */
 static int jack_strafe_mode(void)
 {
@@ -3763,6 +3763,13 @@ static int level_scene_update(float dt)
                     obj_blend_to_clip(player, jack_clip_index(player, "STAND"));
                 }
             }
+            /* (1929) a standing or walking clip is never a one-shot.  A scene that broke
+             * into an action gave the mark back afterwards, on STAND: he stopped
+             * breathing, or slid along in the last picture of WALK. */
+            if (player->anim_once && !hit_owns && !crate_owned && !bike_owned && !crouch_busy && !acm_play_active() && !player_death_active() &&
+                player->anim && player->anim_clip >= 0 && player->anim_clip < player->anim->clip_count &&
+                (gait_clip_name(player, player->anim_clip) || !strcasecmp(player->anim->clips[player->anim_clip].name, "STAND") ||
+                 !strcasecmp(player->anim->clips[player->anim_clip].name, "CROUCH_STAND"))) player->anim_once = 0;
             if (hero_gait_on() && player->anim && !crate_owned && !bike_owned && !player->anim_once) {   /* (1849) */
                 float cps = 0.0f;
                 if (moving && player->anim_clip >= 0 && player->anim_clip < player->anim->clip_count &&

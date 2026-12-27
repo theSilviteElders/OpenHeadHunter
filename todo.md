@@ -81382,3 +81382,18 @@ Punkt 4 (Tod) ist (1858).
 - **Port vorher:** Der Verstand stand, die Clips liefen weiter.
 - **Gebaut:** `asb_enemy_bodies_hold()` um `objman_update_all()`, nicht in Szenen. `HH_ENEMY_BODY_RUNS=1` = alt.
 - **Gemessen:** Clipzeit bei offenem Fenster alt 0,00/0,75/1,48, neu 0,95/0,98/0,98; nach dem Schließen geht er weiter.
+
+## (1929) Treffer in jede Aktion: Türen, Fall, Wurf in der Rolle, eingefrorenes Stehen
+
+- **Werkzeug:** `HH_FUZZ_HITS=<Bilder>[:e|h]` trifft in festem Abstand einen zufälligen Gegner (Schuss, Schrot, Druckwelle) und Jack (Art 0 bis 3), egal was er gerade tut. Wache und Gegnerwache melden einmalige Clips, die vor 70 % durch Gang oder Stand ersetzt werden, und Gangclips mit Merkmal „einmalig“.
+- **Türen (API[248]–[250]):**
+  - ROM `FUN_8c10b000` 0x8c10b03e..0x8c10b084: kein Start bei vorgemerktem Schuss (`+0x128`), Fall (`+0xc4`), leichtem Treffer (`+0x2d4`), Körperaktion (`+0x188`), gehobener Waffe (`+0xfc`). Es folgt dann **kein** Ereignis 0x0f.
+  - Der Port prüfte nur die Waffe und meldete nach jeder Ablehnung trotzdem „fertig“: Die Tür ging von selbst auf, Jack wurde versetzt.
+  - Jetzt Bedingungen und Ablehnung wie im ROM. Die Meldung bleibt nur bei dunklem Bild (SXX_LAB_BOSSROOM blendet vorher ab). `HH_ACTION_GATES_OLD=1` = alt.
+  - Nach der Tür steht Jack sofort auf dem Boden (API[248] nimmt die Höhe der Türmitte; er sackte 174 ab).
+  - **Port-Regel:** Ein schwerer Treffer bricht die Türaktion nicht ab. Im ROM löst er Zustand 6 ab; ich finde keine Stelle, die danach die gesperrte Steuerung zurückgibt. `HH_HIT_ACTION_OLD=1` = alt.
+- **Fall (0x8c107482):** Nur Zustand 0 prüft `ctx+0xc4`. Ein Treffersturz geht also vor, außer in seinen ersten vier Takten. Der Port hielt schon ein einzelnes Bild ohne Boden (Kistenzelle) für einen Fall und brach den Sturz ab. Jetzt zählt er ab einem Takt. `HH_FALL_EAGER=1` = alt.
+- **Gleichzeitiger Start:** „Aktionsplatz belegt“ hing an einem Gewicht, das ein Bild nachläuft. Wurf und Rolle oder Aufstehen im selben Bild überschrieben sich. `hero_action_slot_taken()` fragt jetzt Wurf, Mine und Treffer direkt.
+- **Eingefrorenes Stehen:** Eine Szene, die in eine Aktion fiel, gab danach das Merkmal „einmalig“ an STAND/WALK zurück. Gangclips verlieren es jetzt.
+- **Gegner:** rund 130 Treffer in 10 Leveln, keine abgebrochene Reaktion.
+- **Regression:** Saaten 1021–1040 auf beiden Discs ohne Meldung; Türen, Sturz aus 300 Höhe und über eine Kante geprüft.

@@ -1,6 +1,7 @@
 /* hero_hit.c -- (722) Jack's reaction to a hit.  See hero_hit.h. */
 #include "root_motion.h"
 #include "hero_mine.h"
+#include "hero_action.h"
 #include "hero_grenade.h"
 #include "rumble.h"
 #include "dc_rng.h"   /* (1211) */
@@ -202,6 +203,18 @@ int hero_hit_owns(const GameObject *pl)
     return !old && g_left > 0.0f && pl && s_rm_clip >= 0 && pl->anim_clip == s_rm_clip;
 }
 
+int hero_hit_running(void) { return g_left > 0.0f && s_rm_clip >= 0; }
+int hero_hit_lets_fall(const GameObject *pl)
+{
+    return !hero_hit_owns(pl) || pl->anim_time * 30.0f < 4.0f;     /* ctx+0x188: 0.0001 + 4 * 0.25 */
+}
+void hero_hit_give_way(GameObject *pl)
+{
+    if (!hero_hit_owns(pl)) return;
+    g_left = 0.0f; g_prev_clip = -1; s_rm_clip = -1; s_turn_on = 0;
+    pl->anim_once = 0;
+}
+
 int hero_hit_lost(const GameObject *pl) { return g_left > 0.0f && pl && s_rm_clip >= 0 && pl->anim_clip != s_rm_clip; }
 
 int hero_hit_knocked_down(const GameObject *pl)
@@ -275,6 +288,17 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
                 return kind;
             }
         }
+    }
+    if (kind >= 2 && hero_action_active()) {
+        /* (1929) PORT RULE.  On the DC the hit takes hero state 6/7 over
+         * (0x8c10ec92), but that state alone gives back the controls it took
+         * (FUN_8c08e704(0) at 0x8c10b110) and answers the script: cut off, both
+         * would be missing.  The port played the fall and ran the door on by the
+         * fall clip's frames.  Now: the damage counts, the door goes on.
+         * HH_HIT_ACTION_OLD=1 = alt. */
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_HIT_ACTION_OLD"); old = e && e[0] == '1'; }
+        if (!old) { hero_cry(pl, kind); return kind; }
     }
     if (kind >= 2) {
         /* hit from the front throws him backwards and the other way round;

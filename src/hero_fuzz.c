@@ -145,13 +145,15 @@ void hero_watch_tick(const GameObject *h, int sim)
     { static int lost = 0; int l = hero_hit_lost(h);      /* (1926) */
       if (l && !lost) { fprintf(stderr, "[wache] Bild %u: Treffersturz ersetzt durch %s\n", f, c); state_line(h, c); }
       lost = l; }
+    { static int n1 = 0;                                  /* (1929) a gait clip that will stop at its end */
+      if (gait && h->anim_once && !h->anim_frozen) { if (++n1 == 8) { fprintf(stderr, "[wache] Bild %u: Gangclip %s als einmalig markiert\n", f, c); state_line(h, c); } } else n1 = 0; }
     if (f / 1800u != said) { said = f / 1800u; fprintf(stderr, "[wache] Bild %u laeuft, bei (%.0f, %.0f, %.0f) %s\n", f, h->pos[0], h->pos[1], h->pos[2], c); }
     px = h->pos[0]; py = h->pos[1]; pz = h->pos[2]; pyaw = h->rot[1]; pt = h->anim_time; pclip = h->anim_clip; have = 1;
 }
 
 #define EW_MAX 64
 typedef struct {
-    const GameObject *o; float x, y, z, t, wx, wz; int clip, loops, walk, dead, off, quiet;
+    const GameObject *o; float x, y, z, t, wx, wz; int clip, loops, walk, dead, off, quiet, once;
 } EnemyWatch;
 
 static int ew_loop_ok(const char *c)
@@ -172,8 +174,47 @@ static void ew_say(int i, const EnemyWatch *w, const GameObject *o, const char *
 static EnemyWatch ew[EW_MAX];
 void enemy_watch_reset(void) { s_settle = 5; memset(ew, 0, sizeof ew); }     /* the next level reuses the slots */
 
+int   asb_enemy_blast_from(int obj_slot, float damage, const float centre[3]);
+float asb_enemy_hp_max(int idx);
+void  asb_enemy_hp_set(int idx, float hp);
+
+/* (1929) HH_FUZZ_HITS=<frames>[:e|h]: every <frames> frames one random enemy is
+ * hit -- a bullet, a shotgun load, a blast -- and so is Jack, lightly or
+ * heavily, whatever he is doing.  :e = enemies only, :h = Jack only. */
+static void fuzz_hits(int sim)
+{
+    static int every = -1; static char who = 'b';
+    if (every < 0) { const char *e = getenv("HH_FUZZ_HITS"); every = e ? atoi(e) : 0; const char *c = e ? strchr(e, ':') : NULL; if (c) who = c[1];
+                     if (every > 0 && !s_rng) s_rng = 12345u; }
+    if (every <= 0 || !sim || acm_play_active() || (unsigned)kmyGetFrameCount() % (unsigned)every) return;
+    int slot = asb_get_player_slot(), n = asb_enemy_spawn_count();
+    GameObject *h = slot >= 0 ? objman_get(objman_get_global(), slot) : NULL;
+    if (!h || bike_active()) return;
+    if (who != 'h' && n > 0) {
+        int i = (int)rnd((uint32_t)n), obj = -1, k = (int)rnd(3);
+        const GameObject *o = asb_enemy_spawn_object(i);
+        ObjectManager *mgr = objman_get_global();
+        for (int q = 0; o && mgr && q < mgr->count; q++) if (mgr->slots[q] == o) { obj = q; break; }
+        if (o && obj >= 0 && (o->flags & OBJ_FLAG_ACTIVE) && !asb_enemy_is_dead(i) && !asb_enemy_out_of_level(i)) {
+            float a = (float)rnd(360) * 0.01745329f, from[3] = { o->pos[0] + 200.0f * sinf(a), o->pos[1], o->pos[2] + 200.0f * cosf(a) };
+            const char *c = (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) ? o->anim->clips[o->anim_clip].name : "?";
+            fprintf(stderr, "[treffer] Bild %u Gegner %d %s in %s t %.2f\n", (unsigned)kmyGetFrameCount(), i, k == 0 ? "Schuss" : k == 1 ? "Schrot" : "Druckwelle", c, o->anim_time);
+            asb_enemy_hp_set(i, asb_enemy_hp_max(i));        /* he is to live through it */
+            if (k == 2) asb_enemy_blast_from(obj, 32.0f, from); else asb_enemy_hit(obj, k ? 9.0f : 3.0f, k ? 2 : 1, from);
+        }
+    }
+    if (who != 'e' && !player_death_active()) {
+        float a = (float)rnd(360) * 0.01745329f, from[3] = { h->pos[0] + 200.0f * sinf(a), h->pos[1], h->pos[2] + 200.0f * cosf(a) };
+        int k = (int)rnd(4);
+        const char *c = (h->anim && h->anim_clip >= 0 && h->anim_clip < h->anim->clip_count) ? h->anim->clips[h->anim_clip].name : "?";
+        fprintf(stderr, "[treffer] Bild %u Jack Art %d in %s t %.2f\n", (unsigned)kmyGetFrameCount(), k, c, h->anim_time);
+        hero_hit_react(h, from, k == 3 ? 31.0f : k == 2 ? 26.0f : 4.0f, k);
+    }
+}
+
 void enemy_watch_tick(int sim)
 {
+    fuzz_hits(sim);
     static int on = -1;
     if (on < 0) on = getenv("HH_ENEMY_WATCH") || getenv("HH_FUZZ");
     if (!on) return;
@@ -207,6 +248,13 @@ void enemy_watch_tick(int sim)
             if (!(d < 60.0f)) ew_say(i, w, o, c, "Ortssprung", d);
             if (!(fabsf(o->pos[1] - w->y) < 60.0f)) ew_say(i, w, o, c, "Hoehensprung", o->pos[1] - w->y);
             if (dead && d > 25.0f) ew_say(i, w, o, c, "Toter bewegt sich", d);
+            if (o->anim_clip != w->clip && w->once && !dead && ew_loop_ok(c) && w->clip >= 0 && w->clip < o->anim->clip_count && !o->anim_reverse) {
+                /* (1929) a one-shot cut off by a gait or stand clip well before its end */
+                const AoaClip *q = &o->anim->clips[w->clip];
+                float len = q->fps > 0 ? (float)q->frame_count / (float)q->fps : 0.0f;
+                if (len > 0.3f && w->t < 0.7f * len)
+                    fprintf(stderr, "[gwache] Bild %u Gegner %d: %s bei %.2f von %.2f s ersetzt durch %s\n", (unsigned)kmyGetFrameCount(), i, q->name, w->t, len, c);
+            }
             if (o->anim_clip != w->clip) w->loops = 0;
             else if (!o->anim_frozen && !o->anim_reverse && !o->anim_once && o->anim_time + 0.02f < w->t && !ew_loop_ok(c) && ++w->loops == 3)
                 ew_say(i, w, o, c, "Aktionsclip als Schleife", 0.0f);
@@ -222,7 +270,7 @@ void enemy_watch_tick(int sim)
             w->off = off ? w->off + 1 : 0;
             if (w->off == 120) ew_say(i, w, o, c, "2 s ohne Boden unter den Fuessen", 0.0f);
         } else { w->loops = w->walk = w->off = 0; w->wx = o->pos[0]; w->wz = o->pos[2]; }
-        w->o = o; w->x = o->pos[0]; w->y = o->pos[1]; w->z = o->pos[2]; w->t = o->anim_time; w->clip = o->anim_clip; w->dead = dead;
+        w->o = o; w->x = o->pos[0]; w->y = o->pos[1]; w->z = o->pos[2]; w->t = o->anim_time; w->clip = o->anim_clip; w->dead = dead; w->once = o->anim_once && !o->anim_reverse;
     }
 }
 

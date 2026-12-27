@@ -9448,6 +9448,15 @@ static asb_hero_action_t g_hero_actions[ASB_HERO_ACTION_MAX];
  * replaces the first, mirroring the DC's single ctx+0x36c slot: there is
  * exactly one hero, so there can be exactly one action in flight per
  * requester. */
+/* (1929) FUN_8c10b000 turned the door down (he rolls, stumbles, aims, looks away):
+ * no event 0x0f on the DC.  The port answered "done" all the same, from the time
+ * when it lacked the gates -- the door opened by itself.  Kept only while the
+ * picture is dark (SXX_LAB_BOSSROOM fades out first): it would stay black. */
+static int asb_action_turned_down(void)
+{
+    return hero_action_refused() && screen_fade_alpha() < 32;
+}
+
 static void asb_hero_action_begin(asb_script_t *s, int32_t obj, int frames)
 {
     if (!s) return;
@@ -22218,7 +22227,7 @@ static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c  hero_move_to_objec
             b[k] += hero->pos[k] > a[k] ? 45.0f : -45.0f;
             fprintf(stderr, "[asb] API[248] Tuer %d (Slot %d, Achse %d, Winkel %.0f) -- bleibt diesseits\n",
                     obj, slot, axis, ang);
-            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? 12 : 0)) return;
+            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? 12 : 0) || asb_action_turned_down()) return;
         }
         asb_hero_action_begin(s, slot >= 0 ? slot : obj, 1);   /* (1045) arg0 = the object */
         return;
@@ -22251,7 +22260,7 @@ static void api_249(asb_script_t *s)   /* [249] FUN_8c02573c  hero_move_to_point
             float a[3] = { px, py, pz };
             fprintf(stderr, "[asb] API[249] Tuer %d (Slot %d) am Punkt (%.0f, %.0f, %.0f), Winkel %.0f\n",
                     obj, slot, px, py, pz, ang);
-            if (hero_action_start(hero, a, NULL, slot, ang, s, 5, m + 2, timed ? 12 : 0)) return;
+            if (hero_action_start(hero, a, NULL, slot, ang, s, 5, m + 2, timed ? 12 : 0) || asb_action_turned_down()) return;
         }
     }
     asb_hero_action_begin(s, slot >= 0 ? slot : obj, 1);
@@ -22341,10 +22350,7 @@ static void api_250(asb_script_t *s)   /* [250] FUN_8c025850  hero_move_beside_o
                     obj, slot, axis, dist, ang, timed ? "Blende 12" : "ohne Blende");
             /* (1045) r7 = rec+0xc: the event carries the door OBJECT, which
              * the handlers turn back into the id with API[344] */
-            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? 12 : 0)) return;
-            /* refused: on the DC no event follows either; the port keeps
-             * the old completion so a script cannot hang on a gate it
-             * does not model -- logged by hero_action_start() */
+            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? 12 : 0) || asb_action_turned_down()) return;
         } else if (hero_action_enabled()) {
             fprintf(stderr, "[asb] API[250] Tuer %d: %s -- nur das Ereignis\n", obj,
                     !hero ? "kein Held" : !door ? "kein Tuerobjekt" : "Achse unbekannt");

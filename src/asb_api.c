@@ -17649,8 +17649,18 @@ void asb_enemy_tick(void)
          * thing, so every counter below sees this frame's ticks */
         static float acc = 0.0f;
         s_tick30_prev = s_tick30;
-        acc += projectile_last_dt() * asb_tick_hz();
-        while (acc >= 1.0f) { acc -= 1.0f; s_tick30++; }
+        /* (1940) the enemies (FUN_8c04d830) run in the same DC frame as the hero
+         * tick, the scripts and the gauges: ONE counter.  A second accumulator
+         * could sit half a tick off, and then the hero's "hide the HP bar"
+         * always beat the boss's "show it".  HH_TICK_PHASE_OLD=1 = alt. */
+        static int old = -1;
+        if (old < 0) { const char *v = getenv("HH_TICK_PHASE_OLD"); old = (v && v[0] == '1') || getenv("HH_TICK30_FIXED") != NULL; }
+        int asb_logic_steps(void);
+        if (!old) s_tick30 += (uint32_t)asb_logic_steps();
+        else {
+            acc += projectile_last_dt() * asb_tick_hz();
+            while (acc >= 1.0f) { acc -= 1.0f; s_tick30++; }
+        }
     }
     aquadome_fight_tick(asb_ai_ticks());   /* (1674) FUN_8c01c694 aus FUN_8c04d830 */
     laser_gate_tick(asb_ai_ticks());       /* (1748) FUN_8c092916 */

@@ -177,7 +177,7 @@ static void throw_grenade(void)
     }
     f *= 100.0f / (float)video_tick_rate();              /* as hero_grenade.c's release() */
     float v[3] = { d[0] * f, d[1] * f, d[2] * f };
-    grenade_pool_throw(s, v, D.boss);
+    grenade_pool_throw_spin(s, v, D.boss, 0.0f);         /* (1940) 0x8c0b4d0c: no spin */
 }
 
 /* FUN_8c0b4b60, the .AAD's cues */

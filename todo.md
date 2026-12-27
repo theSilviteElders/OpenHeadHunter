@@ -81503,3 +81503,12 @@ Punkt 4 (Tod) ist (1858).
 - **Schalter:** `HH_BOSSCAM_OLD=1`, `HH_ARRIVAL_SLOT_OLD=1` = alt.
 - **Gemessen:** Index 63, Disc 2: Platz 0 aktiv, Auge (−16088, −194, −1548). 24 Level beider Discs alt gegen neu: sonst überall derselbe aktive Platz.
 - **Am Original prüfen:** In der Startstellung verdeckt Jack den Boss; das folgt aus der Formel.
+
+## (1940) EIN Bildtakt für Gegner, Held und Anzeigen: Jacks HP-Leiste fehlte im Bosskampf; Granate des Deckbosses ohne Drall
+
+- **ROM:** Heldentakt (verbirgt die HP-Leiste) und Gegnertakt (`0x8c058474`, ein Boss zeigt sie) laufen im selben DC-Bild, der Gegner danach. Der Boss gewinnt immer.
+- **Fehler:** Der Port zählte denselben Takt zweimal, `s_logic_steps` (Skripte, Anzeigen, Held) und `s_tick30` (Gegner), mit getrennten Resten. Lagen beide ein halbes Bild auseinander, rückte die Leiste nur in den Bildern weiter, in denen der Held sie verbarg. Ob es passierte, hing vom Levelstart ab.
+- **Jetzt:** `s_tick30` rückt um `asb_logic_steps()` weiter. `HH_TICK_PHASE_OLD=1` = alt.
+- **Gemessen:** SXX_LAB_DOME_BOSS (Index 63, Disc 2), 16 Proben: alt 14-mal verborgen, neu 16-mal sichtbar. Sieben Kampflevel beider Discs mit gleicher Saat: gleich viele Schüsse und Treffer.
+- **Deckboss:** `FUN_8c0b4b60` (0x8c0b4d0c) wirft mit Drall 0; `grenade_pool_throw_spin()`. Kampf mit `HH_DECK_TEST=120:10` bis zum Sieg gelaufen, vier Würfe.
+- **Nachgesehen, längst gebaut:** Gladiatorschritte `AQFOOT1..3` (1691), `Lab\LBCold2`, Unterziel 0x3a des Gladiators (`aquadome_fight.c`).

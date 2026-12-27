@@ -48,6 +48,7 @@
 
 int  grenade_pool_init(void);                 /* number of usable slots, 0 = no assets */
 int  grenade_pool_throw(const float pos[3], const float vel[3], int owner);  /* slot or -1 */
+int  grenade_pool_throw_spin(const float pos[3], const float vel[3], int owner, float spin);   /* (1940) */
 int  grenade_pool_explode_by_handle(int object_handle);                      /* slot or -1 */
 void grenade_pool_tick(float dt);
 void grenade_pool_reset(void);

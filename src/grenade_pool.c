@@ -89,7 +89,8 @@ int grenade_pool_init(void)
     return GRENADE_POOL_SLOTS;
 }
 
-int grenade_pool_throw(const float pos[3], const float vel[3], int owner)
+int grenade_pool_throw(const float pos[3], const float vel[3], int owner) { return grenade_pool_throw_spin(pos, vel, owner, 30.0f); }
+int grenade_pool_throw_spin(const float pos[3], const float vel[3], int owner, float spin)
 {
     if (grenade_pool_init() <= 0 || !pos || !vel) return -1;
     for (int i = 0; i < GRENADE_POOL_SLOTS; i++) {
@@ -112,7 +113,7 @@ int grenade_pool_throw(const float pos[3], const float vel[3], int owner)
              * 0x8c05b6f0) pass normalize(1,1,1) x 30; only the cd2 ship
              * boss FUN_8c0b4b60 (0x8c0b4d0c) throws with 0. */
             const float axis[3] = { 1.0f, 1.0f, 1.0f };
-            rb_world_spin(sl->grenade, axis, 30.0f);
+            rb_world_spin(sl->grenade, axis, spin);
         }
         asb_broadcast_event_to_object(sl->grenade, GRENADE_EVENT_THROWN, 0, 0);
         g->flags |= OBJ_FLAG_VISIBLE;     /* DSO_GRENADE's API[22] does the same */

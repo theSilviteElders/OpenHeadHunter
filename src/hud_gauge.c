@@ -172,6 +172,10 @@ static void tick_one(HudGauge *g)
 
 void hud_gauge_tick(void)
 {
+    static int hpt = -1; static unsigned hpn;
+    if (hpt < 0) hpt = getenv("HH_HP_GAUGE_TRACE") != NULL;
+    if (hpt && ++hpn % 60 == 0) fprintf(stderr, "[gauge] Satz 1: an %d, Ziel %d, Stand %d, Deckkraft %.1f, Wert %.0f/%.0f\n",
+                                       g_rec[1].enabled, g_rec[1].target, g_rec[1].cur, g_rec[1].alpha, g_rec[1].value, g_rec[1].max);
     /* The overlay hook is registered from here rather than from
      * asb_ensure_ui_text(): that one only runs once a script asks for text,
      * and a level can show a gauge (HQ_4's GREYWOLF) without ever doing so. */

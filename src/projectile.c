@@ -1,6 +1,7 @@
 /* The 30-slot projectile pool.  See projectile.h for the ground truth,
  * the DC record layout, and the four places this port knowingly diverges. */
 
+#include "dc_rng.h"
 #include "deck_boss.h"
 #include "seq_loader.h"
 #include "footsteps.h"
@@ -111,12 +112,10 @@ static int v_normalise(float a[3])
 }
 
 /* Uniform in [-1, 1] -- the shape of FUN_8c0d80c8's two `r*2-1` spread
- * terms.  rand() rather than the DC's LCG (FUN_8c0b6cc4), for the reason
- * api_048 already states in asb_api.c: scripts and physics observe the
- * distribution, never the specific sequence. */
+ * terms, from the game's own sequence (FUN_8c0b6d16, (1941)). */
 static float rand_signed(void)
 {
-    return (float)rand() / (float)RAND_MAX * 2.0f - 1.0f;
+    return dc_frand() * 2.0f - 1.0f;
 }
 
 /* ------------------------------------------------------------------ */
@@ -689,7 +688,7 @@ static void impact_world(const ProjHit *hit)
     { const char *e = getenv("HH_IMPACT_MATERIAL"); if (e) m = (unsigned)atoi(e); }      /* probe */
     if ((m == 2 || m == 7) && !asb_cond_flag_query(0xbd, 1)) {
         char rn[40];
-        snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 8);
+        snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + dc_rand_range(0, 7));
         impact_play(&s_lock_rico, 2, rn, hit->point, 1.0f, 1000.0f, 2000.0f);
     }
     if (m == 2)                impact_play(&s_lock_conc,  5, "Weapons\\ConcreteImpact1", hit->point, 1.0f, 1000.0f, 2000.0f);
@@ -895,11 +894,11 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
             if (rico_on && p->kind == 0 && (m == 2 || m == 7) && graze < 0.2f && p->bounces == 0 &&
                 !asb_cond_flag_query(0xbd, 1)) {
                 char rn[40];
-                snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 8);
+                snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + dc_rand_range(0, 7));
                 /* 0x8c0d8902..0x8c0d8930: on metal, rand % 10 < 3 first adds
                  * MetalImpact1 (group 33 slot 3) at 0.5, 500..2000, under the
                  * same lock */
-                int roll = (m == 7 && s_impact_clock > s_lock_rico2) ? rand() % 10 : 99;
+                int roll = (m == 7 && s_impact_clock > s_lock_rico2) ? (int)(dc_lcg() % 10) : 99;
                 if (getenv("HH_IMPACT_TRACE") && roll != 99) fprintf(stderr, "[impact] Metallwurf %d (< 3 = Zusatzklang)\n", roll);
                 if (roll < 3) {
                     float keep = s_lock_rico2;
@@ -1148,7 +1147,7 @@ static void projectile_whiz_by_camera(void)
         float dx = q[0]-cam[0], dy = q[1]-cam[1], dz = q[2]-cam[2];
         if (!(40000.0f > dx*dx + dy*dy + dz*dz)) continue;
         char name[32];
-        snprintf(name, sizeof name, "Weapons\\BulletBy%d", 1 + rand() % 6);
+        snprintf(name, sizeof name, "Weapons\\BulletBy%d", 1 + dc_rand_range(0, 5));
         int h = pos_audio_emitter_start(name, q[0], q[1], q[2], 100.0f, 200.0f, 0.4f, 0, 1);
         s_whiz_lock = s_impact_clock + 2.0f;
         found++;

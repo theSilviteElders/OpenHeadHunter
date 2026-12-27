@@ -81513,3 +81513,11 @@ Punkt 4 (Tod) ist (1858).
 - **Deckboss:** `FUN_8c0b4b60` (0x8c0b4d0c) wirft mit Drall 0; `grenade_pool_throw_spin()`. Kampf mit `HH_DECK_TEST=120:10` bis zum Sieg gelaufen, vier Würfe.
 - **Nachgesehen, längst gebaut:** Gladiatorschritte `AQFOOT1..3` (1691), `Lab\LBCold2`, Unterziel 0x3a des Gladiators (`aquadome_fight.c`).
 - **Tod und Continue** (Index 63 und 73, `HH_DIE_TEST=400 HH_DIE_TEST_PICK=800`): Bosskamera und Kampf stehen danach wieder. ASan über vier Bosslevel sauber.
+
+## (1941) Würfelgrenzen: `FUN_8c0b6cc4(lo, hi)` schließt beide Enden ein; Bankrätsel und Ausweichen berichtigt, übrige Würfe aus der gemeinsamen Folge
+
+- **ROM:** 107 Aufrufe von `FUN_8c0b6cc4`. Beleg für die Grenzen: Die Wegpunktwahl 0x8c065b1c würfelt (0, Anzahl − 1).
+- **Bankrätsel** (`FUN_8c0a9b68`, `FUN_8c0a9b24`, 0x8c0aa08a): rand(0, 3), der Port zog nur 0..2. Die vierte Vorlage (3 2 2 3) kam nie vor. 4000 Starts: alt 1315/1325/1360/0, neu 1019/955/1002/1024. `HH_BANKHACK_RAND_OLD=1` = alt.
+- **Ausweichen vor Kameraden** (Ziel 15, 0x8c05db32): rand(0, 3), der Port nahm drei Werte. Der kurze Schritt wird jetzt in 3 von 4 statt 2 von 3 Fällen erzwungen.
+- **28 weitere Stellen** in der Gegner-KI, dazu Streuung, Querschläger und Schulterblick, nutzten `rand()` der C-Bibliothek. Grenzen dort waren richtig; sie ziehen jetzt aus der ROM-Folge (`dc_rng.c`), die jedes Level neu setzt.
+- **Regression:** sieben Kampflevel beider Discs ohne Meldung.

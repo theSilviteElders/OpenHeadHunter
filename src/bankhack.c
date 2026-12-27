@@ -1,5 +1,6 @@
 /* (987) Das BANKHACK-Raetsel, Logik.  See bankhack.h. */
 #include "bankhack.h"
+#include "dc_rng.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,7 +49,14 @@ static void tick(int which)
     g_tick5[which] = (g_tick5[which] + 1) % 5;
 }
 
-static int dc_rand(int lo, int hi) { return hi <= lo ? lo : lo + rand() % (hi - lo); }
+/* (1941) FUN_8c0b6cc4 includes BOTH ends: 0..3.  The port left out 3, so the
+ * fourth layout (3 2 2 3) never came up.  HH_BANKHACK_RAND_OLD=1 = alt. */
+static int dc_rand(int lo, int hi)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BANKHACK_RAND_OLD"); old = e && e[0] == '1'; }
+    return old ? (hi <= lo ? lo : lo + rand() % (hi - lo)) : dc_rand_range(lo, hi);
+}
 
 int bankhack_active(void)            { return g.active; }
 int bankhack_stage(void)             { return g.stage; }

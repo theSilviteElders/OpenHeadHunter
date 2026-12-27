@@ -209,7 +209,7 @@ void head_look_tick(const float feet[3], float body_yaw, float forward, float si
     } else if (fabsf(side) > 0.2f) {
         lean = side * (forward > 0.0f ? (1.0f - 0.5f * forward) : 1.0f) * (1.0f - 0.8f * run) * DEG(55);
     } else {
-        s_shoulder = (rand() & 1) ? 1 : -1;
+        s_shoulder = dc_rand_range(0, 1) ? 1 : -1;
     }
 
     float tp = base, ty = lean;

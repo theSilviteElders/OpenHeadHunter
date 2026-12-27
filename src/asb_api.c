@@ -13101,8 +13101,8 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         float nx = hl > 1e-3f ? -dir[2] / hl : 1.0f, nz = hl > 1e-3f ? dir[0] / hl : 0.0f;
         ps = -1;
         for (int k = 0; k < 10; k++) {
-            float a = (2.0f * ((float)rand() / (float)RAND_MAX) - 1.0f) * 100.0f;
-            float b = (2.0f * ((float)rand() / (float)RAND_MAX) - 1.0f) * 100.0f;
+            float a = (2.0f * (dc_frand()) - 1.0f) * 100.0f;
+            float b = (2.0f * (dc_frand()) - 1.0f) * 100.0f;
             float dk[3] = { dir[0] + nx * a, dir[1] + b, dir[2] + nz * a };
             int q = projectile_spawn_desc(muzzle, dk, wrow, wdmg, 3.0f, 1, 0.0f, e->object);
             if (ps < 0) ps = q;
@@ -13153,8 +13153,8 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         }
         float hl = sqrtf(dir[0]*dir[0] + dir[2]*dir[2]);
         float nx = hl > 1e-3f ? -dir[2] / hl : 1.0f, nz = hl > 1e-3f ? dir[0] / hl : 0.0f;
-        float a = (2.0f * ((float)rand() / (float)RAND_MAX) - 1.0f) * sp;
-        float b = (2.0f * ((float)rand() / (float)RAND_MAX) - 1.0f) * sp;
+        float a = (2.0f * (dc_frand()) - 1.0f) * sp;
+        float b = (2.0f * (dc_frand()) - 1.0f) * sp;
         float dk[3] = { dir[0] + nx * a, dir[1] + b, dir[2] + nz * a };
         ps = projectile_spawn_desc(muzzle, dk, wrow, wdmg, 3.0f, 1, 0.0f, e->object);
     } else
@@ -13479,7 +13479,7 @@ static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, Game
     }
     if (goal == 40) {
         if (e->gl_state == 0) {
-            int clip = (pl && hero_crouch_active()) ? 6 : 3 + (rand() % 3);   /* FUN_8c0b6cc4(3, 5) */
+            int clip = (pl && hero_crouch_active()) ? 6 : 3 + (dc_rand_range(0, 2));   /* FUN_8c0b6cc4(3, 5) */
             static const int hitf[4] = { 12, 13, 12, 12 };                 /* 0x8c151e00 */
             asb_glad_gait(e, o, 0);
             if (pl) asb_enemy_face_point(o, pl->pos);
@@ -13509,7 +13509,7 @@ static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, Game
                     }
                 }
                 if (tr) fprintf(stderr, "[glad] Ziel 40: Hieb %s\n", hit ? "TRIFFT" : "daneben");
-                if (hit) { asb_enemy_play_index(e, o, 11 + rand() % 3); }   /* SHOWOFF1..3 */
+                if (hit) { asb_enemy_play_index(e, o, 11 + dc_rand_range(0, 2)); }   /* SHOWOFF1..3 */
                 e->gl_ticks = 0;
             }
         } else if (e->gl_state == 2) {
@@ -14457,7 +14457,7 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
                                                   ? &g_asb_enemy_profiles[e->profile] : NULL;
                         int n = (int)(5.0f + 5.0f * (1.0f - (pr ? pr->ppf.cover_bias : 0.5f)));
                         if (n < 0) n = 0;
-                        if (!getenv("HH_MISSILE_ROLL") && rand() % (n + 1) != 0) e->missile_mode = 1;   /* Pruefstand: immer die Probe */
+                        if (!getenv("HH_MISSILE_ROLL") && dc_rand_range(0, n) != 0) e->missile_mode = 1;   /* Pruefstand: immer die Probe */
                         else {
                             int asb_enemy_dodge_result(GameObject *o);
                             e->missile_dodge = asb_enemy_dodge_result(o);
@@ -15998,7 +15998,7 @@ static void asb_enemy_ap_decide(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             if (e->ap > 0) {
                 int n = (int)(pp->cover_bias * pp->cover_bias * 5.0f);
                 if (asb_ap_path_len(e->ap) < 100.0f || getenv("HH_AP_ALWAYS")) t = 1;   /* HH_AP_ALWAYS: Pruefstand */
-                else if (rand() % 6 < n) t = 1;
+                else if (dc_rand_range(0, 5) < n) t = 1;
                 else t = uses ? 1 : 2;
             }
         }
@@ -16053,7 +16053,7 @@ static int asb_enemy_ap_try_throw(int i, AsbEnemySpawn *e, GameObject *o, GameOb
     if (!pr || !pr->grenades || !asb_grenades_on()) return 0;
     static int always = -1;
     if (always < 0) { const char *ge = getenv("HH_GRENADE_ALWAYS"); always = (ge && ge[0] == '1'); }
-    if (!always && (one_in == 3 ? (rand() % 3 != 0) : (rand() % 2 == 0))) return 0;
+    if (!always && (one_in == 3 ? (dc_rand_range(0, 2) != 0) : (dc_rand_range(0, 1) == 0))) return 0;
     float dx = pl->pos[0] - o->pos[0], dy = pl->pos[1] - o->pos[1], dz = pl->pos[2] - o->pos[2];
     float d = sqrtf(dx*dx + dy*dy + dz*dz);
     float yaw = obj_yaw_for_direction(dx, dz);
@@ -16120,7 +16120,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
              * <= 100); sonst still: Get_To RENNEND (1.55, Toleranz 50,
              * <= 500, nur bei Weg > 50), Blick zum Helden, Go_To. */
             int far = d2 >= 10000.0f;
-            e->ap_firing_run = far && (!e->ap_between || rand() % 2 == 0);
+            e->ap_firing_run = far && (!e->ap_between || dc_rand_range(0, 1) == 0);
             e->run = far && !e->ap_firing_run;
             e->dir.goal_timeout = 99999999;
             e->ap_step = 1;
@@ -16137,7 +16137,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         const AsbEnemyProfile *pr = (e->profile >= 0 && e->profile < g_asb_enemy_profile_count)
                                   ? &g_asb_enemy_profiles[e->profile] : NULL;
         if (pr && pr->ppf.cover_bias == 0.5f) kind = (type & 1) ? 1 : (type & 2) ? 2 : 0;
-        else if (type & 0x3f) { do { kind = 1 << (rand() % 6); } while (!(type & kind)); }
+        else if (type & 0x3f) { do { kind = 1 << (dc_rand_range(0, 5)); } while (!(type & kind)); }
         e->ap_kind = kind;
         e->ap_next = 0;
         /* Verhalten 0 (Tag 4 = 0,5 und weder Bit 1 noch 2): die DC reiht
@@ -16208,7 +16208,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         if (--e->ap_shots > 0) return;
         if (e->ap_step == 11) {
             if (e->ap_kind == 1) asb_enemy_ap_crouch(e, o, 1);
-            e->ap_ticks = 30 + 40 + rand() % 31;             /* Reload, Wait(40..70) */
+            e->ap_ticks = 30 + 40 + dc_rand_range(0, 30);             /* Reload, Wait(40..70) */
             e->ap_step = 12;
         } else e->ap_step = 22;
         return;
@@ -16225,7 +16225,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
             e->ap_step = 21; e->ap_fire_cd = 0;
             if (asb_enemy_ap_try_throw(i, e, o, pl, 2)) { e->ap_ticks = 0; e->ap_next = 22; e->ap_step = 50; }
         }
-        else { e->ap_ticks = 30 + 20 + rand() % 51; e->ap_step = 23; }   /* Reload, Wait(20..70) */
+        else { e->ap_ticks = 30 + 20 + dc_rand_range(0, 50); e->ap_step = 23; }   /* Reload, Wait(20..70) */
         return;
     }
     /* (957) Verhalten 4/8/16/32 = FUN_8c063cbc(e, a, b), LIFO eingereiht:
@@ -16266,8 +16266,8 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         } else {
             int a = (e->ap_kind == 4 || e->ap_kind == 8);
             asb_enemy_ap_crouch(e, o, !a);
-            e->ap_ticks = 30 + (e->ap_next == 42 ? 50 + rand() % 21     /* nach dem Wurf Wait(50..70) */
-                                                 : 40 + rand() % 31);   /* Reload, Wait(40..70) */
+            e->ap_ticks = 30 + (e->ap_next == 42 ? 50 + dc_rand_range(0, 20)     /* nach dem Wurf Wait(50..70) */
+                                                 : 40 + dc_rand_range(0, 30));   /* Reload, Wait(40..70) */
             e->ap_step = 12;
         }
         return;
@@ -16290,7 +16290,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         if (e->ap_ticks > 0) return;
         if (e->ap_next == 51) {                              /* Typ 1: senken, hocken, Reload, Wait 50..70 */
             if (e->ap_kind == 1) asb_enemy_ap_crouch(e, o, 1);
-            e->ap_ticks = 30 + 50 + rand() % 21;
+            e->ap_ticks = 30 + 50 + dc_rand_range(0, 20);
             e->ap_step = 12;
         } else e->ap_step = e->ap_next;
         return;
@@ -16345,7 +16345,7 @@ static void asb_enemy_fire_forever_step(int i, AsbEnemySpawn *e, GameObject *o, 
     e->fire_wait = (float)(e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 5);
     if (asb_enemy_weapon_raw(e) == 3 && ++e->burst_shots >= 10) {   /* FUN_8c01f97a */
         e->burst_shots = 0;
-        e->fire_wait += (float)(5 + rand() % 11);
+        e->fire_wait += (float)(5 + dc_rand_range(0, 10));
     }
     if (getenv("HH_ENEMY_RELOAD_TRACE")) {
         static int n = 0;
@@ -16700,10 +16700,10 @@ int asb_enemy_dodge_result(GameObject *o)
     float L = dodge_probe(o, left), Rr = dodge_probe(o, right);
     if (L < 6400.0f && Rr < 6400.0f) return 1;
     if (L < 70225.0f && Rr < 70225.0f) {
-        if (rand() % 2) return (L < 6400.0f) ? 3 : 2;
+        if (dc_rand_range(0, 1)) return (L < 6400.0f) ? 3 : 2;
         return (Rr < 6400.0f) ? 2 : 3;
     }
-    if (rand() % 2) return (L < 70225.0f) ? 5 : 4;
+    if (dc_rand_range(0, 1)) return (L < 70225.0f) ? 5 : 4;
     return (Rr < 70225.0f) ? 4 : 5;
 }
 
@@ -16714,8 +16714,8 @@ static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int fri
         /* (940) Ziel 15 ruft FUN_8c0645fc(gegner, 1): kein 1/2-Abbruch, und
          * FUN_8c05db10(gegner, 1) wuerfelt S0 = rand(0,3) -- S0 != 0 erzwingt
          * den kurzen Zweig auch bei freien Seiten. */
-        int s0 = friendly ? rand() % 3 : 0;
-        if (!friendly && rand() % 2 != 0) { enemy_directive_goal_completed(&e->dir); return; }
+        int s0 = friendly ? dc_rand_range(0, 3) : 0;   /* (1941) 0x8c05db32: four values, not three */
+        if (!friendly && dc_rand_range(0, 1) != 0) { enemy_directive_goal_completed(&e->dir); return; }
         float yaw = o->rot[1];
         float left[2]  = { -cosf(yaw),  sinf(yaw) };       /* forward = (-sin, -cos) */
         float right[2] = { -left[0], -left[1] };
@@ -16723,10 +16723,10 @@ static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int fri
         int res;
         if (L < 6400.0f && Rr < 6400.0f) res = 1;
         else if ((L < 70225.0f && Rr < 70225.0f) || s0 != 0) {
-            if (rand() % 2) res = (L < 6400.0f) ? 3 : 2;
+            if (dc_rand_range(0, 1)) res = (L < 6400.0f) ? 3 : 2;
             else            res = (Rr < 6400.0f) ? 2 : 3;
         } else {
-            if (rand() % 2) res = (L < 70225.0f) ? 5 : 4;
+            if (dc_rand_range(0, 1)) res = (L < 70225.0f) ? 5 : 4;
             else            res = (Rr < 70225.0f) ? 4 : 5;
         }
         static int said = 0;
@@ -16850,7 +16850,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             e->dodge_state = 1;
             asb_enemy_set_walk(e, o, 0);
             if (goal == 8) {
-                int rise = e->fall_clip == 9 ? 10 + rand() % 2 : e->fall_clip == 12 ? 13 : 16;
+                int rise = e->fall_clip == 9 ? 10 + dc_rand_range(0, 1) : e->fall_clip == 12 ? 13 : 16;
                 e->lying = 0;
                 int t = asb_enemy_play_index(e, o, rise);
                 e->dodge_ticks = t > 0 ? t : 30;
@@ -16861,8 +16861,8 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                  * (FUN_8c05b558).  Ohne Schussrichtung (Explosion im Port):
                  * die letzte Heldenposition wie in (941). */
                 int t = asb_enemy_fall_down_start(e, o);   /* (1534) helper, FUN_8c0de018 */
-                int lie = goal == 7 ? (int)(30.0f * (1.0f + (float)(rand() % 41 - 20) / 100.0f))
-                                    : 30 * (25 + rand() % 5 - 2);
+                int lie = goal == 7 ? (int)(30.0f * (1.0f + (float)(dc_rand_range(0, 40) - 20) / 100.0f))
+                                    : 30 * (25 + dc_rand_range(0, 4) - 2);
                 e->dodge_ticks = (t > 0 ? t : 30) + lie;
                 e->lying = 1;
                 static int said = 0;
@@ -16914,7 +16914,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             e->dodge_state = 1; e->run = 0; e->flee_node = -1;
             asb_enemy_set_walk(e, o, 0);
             asb_enemy_face_point(o, e->danger_pos);
-            e->dodge_ticks = 30 + 15 + (rand() % 11 - 5);
+            e->dodge_ticks = 30 + 15 + (dc_rand_range(0, 10) - 5);
             static int said = 0;
             if (said < 6) { said++; fprintf(stderr, "[ai] enemy %d (Avoid_Danger): erstarrt %d Takte vor der Mine\n", i, e->dodge_ticks); }
             return;
@@ -16986,7 +16986,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                 if (nd > best) { best = nd; pick = nb; }
             }
             if (pick < 0 && (d2 < 40000.0f || e->missile_seen) && pt && pt->link_count > 0)   /* (967) 0x8c065aec */
-                pick = pt->links[rand() % pt->link_count];
+                pick = pt->links[dc_rand_range(0, pt->link_count - 1)];
             if (pick >= 0) {
                 e->flee_node = pick;
                 static int said = 0;

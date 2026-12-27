@@ -162,6 +162,7 @@ int                  asw_ground_probe(float x, float y_from, float z, float *out
  * height), axis = the bike matrix's third row, r = wheel radius; the walk's
  * last surface (G_8c240300). -9999999 = none. */
 float                asw_wheel_ground(const float axis[3], const float P[3], float r, int *surface);
+int   asw_ground_profile(const float A[3], const float B[3], float *s, float *y, int max);   /* (1933) */
 int                  asw_gbsp_loaded(void);   /* (1805) a GBSP ground tree is present */
 void                 asw_wm_rowvec(const float wm[12], float out[12]);   /* (1630) world_matrix -> v x M */
 int                  asw_ground_probe_all(float x, float y_from, float z, float *out_y, int *out_surface);   /* (1271) every triangle */

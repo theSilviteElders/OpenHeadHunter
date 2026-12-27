@@ -2730,6 +2730,37 @@ static int prof_tri(int tri, float v[3][3], int *surface, void *ctx)
     *surface = RD16(&C, e + 8u);
     return 1;
 }
+/* (1933) FUN_8c0f939c against bprof_bends: random polylines of 0..8 points with
+ * steps, ramps and crests, both wheels, -40..274 km/h. */
+static int t_bend(void)
+{
+    long bad = 0, airs = 0, cuts = 0, stops = 0, nt = 200000; char ex[200] = "";
+    uint32_t rec = SCR + 0x3000u, fl = SCR + 0x3100u, vv = SCR + 0x3110u;
+    sh4_wf(0x8c2e1500u, 274.0f);
+    for (long t = 0; t < nt; t++) {
+        int n = (int)urand(0, 8.99f); float s[8], y[8], cs = 0, cy = urand(-50, 50);
+        for (int i = 0; i < n; i++) {
+            s[i] = cs; y[i] = cy; float w = urand(0, 1);
+            if (w < 0.3f) cy += urand(-90, 90);                                /* a step */
+            else if (w < 0.6f) { cs += urand(1, 40); cy += urand(-4, 4); }
+            else { cs += urand(1, 40); cy += urand(-40, 40); }
+        }
+        for (int i = 0; i < n; i++) { sh4_wf(0x8c240308u + 8u * (uint32_t)i, s[i]); sh4_wf(0x8c24030cu + 8u * (uint32_t)i, y[i]); }
+        WR32(&C, 0x8c240304u, (uint32_t)n);
+        float r = (t & 1) ? 27.26f : 30.65f, v = urand(-40, 274); int air = 0;
+        sh4_wf(rec + 0x18u, v); WR32(&C, fl, 0);
+        uint32_t ia[3] = { rec, vv, fl }; float fa[1] = { r }; 
+        rom_call(0x8c0f939cu, ia, 3, fa, 1);
+        float rv = sh4_rf(rec + 0x18u); int ra = (int)RD32(&C, fl);
+        float pv = bprof_bends(n, s, y, r, v, 274.0f, &air);
+        if (ra) airs++; if (rv != v) cuts++; if (rv == 0.0f) stops++;
+        if (ra != air || fabsf(rv - pv) > 1e-3f * (1.0f + fabsf(v))) {
+            bad++; if (!ex[0]) snprintf(ex, sizeof ex, "n %d v %.2f: ROM %.4f/%d Port %.4f/%d", n, v, rv, ra, pv, air);
+        }
+    }
+    printf("   [knick] %ld Profile: %ld heben ab, %ld bremsen, %ld auf 0; verschieden %ld\n", nt, airs, cuts, stops, bad);
+    return report("FUN_8c0f939c Knicke im Boden", (double)bad, 0, ex);
+}
 static long g_nground, g_gbad; static double g_gmax;
 static int t_prof(const char *assets, const char *gdump, const char *vdump)
 {
@@ -2992,6 +3023,7 @@ int main(int argc, char **argv)
     if (getenv("BENCH_SPAWNMAT")) return !t_spawnmat();
     if (getenv("BENCH_RETICLE")) return !t_reticle(getenv("BENCH_RETICLE"));
     if (getenv("BENCH_MAPOPEN")) return !t_mapopen();
+    if (getenv("BENCH_BEND")) return !t_bend();
     if (getenv("BENCH_PROF")) return !t_prof(argc > 2 ? argv[2] : bench_assets(), "../.claude/work/gbsp52.txt", "../.claude/work/gvert52.txt");
     if (getenv("BENCH_X96")) {   /* (1297) FUN_8c096814(a, b, c, out) with known points */
         float A[3] = { 0, 0, 0 }, B[3] = { 1, 0, 0 }, Cc[3] = { 0, 0, 1 }, D[3] = { 0, 2, 0 };
@@ -3034,6 +3066,7 @@ int main(int argc, char **argv)
     bad += !t_bike();
     bad += !t_yaw();
     bad += !t_lgts(argc > 2 ? argv[2] : bench_assets(), argc > 4 ? argv[4] : "../.claude/work/lgts_dump.txt");
+    bad += !t_bend();
     bad += !t_gbsp(argc > 2 ? argv[2] : bench_assets(), argc > 5 ? argv[5] : "../.claude/work/gbsp_dump.txt");
     bad += !t_bspg(argc > 2 ? argv[2] : bench_assets(), argc > 6 ? argv[6] : "../.claude/work/bspg_dump.txt");
     bad += !t_mat();

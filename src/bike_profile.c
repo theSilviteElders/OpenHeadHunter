@@ -257,3 +257,21 @@ float bprof_ground(const BpNode *nodes, int nnodes, BpTriFn fn, void *ctx,
     float h = bprof_wheel(p, bprof_s(A, B, P), r);
     return -1000000.0f > h ? -9999999.0f : h;
 }
+
+float bprof_bends(int n, const float *s, const float *y, float r, float v, float vmax, int *air)
+{
+    const float rel = v / vmax;                               /* read once, 0x8c0f93c4 */
+    for (int i = 2; i < n; i++) {
+        float as = s[i-1] - s[i-2], ay = y[i-1] - y[i-2], bs = s[i] - s[i-1], by = y[i] - y[i-1];
+        float la = sqrtf(as * as + ay * ay), h = sqrtf(bs * bs + by * by);
+        if (la > 0.0f) { as /= la; ay /= la; }
+        if (h > 0.0f)  { bs /= h;  by /= h; }
+        if (ay > 0.9f) continue;
+        float k = bs * ay - by * as;
+        if (k * rel > 0.1f) { *air = 1; return v; }
+        if (!(k < 0.0f) || !(by > -0.1f)) continue;
+        if (k < -0.8f) { float q = h / (2.5f * r); v *= h > 2.5f * r ? 0.0f : 1.0f - q * q; }
+        else v *= 1.0f - k * k;
+    }
+    return v;
+}

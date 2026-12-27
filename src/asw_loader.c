@@ -2889,13 +2889,13 @@ static int bp_tri(int tri, float v[3][3], int *surface, void *ctx)
     return 1;
 }
 int asw_gbsp_loaded(void) { return g_gbsp_nodes && g_gbsp_node_count > 0 && g_gbsp_refs; }
-float asw_wheel_ground(const float axis[3], const float P[3], float r, int *surface)
+static int bp_nodes_ready(void)
 {
-    if (!g_gbsp_nodes || g_gbsp_node_count <= 0 || !g_gbsp_refs) return -9999999.0f;
+    if (!g_gbsp_nodes || g_gbsp_node_count <= 0 || !g_gbsp_refs) return 0;
     if (!g_bp_nodes || g_bp_version != g_gbsp_version || g_bp_count != g_gbsp_node_count) {
         free(g_bp_nodes);
         g_bp_nodes = calloc((size_t)g_gbsp_node_count, sizeof(BpNode));
-        if (!g_bp_nodes) return -9999999.0f;
+        if (!g_bp_nodes) return 0;
         for (int i = 0; i < g_gbsp_node_count; i++) {
             const GbspNode *n = &g_gbsp_nodes[i]; BpNode *b = &g_bp_nodes[i];
             memcpy(b->p, n->p, sizeof b->p);
@@ -2905,10 +2905,26 @@ float asw_wheel_ground(const float axis[3], const float P[3], float r, int *surf
         }
         g_bp_version = g_gbsp_version; g_bp_count = g_gbsp_node_count;
     }
+    return 1;
+}
+float asw_wheel_ground(const float axis[3], const float P[3], float r, int *surface)
+{
+    if (!bp_nodes_ready()) return -9999999.0f;
     BpProfile prof;
     float h = bprof_ground(g_bp_nodes, g_bp_count, bp_tri, NULL, axis, P, r, &prof);
     if (surface) *surface = prof.surface;
     return h;
+}
+/* (1933) FUN_8c0798b0(A, B) alone: the ground's polyline from A to B; the point count */
+int asw_ground_profile(const float A[3], const float B[3], float *s, float *y, int max)
+{
+    if (!bp_nodes_ready()) return 0;
+    static BpProfile prof;
+    int n = bprof_build(g_bp_nodes, g_bp_count, bp_tri, NULL, A, B, &prof);
+    if (n > prof.n) n = prof.n;
+    if (n > max) n = max;
+    for (int i = 0; i < n; i++) { s[i] = prof.s[i]; y[i] = prof.y[i]; }
+    return n;
 }
 
 /* (1306) HH_GVERT_DUMP=<file>: once, on the first ground probe (the objects

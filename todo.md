@@ -81423,3 +81423,17 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (LICENCE_C01, Index 45, `HH_LICENCE_TEST=100:c`): 14 Schritte in 26 Bildern, vorher 13. Die beiden Zeilen selbst sind nicht im Bild nachgezählt.
 - **Geprüft:** Die Renn-Uhr zählt schon je Logiktakt.
 - **ASan:** bestandene Prüfung mit anschließendem Neustart (Index 45, `HH_LICENCE_TEST=60:c,160:a`) sauber.
+
+## (1933) Motorrad: Bordsteine kosten Tempo, scharfe Kuppen heben ein Rad ab (`FUN_8c0f939c`)
+
+- **ROM:** Jedes Rad prüft je Takt das Bodenprofil von seinem Ort zum nächsten (`FUN_8c0798b0`), Teilstück für Teilstück. Knick k = Skalarprodukt mit der Normalen des vorigen Stücks.
+  - Kuppe: k · v/274 > 0,1 → Rad in der Luft.
+  - Knick nach oben: v ·= 1 − k². Ab |k| > 0,8 (Stufe der Höhe h): v ·= 1 − (h / 2,5 r)², über 2,5 r wird v = 0.
+  - Auf einer Stufenwand (Steigung > 0,9) und bergab geschieht nichts.
+- **Vorher:** fehlte ganz („Kugelzug, den der Port nicht hat“).
+- **Gebaut:** `bprof_bends()` in `bike_profile.c`, `asw_ground_profile()`. `HH_BIKE_BEND_OLD=1` = alt, `HH_BIKE_BEND_TRACE=1` druckt Tempo und Profil.
+- **Prüfstand** (`BENCH_BEND=1 recomp/build/bench …`, auch im Gesamtlauf): 200 000 Zufallsprofile gegen den ROM-Code, 0 verschieden.
+- **Gemessen:** LICENCE_C01, Gehweg mit 33°-Schräge: 197 → 140 km/h; senkrechter Bordstein von 14: 208 → 199. Keine Rettung, kein Festhängen auf 7 Strecken.
+- **Nicht gebaut:** Bei abhebendem Rad bringt das ROM den Schritt (mit Höhenanteil) auf die Länge v; der Port behält den waagrechten Schritt.
+- **Hausecke S14_FA (1931):** Der Radkreis berührt die 78 hohe Kante, bevor die Radmitte sie erreicht; `FUN_8c0f9058` hebt ihn dann genauso. Nach dem ROM-Code also kein Portfehler.
+- **Spähen (1930), geklärt:** Das ROM schreibt `+0x328` beim Spähen je Takt aus dem Spähweg (0x8c104818, 0x8c104b0c). Der Port macht dasselbe.

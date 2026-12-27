@@ -1,4 +1,5 @@
 /* bike.c -- see bike.h.  A stand-in, not a port. */
+#include "bike_profile.h"
 #include "rumble.h"
 #include "bike.h"
 #include "skidmark.h"
@@ -338,6 +339,27 @@ static void bike_rescue(GameObject *player, const char *why)
     g_drv.v = 0.0f; g.speed = 0.0f;
 }
 
+/* (1933) FUN_8c0f939c: the ground's bends between the wheel's place and the next
+ * (bprof_bends).  The port had none of it: kerbs cost no speed, sharp crests did
+ * not lift a wheel.  HH_BIKE_BEND_OLD=1 = alt. */
+static int bike_bends(const float A[3], const float B[3], float r, int w)
+{
+    static int old = -1, tr = 0;
+    if (old < 0) { const char *e = getenv("HH_BIKE_BEND_OLD"); old = e && e[0] == '1'; tr = getenv("HH_BIKE_BEND_TRACE") != NULL; }
+    if (old) return 0;
+    float s[64], y[64]; int air = 0, n = asw_ground_profile(A, B, s, y, 64);
+    float v = bprof_bends(n, s, y, r, g_drv.v, 274.0f, &air);
+    if (tr && (air || fabsf(v) < 0.98f * fabsf(g_drv.v)))
+        fprintf(stderr, "[knick] Rad %d: %.0f -> %.0f km/h%s (%.0f, %.0f, %.0f)\n", w, g_drv.v, v, air ? ", hebt ab" : "", B[0], B[1], B[2]);
+    if (tr && (air || fabsf(v) < 0.98f * fabsf(g_drv.v))) {
+        fprintf(stderr, "[knick]   von (%.1f, %.1f, %.1f):", A[0], A[1], A[2]);
+        for (int i = 0; i < n; i++) fprintf(stderr, " %.1f/%.1f", s[i], y[i]);
+        fprintf(stderr, "\n");
+    }
+    if (v != g_drv.v) { g_drv.v = v; g.speed = v / BK_KMH_PER_UPS; }
+    return air;
+}
+
 static void bike_vertical(GameObject *player, float dt)
 {
     float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);
@@ -404,6 +426,17 @@ static void bike_vertical(GameObject *player, float dt)
             }
             float ny = k->y + k->vy;
             float P[3] = { px, ny, pz };
+            int crest = 0;
+            {   /* (1933) from where the wheel stood a tick ago */
+                static float was[2][3]; static const GameObject *who[2]; static unsigned fr[2];
+                unsigned now = (unsigned)kmyGetFrameCount();
+                float mx = px - was[w][0], mz = pz - was[w][2], m = sqrtf(mx * mx + mz * mz);
+                if (who[w] == player && now - fr[w] < 8 && m > 0.01f && m < 400.0f) {
+                    float A[3] = { was[w][0], k->y, was[w][2] };
+                    crest = bike_bends(A, P, k->r, w);
+                }
+                who[w] = player; fr[w] = now; was[w][0] = px; was[w][2] = pz;
+            }
             float g = asw_wheel_ground(ax, P, k->r, NULL);
             if (g <= -1000000.0f && asw_gbsp_loaded()) no_ground = 1;   /* (1805) _DAT_8c2e1a04 */
             if (getenv("HH_BIKE_RESCUE_TRACE")) { static int n = 0; if ((n++ % 120) == 0)
@@ -440,6 +473,7 @@ static void bike_vertical(GameObject *player, float dt)
                     if (sp > k->k) k->k += 0.7f * (sp - k->k);
                 }
             }
+            if (crest) touch = 0;                                     /* 0x8c0f7714: "air" */
             if (touch) {
                 ny = g; k->air = 0;
                 if (w == 0 && wheelie) {                                   /* 0x8c0f74f8: lift-off */

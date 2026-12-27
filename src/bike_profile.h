@@ -43,6 +43,15 @@ float bprof_s(const float A[3], const float B[3], const float p[3]);
  * Returns the highest ground term, -1e7 when nothing touches. */
 float bprof_wheel(const BpProfile *p, float sc, float r);
 
+/* (1933) FUN_8c0f939c(satz, -, &air, r) on the profile's points P0 P1 P2 .. (unit
+ * pieces a = P1 - P0, b = P2 - P1), first to last; returns the new speed:
+ *   a.y > 0.9            nothing (on a step's face)          0x8c0f93fc
+ *   k = b.s a.y - b.y a.s  (> 0 falls away, < 0 rises)       0x8c0f9464
+ *   k * v / vmax > 0.1   *air = 1, done                      0x8c0f9476
+ *   k < 0, b.y > -0.1:   v *= 1 - k^2; for k < -0.8, a step h = |P2 - P1| high,
+ *                        v *= 1 - (h / 2.5 r)^2, 0 above 2.5 r   0x8c0f94a0..0x8c0f9538 */
+float bprof_bends(int n, const float *s, const float *y, float r, float v, float vmax, int *air);
+
 /* FUN_8c0f9058 as a whole: the ground term under a wheel at P (world) with
  * the bike matrix's third row `axis` and radius r; -9999999 = none. */
 float bprof_ground(const BpNode *nodes, int nnodes, BpTriFn fn, void *ctx,

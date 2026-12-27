@@ -81474,3 +81474,12 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut**, `HH_RESPAWN_POINT_OLD=1` = alt. Sind alle Punkte gesperrt oder zu nah, wartet der Raum wie im ROM weiter.
 - **Gemessen:** S27_HQ_3 Raum 11 (`HH_KILL_ENEMY=150:-1`, neu: −1 = ein Mitglied des aktuellen Raums): Wache kommt an Punkt 0 nach, mit Türklang; alt ohne. Kanäle Raum 41 unverändert. Eine Sperre oder der Mindestabstand hat in keinem Lauf gegriffen.
 - Zellenfilter Modus 1/2 kommt im Bestand nicht vor.
+
+## (1937) Alarmruf erreicht nur die eigene Gruppe im Spiel (`gegner+0xc0`)
+
+- **ROM:** API[173], 8. Argument → `gegner+0xc0`, die Gruppe (0/1/2). Einzige Leser: `FUN_8c0de4aa` (Alert Others) und `FUN_8c0df58c` (All Search). Gerufen wird nur, wer dieselbe Gruppe hat **und** im Spiel ist (`*gegner != 0`, 0x8c0de4cc; 0 in jedem nicht betretenen Raum).
+- **Vorher:** Der Port verwarf die Gruppe und rief auch Gegner anderer Räume.
+- **Gebaut** in `asb_enemy_tell_comrades()`. `HH_ENEMY_GROUP_OLD=1` = alt, `HH_ALERT_TRACE=1` druckt.
+- **Gemessen:** S27_HQ_3 Raum 11: 1 statt 7 Gegner alarmiert; Kanäle: 2 statt 4.
+- Gemischte Gruppen gibt es in LICENCE_C04, S22_GS, S27_HQ_3, S69_DN und SXX_LAB_BOSSROOM.
+- **Verworfene Argumente**, Durchsicht aller 22 Befehle, die etwas verwerfen: noch ungelesen sind API[14] (zwei Flaggen: `obj+0x1e8` und ein Schalter bei 0x8c0996a6), API[172] (5. Argument, 4 Aufrufe ungleich 0) und API[613].

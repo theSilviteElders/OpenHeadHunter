@@ -10216,6 +10216,7 @@ static void api_172(asb_script_t *s)   /* [172] FUN_8c024060  create_enemy_profi
 typedef struct {
     int   profile;        /* API[172] handle, or -1 */
     int   behaviour;      /* 0 = foot soldier, 1..6 = the named bosses */
+    int      group;         /* (1937) enemy+0xc0: who hears his calls */
     float pos[3];
     char  patrol_path[32];
     char  search_path[32];
@@ -14650,15 +14651,20 @@ static int asb_enemy_stumble_clip(int idx, AsbEnemySpawn *e, GameObject *o)
 /* (1544) FUN_8c0de4aa (Alert Others, 0x13) and FUN_8c0df58c (All Search,
  * 0x3b) are one loop with a different bit: every OTHER live enemy that is
  * nearer than 2000 or whose category (+0x4c8c) is > 0 gets `bits` posted
- * and our last-known hero position.  +0xc0 (faction) is not kept here:
- * every enemy counts as one faction. */
+ * and our last-known hero position.
+ * (1937) Only our own group (+0xc0 = API[173]'s 8th argument, 0/1/2; compared at
+ * 0x8c0de522 and 0x8c0df602) and only who is in play (*enemy != 0, 0x8c0de4cc: 0
+ * in every room not entered).  The port called everyone.  HH_ENEMY_GROUP_OLD=1 = alt. */
 static int asb_enemy_tell_comrades(int idx, AsbEnemySpawn *e, const GameObject *o,
                                    uint32_t bits, const char *what)
 {
-    int n_told = 0;
+    static int gold = -1;
+    if (gold < 0) { const char *v = getenv("HH_ENEMY_GROUP_OLD"); gold = v && v[0] == '1'; }
+    int n_told = 0, n_other = 0;
     for (int j = 0; j < g_enemy_spawn_count; j++) {
         AsbEnemySpawn *f = &g_enemy_spawns[j];
         if (f == e || f->dead || !f->has_dir) continue;
+        if (!gold && (f->group != e->group || asb_enemy_out_of_level(j))) { n_other++; continue; }
         GameObject *fo = objman_get(objman_get_global(), f->object);
         if (!fo) continue;
         float dx = fo->pos[0] - o->pos[0], dy = fo->pos[1] - o->pos[1], dz = fo->pos[2] - o->pos[2];
@@ -14669,7 +14675,7 @@ static int asb_enemy_tell_comrades(int idx, AsbEnemySpawn *e, const GameObject *
         n_told++;
     }
     if (getenv("HH_ENEMY_SHOT_TRACE") || getenv("HH_ALERT_TRACE"))
-        fprintf(stderr, "[ai] enemy %d %s: %d Gegner alarmiert (0x%x)\n", idx, what, n_told, (unsigned)bits);
+        fprintf(stderr, "[ai] enemy %d %s: %d Gegner alarmiert, %d fremd oder nicht im Spiel (0x%x)\n", idx, what, n_told, n_other, (unsigned)bits);
     return n_told;
 }
 
@@ -15067,8 +15073,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
          * (FUN_8c01155a squared < 4e6 at 0x8c0df684) OR whose category
          * +0x4c8c is > 0 (cmp/pl) gets FUN_8c05ddcc(other, 0x20000000) --
          * Alerted -- and our +0x4bb0 (last-known hero position, 12 bytes)
-         * copied into its own.  Done at once (returns 1).  Port: +0xc0 is
-         * not kept, every enemy counts as one faction.  The corpus pushes
+         * copied into its own.  Done at once (returns 1).  The corpus pushes
          * `8 59 , 0` 348 times.  HH_ALL_SEARCH_OLD=1 = alt (nothing). */
         static int sold = -1;
         if (sold < 0) { const char *v = getenv("HH_ALL_SEARCH_OLD"); sold = (v && v[0] == '1'); }
@@ -18077,7 +18082,6 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     int arg2       = asb_pop_int(s);
     arg2 = asb_type_from_script(arg2);   /* (972) */
     int profile    = asb_pop_int(s);
-    (void)arg8;
 
     if (g_enemy_spawn_count >= ASB_MAX_ENEMY_SPAWNS) { asb_push_int(s, 0); return; }
     /* (628) FUN_8c0571f4's own gate: past DAT_8c14b0c8 it raises "Too many
@@ -18096,6 +18100,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->fh_went = 0; e->fh_point = -1; e->fh_look = 0;     /* (931) */
     e->profile   = profile;
     e->behaviour = behaviour;
+    e->group = arg8;                                  /* (1937) enemy+0xc0 */
     e->pos[0] = (float)x; e->pos[1] = (float)y; e->pos[2] = (float)z;
     {   /* (957) FUN_8c0571f4 0x8c0572e2: ohne KI-Objekt (enemy+0x20 == 0, der
          * frische Satz) y = FUN_8c078758(pos) -- in S48_HQ_4 steht y 0 im

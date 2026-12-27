@@ -9,6 +9,7 @@
 #include "agd_loader.h"
 #include "aob_loader.h"
 #include "camera.h"
+#include "camera_script.h"
 #include "game_mode.h"
 #include "hero_weapon.h"
 #include "morph_anim.h"
@@ -100,6 +101,7 @@ int a3f_start(GameObject *hero)
     show(gun, 1);
     game_mode_set(0x11);
     camera_slot_attach(0, F.adam, 0.0f, 0.0f, 0.0f);      /* FUN_8c033660 */
+    camera_script_boss_track(1, adam);                    /* (1939) FUN_8c03550c(1) */
     camera_slot_request(0, 0x11);
     fprintf(stderr, "[finale] Jack hebt Adams Waffe: %d Bilder, Adam3 %.0f entfernt\n",
             hero->anim->clips[c].frame_count, hypotf(adam->pos[0] - hero->pos[0], adam->pos[2] - hero->pos[2]));

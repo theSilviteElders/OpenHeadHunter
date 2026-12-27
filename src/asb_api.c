@@ -2286,7 +2286,7 @@ static const LevelSpawn *level_spawn_pick(const char *level)
 static void spawn_arrival_camera(const float pos[3], float yaw_rad, int slot)
 {
     camera_script_init_behind(0.0f, pos, yaw_rad);
-    if (slot >= 0) camera_slot_set_active(slot);
+    if (slot >= 0) camera_slot_arrive(slot);
     if (getenv("HH_CAMSCRIPT_TRACE"))
         fprintf(stderr, "[camscript] arrival: anchor behind (%.0f, %.0f, %.0f) yaw %.2f, camera slot %d\n",
                 pos[0], pos[1], pos[2], yaw_rad, slot);
@@ -8672,6 +8672,7 @@ static void api_143(asb_script_t *s)   /* [143] FUN_8c0238a8  set_active_camera_
      * luegen. Beides steht als Befund in `camera.h`, nicht als Code. */
     int slot = asb_pop_int(s);
     CameraSwitchResult r = camera_slot_request(slot, game_mode_get());
+    if (getenv("HH_CAMSCRIPT_TRACE")) fprintf(stderr, "[camscript] API[143] %d -> result %d, active %d, selected %d\n", slot, (int)r, camera_slot_get_active(), camera_slot_selected());
     if (r == CAMERA_SWITCH_APPLIED)
         fprintf(stderr, "[asb] camera slot -> %d  (%s)\n",
                 slot, s->name ? s->name : "?");
@@ -13584,6 +13585,7 @@ static int asb_boss_goal_begins(AsbEnemySpawn *e, int goal)
 }
 static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, int goal)
 {
+    if (e->behaviour == 5 && ad2_on()) camera_script_boss_track(2, o);     /* (1939) FUN_8c06176c */
     if (e->behaviour != 5 || !ad2_on() || !o) return 0;
     if (goal != 45 && (goal < 49 || goal > 54)) {
         if (e->ad_state) { ad2_stop(e->object); e->ad_state = 0; e->ad_b = e->ad_w = 0.0f; }

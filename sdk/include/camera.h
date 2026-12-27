@@ -400,6 +400,7 @@ int  camera_slot_selected(void);          /* _DAT_8c2055d0, angefordert */
 void camera_slot_set_switch_gate(int v);
 int  camera_slot_switch_gate(void);
 void camera_slot_switch_reset(void);
+void camera_slot_arrive(int slot);          /* (1939) */
 
 /* HH_CAMSWITCH_TEST=1 */
 void camera_slot_switch_selftest(void);

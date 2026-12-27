@@ -779,6 +779,15 @@ int  camera_slot_selected(void)        { return g_cam_selected; }
 int  camera_slot_switch_gate(void)     { return g_cam_switch_gate; }
 void camera_slot_set_switch_gate(int v){ g_cam_switch_gate = v; }
 
+/* (1939) the level's arrival: FUN_8c09568c's tail goes through FUN_8c037520 too, so
+ * the register follows.  Without it the script's API[143](0) after an arrival on
+ * slot 8 was "the same slot" and lost.  HH_ARRIVAL_SLOT_OLD=1 = alt. */
+void camera_slot_arrive(int slot)
+{
+    const char *old = getenv("HH_ARRIVAL_SLOT_OLD");
+    if (camera_slot_set_active(slot) && !(old && old[0] == '1')) g_cam_selected = slot;
+}
+
 void camera_slot_switch_reset(void)
 {
     g_cam_selected    = 0;

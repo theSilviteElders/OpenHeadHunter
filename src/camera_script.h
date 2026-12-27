@@ -53,6 +53,8 @@ void camera_script_aim(int on, float pitch, float yaw, float fov_h);
 /* (1747) FUN_8c03550c(0): slot 0 becomes the camera of the deck boss
  * (flag 0x1000, FUN_8c035080 case 0), `gun` = its attached object's place */
 void camera_script_boss(const float gun[3]);
+struct GameObject;
+void camera_script_boss_track(int mode, const struct GameObject *o);   /* (1939) */
 void camera_script_reset(void);                       /* level teardown */
 int  camera_script_active(void);                      /* the active slot is a CAMS camera */
 /* API[144] (FUN_8c032cbc): the next activation glides from the previous

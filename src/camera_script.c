@@ -47,6 +47,7 @@ typedef struct {
     int      pivot_hold_y;
 } CsCamera;
 
+static void boss_forget(void);
 static CsCamera g_cs[CS_SLOTS];
 static int g_wall_state = 0;          /* (786) 0x8c2051cc, see effective_slot() */
 static int      g_prev_active = -1;
@@ -642,7 +643,7 @@ void camera_script_cut(void)
 void camera_script_reset(void)
 {
     hero_cut_reset();                                  /* (1838) */
-    memset(g_cs, 0, sizeof(g_cs));
+    memset(g_cs, 0, sizeof(g_cs)); boss_forget();
     g_prev_active = -1;
     g_anchor_valid = 0; g_hero_prev_valid = 0; g_prev_eye_valid = 0; g_last_lead_valid = 0;
     g_prev_rot_valid = 0;
@@ -1192,8 +1193,11 @@ static void mode12_step(CsCamera *k, const float hero_pos[3])
  * from the gun, 100 - (3000 - d) / 15 above it, cut where the _cam layer
  * blocks the line from the gun; it looks at the gun, d / 3 lower. */
 static float g_boss_gun[3];
+static int   g_boss_mode;             /* (1939) G_8c2055e0 */
+static const GameObject *g_boss_obj;  /* record +0xac when it moves, else NULL = g_boss_gun */
 void camera_script_boss(const float gun[3])
 {
+    g_boss_mode = 0; g_boss_obj = NULL;
     CsCamera *k = &g_cs[0];
     memset(k, 0, sizeof(*k));
     k->used = 1; k->type = 1; k->flags = 0x1001;
@@ -1202,8 +1206,32 @@ void camera_script_boss(const float gun[3])
     memcpy(g_boss_gun, gun, sizeof(g_boss_gun));
     if (g_prev_active == 0) g_prev_active = -1;
 }
+/* (1939) The same handler's two other modes, slot 0 again, on an object:
+ *   2  ADAM2 -- FUN_8c06176c, every frame while he is in play (0x8c0617b4):
+ *      as mode 0, but it looks 200 - d / 3 over his origin
+ *   1  Jack lifts Adam's gun -- FUN_8c01afb0 (0x8c01b094): the eye 150 over
+ *      Jack's hip less 1.2 times what the target stands higher; it looks
+ *      100 - d / 3 over the target; no wall test
+ * The port left slot 0 to the fallback camera.  HH_BOSSCAM_OLD=1 = alt. */
+static void boss_forget(void) { g_boss_obj = NULL; g_boss_mode = 0; }
+void camera_script_boss_track(int mode, const GameObject *o)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BOSSCAM_OLD"); old = e && e[0] == '1'; }
+    if (old || !o || (g_boss_obj == o && g_boss_mode == mode && (g_cs[0].flags & 0x1000))) return;
+    float fov = g_cs[0].used ? g_cs[0].fov_h : engine_fov_h();
+    float at[3] = { o->pos[0], o->pos[1], o->pos[2] };
+    camera_script_boss(at);
+    g_cs[0].fov_h = fov;
+    g_boss_mode = mode; g_boss_obj = o;
+    fprintf(stderr, "[camscript] boss camera mode %d on '%s' (FUN_8c03550c)\n", mode, o->name);
+}
 static void boss_step(CsCamera *k, const float hero_pos[3])
 {
+    if (g_boss_obj) {
+        g_boss_gun[0] = g_boss_obj->pos[0]; g_boss_gun[2] = g_boss_obj->pos[2];
+        g_boss_gun[1] = g_boss_obj->pos[1] + obj_hip_height(g_boss_obj);       /* the DC origin */
+    }
     g_rate_pos = 25.0f; g_smooth_pos = 0.15f; g_rate_rot = 0.15f; g_smooth_rot = 0.15f;
     float dx = hero_pos[0] - g_boss_gun[0], dz = hero_pos[2] - g_boss_gun[2];
     float d = sqrtf(dx * dx + dz * dz);
@@ -1212,8 +1240,14 @@ static void boss_step(CsCamera *k, const float hero_pos[3])
     k->goal[1] = g_boss_gun[1] + 100.0f - (3000.0f - d) * 200.0f / 3000.0f;
     k->goal[2] = g_boss_gun[2] + dz * f;
     ActHit hit;
-    if (cs_cam_q(g_boss_gun, k->goal, 2, &hit)) memcpy(k->goal, hit.point, sizeof(k->goal));
-    k->fixed_pt[0] = g_boss_gun[0]; k->fixed_pt[1] = g_boss_gun[1] - d / 3.0f; k->fixed_pt[2] = g_boss_gun[2];
+    if (g_boss_mode == 1) {
+        const GameObject *h = objman_get(objman_get_global(), asb_get_player_slot());
+        float hy = h ? h->pos[1] + hero_hip_height() : hero_pos[1];
+        k->goal[1] = hy - (g_boss_gun[1] - hy) * 1.2f + 150.0f;               /* 0x8c0352f8 */
+    }
+    else if (cs_cam_q(g_boss_gun, k->goal, 2, &hit)) memcpy(k->goal, hit.point, sizeof(k->goal));
+    k->fixed_pt[0] = g_boss_gun[0];
+    k->fixed_pt[1] = g_boss_gun[1] - d / 3.0f + (g_boss_mode == 2 ? 200.0f : g_boss_mode == 1 ? 100.0f : 0.0f); k->fixed_pt[2] = g_boss_gun[2];
 }
 
 static void activate(CsCamera *k, const float hero_pos[3])

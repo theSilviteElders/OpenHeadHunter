@@ -81493,3 +81493,13 @@ Punkt 4 (Tod) ist (1858).
   - API[172], 5. Argument: im ROM nie gelesen (`+0x23` = Waffe − 1).
 - **`tools/ungelesene_felder.py`:** Felder der Lader, die niemand benutzt. Geprüft: `.ACT` `flag_b` (Bit 1 von Knoten+0x1b) liest auch das ROM im Geometriemodul (0x8c042000..0x8c048000) nicht. Licht `+0x1d` wählt die Lichter für die Summe `obj+0x38`; für sie habe ich keinen Leser gefunden.
 - **`HH_MISS_TRACE=1`:** meldet jeden Skriptgriff ohne Objekt und jede erfolglose Suche nach Fläche, Emitter, Modell und Teil. 17 Level per Zufallslauf, dazu 87 gefeuerte Ereignisse in vier Leveln: keine Fehlgriffe außer API[417], das erst als Objekt und dann als Gegner auflöst.
+
+## (1939) Bosskamera Adam 2 und Finale (Kameraflagge 0x1000, Modus 2 und 1); Startplatz trägt sich ins Anforderungsregister ein
+
+- **Anlass:** (1497) hatte `FUN_8c035080` als „nur cd2“ liegen gelassen; cd2 ist seit 2026-12-14 im Rahmen. Modus 0 (Deckboss) kam mit (1747).
+- **Modus 2** (`FUN_8c06176c`, jedes Bild, solange Adam 2 im Spiel ist): Kamera auf der Linie Boss–Jack, 1,1 d + 300 vom Boss, Höhe wie Modus 0, Blick 200 − d/3 über seinen Ursprung.
+- **Modus 1** (`FUN_8c01afb0`, Jack hebt Adams Waffe): Auge 150 über Jacks Becken minus 1,2 × Höhenunterschied, Blick 100 − d/3 über dem Ziel, ohne Wandtest. Nicht im Lauf erreicht.
+- **Startplatz:** `FUN_8c09568c` wählt den Kameraplatz über `FUN_8c037520`, also mit Eintrag ins Register `0x8c2055d0`. Der Port setzte den Platz direkt. SXX_LAB_DOME_BOSS bittet gleich danach um Platz 0; das galt als „schon gewählt“, und die Verfolgerkamera (Platz 8) blieb.
+- **Schalter:** `HH_BOSSCAM_OLD=1`, `HH_ARRIVAL_SLOT_OLD=1` = alt.
+- **Gemessen:** Index 63, Disc 2: Platz 0 aktiv, Auge (−16088, −194, −1548). 24 Level beider Discs alt gegen neu: sonst überall derselbe aktive Platz.
+- **Am Original prüfen:** In der Startstellung verdeckt Jack den Boss; das folgt aus der Formel.

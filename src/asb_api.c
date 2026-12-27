@@ -919,11 +919,28 @@ static void asb_rooms_after_checkpoint(void);   /* (1719) */
  * sounds had no owner.  HH_API28_HERO_OLD=1 = alt (-1). */
 #define ASB_HERO_HANDLE (-2)
 static int asb_hero_alias(int handle) { return handle == ASB_HERO_HANDLE ? asb_get_player_slot() : handle; }
+/* (1938) HH_MISS_TRACE=1: every script lookup that comes up empty -- a handle that
+ * names no object, a surface, emitter, model or light by an unknown name.  All
+ * of them were silent. */
+static void asb_miss(const char *what, int handle, const char *name)
+{
+    static int on = -1;
+    if (on < 0) on = getenv("HH_MISS_TRACE") != NULL;
+    int32_t asb_current_api_index(void);
+    int api = (int)asb_current_api_index();
+    if (!on || api < 0) return;
+    const char *asb_current_api_script(void);
+    const char *sn = asb_current_api_script();
+    const char *b = sn ? strrchr(sn, '\\') : NULL;
+    fprintf(stderr, "[fehlt] API[%d] %s %s%d '%s' (%s)\n", api, what, handle >= 0x100000 ? "0x100000+" : "",
+            handle >= 0x100000 ? handle & 0xfffff : handle, name ? name : "", b ? b + 1 : sn ? sn : "?");
+}
 static GameObject *asb_resolve_obj(int handle)
 {
     ObjectManager *mgr = objman_get_global();
     handle = asb_hero_alias(handle);
-    if (handle < 0 || handle >= mgr->count) return NULL;
+    if (handle < 0 || handle >= mgr->count) { asb_miss("Objekt", handle, NULL); return NULL; }
+    if (!mgr->slots[handle]) asb_miss("leerer Platz", handle, NULL);
     return mgr->slots[handle];
 }
 
@@ -4753,6 +4770,7 @@ static void api_029(asb_script_t *s)
 {
     const char *name = asb_pop_str(s);
     int idx = obj_find_by_submesh_name(name);
+    if (idx < 0) asb_miss("Objekt mit Teil", idx, name);
     asb_push_int(s, idx >= 0 ? idx : 0);
 }
 
@@ -5107,8 +5125,7 @@ static void api_039(asb_script_t *s)   /* [ 39] FUN_8c021be0  set_submeshes_visi
     const char *tag  = asb_pop_str(s);
     int handle       = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
-    if (obj && obj->aob_model && tag)
-        aob_set_surface_visible_by_name(obj->aob_model, tag, visible);
+    if (obj && obj->aob_model && tag && aob_set_surface_visible_by_name(obj->aob_model, tag, visible) <= 0) asb_miss("Flaeche an", handle, tag);
 }
 
 static void api_040(asb_script_t *s)   /* [ 40] FUN_8c021c84  object_follows_camera(obj) -> job_id */
@@ -5417,7 +5434,7 @@ static void api_049(asb_script_t *s)   /* [ 49] FUN_8c021330  resolve_resource_h
 
     char path[512];
     if (!asb_resolve_named(dir, name, path, sizeof(path))) {
-        asb_push_int(s, 0);
+        asb_miss("Modell", 0, name); asb_push_int(s, 0);
         return;
     }
     asb_push_int(s, asb_named_res_register(path, dir, name, -1));
@@ -11532,15 +11549,19 @@ static const char *const k_enemy_flame[4][3] = {
     { NULL }, { "Wp_Flame", "Flame", "Wp_Gun_Flame" }, { "Wp_Spas_Flame" }, { "Wp_Mp5_Flame" } };
 static const char *const k_enemy_shell[4][2] = {
     { NULL }, { "Shell_Particle", "Wp_Gun_Shell_P" }, { "Wp_Spas_Shell_P" }, { "Wp_Mp5_Shell_P" } };
-static void asb_enemy_weapon_dress(int i, AsbEnemySpawn *e, GameObject *o)
+static void asb_enemy_weapon_hide(GameObject *o)
 {
-    if (!asb_enemy_weapon_surf_on() || !o || !o->aob_model) return;
     static const char *const k_all[] = {
         "Wp_Gun", "DesertEagle01", "MainWeapon", "Black_Guardian", "Wp_Flame", "Flame",
         "Wp_Gun_Flame", "Wp_Spas", "Wp_Spas02", "Wp_Spas_Flame", "Wp_Mp5", "Wp_Mp5_Flame",
     };
     for (size_t k = 0; k < sizeof(k_all) / sizeof(k_all[0]); k++)
         aob_set_surface_visible_by_name(o->aob_model, k_all[k], 0);
+}
+static void asb_enemy_weapon_dress(int i, AsbEnemySpawn *e, GameObject *o)
+{
+    if (!asb_enemy_weapon_surf_on() || !o || !o->aob_model) return;
+    asb_enemy_weapon_hide(o);
     int w = asb_enemy_weapon_raw(e);
     int n = 0; const char *got = "keine";
     if (w >= 1 && w <= 3)
@@ -27927,6 +27948,7 @@ int asb_emitter_start_named(int handle, const char *name)
     GameObject *obj = asb_resolve_obj(handle);
     int idx = asb_find_emitter(obj, name);
     if (idx < 0) {
+        asb_miss("Emitter an", handle, name);
         static int warned = 0;
         if (++warned <= 4)
             fprintf(stderr, "[asb] start_named_subobject: '%s' not found on object %d "
@@ -27971,7 +27993,7 @@ static void api_409(asb_script_t *s)   /* [409] FUN_8c027d8c  stop_named_subobje
     int handle = asb_pop_int(s);
     GameObject *obj = asb_resolve_obj(handle);
     int idx = asb_find_emitter(obj, name);
-    if (idx < 0) return;
+    if (idx < 0) { asb_miss("Emitter an", handle, name); return; }
     int slot = asb_emitter_slot(handle, idx);
     if (slot < 0) return;                              /* was not running */
     particle_fx_stop(obj, &obj->aob_model->emitters[idx]);   /* (900) FUN_8c0cada8 */
@@ -37621,6 +37643,17 @@ static void api_613(asb_script_t *s)   /* [613] FUN_8c02ad24  set_equipped_weapo
     /* Pop order: bool (pushed second), then the object handle. */
     int hide_all = asb_pop_int(s);
     int handle   = asb_pop_int(s);
+    /* (1938) All 12 corpus calls (S69_DN) pass an ENEMY: enemy+0x1c is the model,
+     * enemy+0x20+0x168 his weapon's surface, 0 shows it again (0x8c02ae9c).  The
+     * port took the handle for an object and did nothing. */
+    int en = asb_enemy_index_of_handle(handle);
+    if (en >= 0) {
+        GameObject *eo = asb_resolve_obj(g_enemy_spawns[en].object);
+        asb_enemy_weapon_dress(en, &g_enemy_spawns[en], eo);
+        if (hide_all && eo && eo->aob_model && asb_enemy_weapon_surf_on()) asb_enemy_weapon_hide(eo);
+        if (getenv("HH_API613_TRACE")) fprintf(stderr, "[asb] API[613] Gegner %d: Waffe %s\n", en, hide_all ? "verborgen" : "sichtbar");
+        return;
+    }
     GameObject *obj = asb_resolve_obj(handle);
     if (!obj || !obj->aob_model) return;
 

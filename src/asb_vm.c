@@ -245,6 +245,8 @@ void asb_census_report(void)
  * (e.g. the INT_ADD/INT_SUB opcodes have their own inline underflow checks
  * and don't go through here). */
 static int32_t s_asb_current_api_index = -1;
+static const char *s_asb_current_api_script;
+const char *asb_current_api_script(void) { return s_asb_current_api_script; }   /* (1938) */
 
 /* Read-only accessor so asb_api.c's own argument checks can name the handler
  * they were called from. Declared locally at that file's use site rather than
@@ -761,6 +763,7 @@ void asb_script_run_handler(asb_script_t *s)
             int blocked_before = (s_fired_inline && g_script_block_fn) ? g_script_block_fn(s) : 0;
             if (arg < 619 && g_asb_api_table[arg]) {
                 s_asb_current_api_index = (int32_t)arg;
+                s_asb_current_api_script = s->name;
                 g_asb_api_table[arg](s);
                 s_asb_current_api_index = -1;
             } else

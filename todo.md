@@ -81483,3 +81483,13 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen:** S27_HQ_3 Raum 11: 1 statt 7 Gegner alarmiert; Kanäle: 2 statt 4.
 - Gemischte Gruppen gibt es in LICENCE_C04, S22_GS, S27_HQ_3, S69_DN und SXX_LAB_BOSSROOM.
 - **Verworfene Argumente**, Durchsicht aller 22 Befehle, die etwas verwerfen: noch ungelesen sind API[14] (zwei Flaggen: `obj+0x1e8` und ein Schalter bei 0x8c0996a6), API[172] (5. Argument, 4 Aufrufe ungleich 0) und API[613].
+
+## (1938) `API[613]` verbirgt die Waffe eines GEGNERS; Fehlliste `HH_MISS_TRACE`; tote Argumente und Felder
+
+- **ROM** `FUN_8c02ad24`: Der Griff ist ein Gegner (`+0x1c` Modell, `+0x20`→`+0x168` seine Waffenfläche). 1 = alle Waffenflächen aus, 0 = seine eigene wieder an. Alle 12 Aufrufe in S69_DN, vor und nach der Szene `E4_Docks_Night`.
+- **Vorher:** Der Port hielt den Griff für ein Objekt, der Befehl tat nichts. Jetzt gebaut; gemessen mit `HH_FIRE_EVENT=0x13:44` (Index 51, Disc 2): Gegner 8 und 9 ohne, danach mit Waffe.
+- **Reste aus (1937) erledigt:**
+  - API[14], Flaggen: `obj+0x1e8` = Art der Bildverarbeitung (0 normal, 1 unbewegt, 2 Motorrad, 3 Held, 4 Gegner), die zweite wählt Zeichenweg 3. Der Port unterscheidet das über eigene Module. Nichts zu bauen.
+  - API[172], 5. Argument: im ROM nie gelesen (`+0x23` = Waffe − 1).
+- **`tools/ungelesene_felder.py`:** Felder der Lader, die niemand benutzt. Geprüft: `.ACT` `flag_b` (Bit 1 von Knoten+0x1b) liest auch das ROM im Geometriemodul (0x8c042000..0x8c048000) nicht. Licht `+0x1d` wählt die Lichter für die Summe `obj+0x38`; für sie habe ich keinen Leser gefunden.
+- **`HH_MISS_TRACE=1`:** meldet jeden Skriptgriff ohne Objekt und jede erfolglose Suche nach Fläche, Emitter, Modell und Teil. 17 Level per Zufallslauf, dazu 87 gefeuerte Ereignisse in vier Leveln: keine Fehlgriffe außer API[417], das erst als Objekt und dann als Gegner auflöst.

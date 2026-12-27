@@ -12168,6 +12168,7 @@ static const float k_gait_rate[3] = { 90.0f / 120.0f, 146.0f / 120.0f, 212.5f / 
  * 0x8c06d7f4), Adam2 92.8 (0x8c05f8c0).  HH_BOSS_RATE=0 = alt (their clips' fps).
  * (1943) Gladiator 108 / 204 (0x8c06947c, 0x8c0696b4), his run is row 2.
  * Adam1 and Adam3 have their own code. */
+static int s_step_abs;               /* (1943) the caller's speed is units/s, not a share of ENEMY_WALK_SPEED */
 static int asb_boss_step_old(void)   /* (1943) HH_BOSS_STEP_OLD=1 = alt */
 {
     static int v = -1;
@@ -12187,6 +12188,7 @@ static int asb_boss_gait_row(const AsbEnemySpawn *e)
 static float asb_gait_rate(const AsbEnemySpawn *e, int k)
 {
     int b = asb_boss_gait_row(e);
+    if (b == 3 && k == 0 && aquadome_fight_dying()) return 84.0f / 120.0f;   /* (1943) 0x8c0694de */
     return b < 0 ? k_gait_rate[k] : k_boss_gait[b].rate[k];
 }
 
@@ -12236,12 +12238,15 @@ static float asb_enemy_gait_mix(const AsbEnemySpawn *e, const GameObject *o, flo
 static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
 {
     if (!asb_enemy_gait_mix_on() || (e->behaviour != 0 && asb_boss_gait_row(e) < 0) || !o || !o->anim) return;
-    if (!e->gait_tried) {
-        e->gait_tried = 1;
+    /* (1943) 0x8c01bff2: beaten, ai+0x8c = 1 -- all of the walk's weight goes to
+     * clip 14, WALK_WOUNDED */
+    int hurt = e->behaviour == 3 && aquadome_fight_dying();
+    if (!e->gait_tried || e->gait_tried != 1 + hurt) {
+        e->gait_tried = 1 + hurt;
         const char *model = asb_named_res_ahf_path(e->res_handle);
         static const int k_idx[3] = { 2, 3, 8 };
         for (int k = 0; k < 3; k++) {
-            int bg = asb_boss_gait_row(e), row = bg < 0 ? k_idx[k] : k == 0 ? k_boss_gait[bg].walk : k == 2 ? k_boss_gait[bg].run : -1;
+            int bg = asb_boss_gait_row(e), row = bg < 0 ? k_idx[k] : k == 0 ? (hurt ? 14 : k_boss_gait[bg].walk) : k == 2 ? k_boss_gait[bg].run : -1;
             const char *path = model && row >= 0 ? objtype_find_clip_index_t(e->res_handle, model, row) : NULL;
             e->gait_clip[k][0] = 0;
             if (!path || !strstr(path, k < 2 ? "WALK" : "RUN")) continue;
@@ -13375,6 +13380,10 @@ static void asb_enemy_set_walk(AsbEnemySpawn *e, GameObject *o, int walking)
     if (walking && !clip && model && e->weapon_ready) clip = objtype_find_clip_like_t(e->res_handle, model, "WALK_WEAPON");
     if (walking && !clip && model) clip = objtype_find_clip_like_t(e->res_handle, model, "_WALK");
     if (walking && !clip && model && !bare_old) clip = objtype_find_clip_t(e->res_handle, model, "WALK");
+    if (walking && model && e->behaviour == 3 && !asb_boss_step_old() && aquadome_fight_dying()) {
+        const char *w = objtype_find_clip_index_t(e->res_handle, model, 14);
+        if (w) clip = w;                                 /* (1943) WALK_WOUNDED */
+    }
     if (!walking) clip = e->idle_clip[0] ? e->idle_clip : NULL;
     if (clip) { asb_enemy_blend_clip(o, clip); o->anim_once = 0; }     /* (1115) */
 }
@@ -13476,8 +13485,10 @@ static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, Game
         float hp_[3] = { pl->pos[0], pl->pos[1] + (hero_crouch_active() ? 40.6f : 67.6f), pl->pos[2] };   /* (1856) 0x8c01bd2a: hip, standing - 30 */
         int clear = asb_shot_line_clear(eye, hp_);
         int r;
+        s_step_abs = 1;
         if (clear) r = asb_enemy_step_towards(e, o, pl->pos, 100.0f, speed, 1, dt);
         else       r = asb_enemy_walk_nav(e, o, pl->pos, 100.0f, speed, dt);
+        s_step_abs = 0;
         float dx = o->pos[0] - pl->pos[0], dz = o->pos[2] - pl->pos[2];
         int near_ = dx*dx + dz*dz <= 100.0f * 100.0f;
         if (near_) { asb_enemy_face_point(o, pl->pos); asb_glad_gait(e, o, 0); }
@@ -13699,7 +13710,8 @@ static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
  *   37 Die              FUN_8c019bac  sound Adam15, wounded walk to
  *                       (-15350, -50), clip 6 DIE; at its frame 128 event
  *                       0x1e to the level script (adam1_pipes.c)
- * Gait FUN_8c05de9c: WALK 151.2/120 cycles a second, WALK_WOUNDED 117.6/120
+ * Gait FUN_8c05de9c: WALK 108/120 cycles a second (0x8c05e4a8), WALK_WOUNDED 84/120
+ * ((1943): 151.2 / 117.6, 0x8c05e298, are for turning on the spot, |ai+0x9c| < 0.9)
  * by ai+0x8c, RUN 204/120.  PORT: between w 1 and 2 the speeds are mixed and
  * the clip is RUN.  HH_ADAM_GOALS=0 = alt.
  * (1734) In the blow he keeps up with a fleeing Jack, FUN_8c01a0fa
@@ -13752,21 +13764,23 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         float dx = pl->pos[0] - o->pos[0], dz = pl->pos[2] - o->pos[2], w = a1p_urge(0.0f);
         if (dx*dx + dz*dz <= 100.0f * 100.0f) { e->a1_w = 0.0f; o->anim_rate = 0.0f; asb_enemy_face_point(o, pl->pos); asb_glad_gait(e, o, 0); return 1; }
         e->a1_w = w > 1.0f ? w : 1.0f;
-        float v1 = asb_adam1_speed(e, o, 1, 151.2f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
+        float v1 = asb_adam1_speed(e, o, 1, 108.0f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
         float v = w > 1.0f ? v1 + (v2 - v1) * (w - 1.0f) : v1;
         static int said; if (!said) { said = 1; fprintf(stderr, "[adam1] WALK %.0f, RUN %.0f /s\n", v1, v2); }
         if (!asb_boss_step_old()) e->run = w > 1.0f;     /* (1943) else the step puts WALK back */
         /* both ends 20 over the FLOOR (FUN_8c077d9c): a low barrier sends him round */
         float eye[3] = { o->pos[0], asb_adam1_floor(pl->pos[1], o->pos) + 20.0f, o->pos[2] };
         float hp_[3] = { pl->pos[0], asb_adam1_floor(pl->pos[1], pl->pos) + 20.0f, pl->pos[2] };
+        s_step_abs = 1;
         if (asb_enemy_sight_line(eye, hp_)) {
             e->nav_node = -1; e->nav_wp_valid = 0;      /* off the graph: the old node is stale */
             asb_enemy_step_towards(e, o, pl->pos, 100.0f, v, 1, dt);
         }
         else                               asb_enemy_walk_nav(e, o, pl->pos, 100.0f, v, dt);
+        s_step_abs = 0;
         asb_glad_gait(e, o, w > 1.0f ? 2 : 1);
         if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count && o->anim->clips[o->anim_clip].fps > 0)
-            o->anim_rate = (w > 1.0f ? 204.0f : 151.2f) / 120.0f * (float)o->anim->clips[o->anim_clip].frame_count / (float)o->anim->clips[o->anim_clip].fps;
+            o->anim_rate = (w > 1.0f ? 204.0f : 108.0f) / 120.0f * (float)o->anim->clips[o->anim_clip].frame_count / (float)o->anim->clips[o->anim_clip].fps;
         return 1;
     }
     o->anim_rate = 0.0f;
@@ -13802,9 +13816,12 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             if (e->a1_w < 0.02f) e->a1_w = 0.0f;
             asb_enemy_face_point(o, pl->pos);
             if (e->a1_w > 0.0f) {
-                float v1 = asb_adam1_speed(e, o, 1, 151.2f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
+                float v1 = asb_adam1_speed(e, o, 1, 108.0f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
                 float v = e->a1_w > 1.0f ? v1 + (v2 - v1) * (e->a1_w - 1.0f) : v1 * e->a1_w;
+                if (!asb_boss_step_old()) e->run = e->a1_w > 1.0f;
+                s_step_abs = 1;
                 asb_enemy_step_towards(e, o, pl->pos, 60.0f, v, 1, dt);
+                s_step_abs = 0;
             }
             asb_glad_gait(e, o, e->a1_w > 1.0f ? 2 : e->a1_w > 0.1f ? 1 : 0);
             if (getenv("HH_ADAM_TRACE") && ticks > 0)
@@ -13836,14 +13853,16 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
     } else if (e->ad_state == 0) { a1p_wounded(); a1p_voice(2, 14, o->pos); e->ad_state = 1; e->ad_frame = 0; fprintf(stderr, "[adam1] stirbt\n"); }
     if (e->ad_state == 1 && !e->reacting) {
         int hurt = goal == 37;
-        float v = asb_adam1_speed(e, o, hurt ? 3 : 1, (hurt ? 117.6f : 151.2f) / 120.0f);
+        float v = asb_adam1_speed(e, o, hurt ? 3 : 1, (hurt ? 84.0f : 108.0f) / 120.0f);
         e->ad_frame += ticks;
         float dx = to[0] - o->pos[0], dz = to[2] - o->pos[2];
+            s_step_abs = 1;
         int there = dx*dx + dz*dz <= 100.0f * 100.0f || asb_enemy_walk_nav(e, o, to, 100.0f, v, dt) != 0;
+            s_step_abs = 0;
         if (!there) {
             asb_glad_gait(e, o, hurt ? 3 : 1);
             if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count && o->anim->clips[o->anim_clip].fps > 0)
-                o->anim_rate = (hurt ? 117.6f : 151.2f) / 120.0f * (float)o->anim->clips[o->anim_clip].frame_count / (float)o->anim->clips[o->anim_clip].fps;
+                o->anim_rate = (hurt ? 84.0f : 108.0f) / 120.0f * (float)o->anim->clips[o->anim_clip].frame_count / (float)o->anim->clips[o->anim_clip].fps;
         }
         if (!hurt && (there || e->ad_frame >= 150)) { e->ad_state = 9; asb_glad_gait(e, o, 0); enemy_directive_goal_completed(&e->dir); }
         if (hurt && there) { asb_glad_gait(e, o, 0); e->ad_n = asb_enemy_play_index(e, o, 6); e->ad_frame = 0; e->ad_state = 2; }
@@ -13889,7 +13908,9 @@ static int asb_enemy_adam3_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             return 1;
         }
         e->stuck_frames = 0; e->stuck_best = 0.0f; e->fail_frames = 0;   /* he never gives up (no +0x148 test here) */
+        s_step_abs = 1;
         asb_enemy_step_towards(e, o, pl->pos, 100.0f, v, 1, dt);
+        s_step_abs = 0;
         asb_glad_gait(e, o, 1);
         int ci = asb_enemy_clip_index(o, "ADAM3_WALK");
         if (ci >= 0 && o->anim_clip == ci)
@@ -15448,7 +15469,7 @@ static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float t
                               : (e->run ? speed * 2.2f : speed)) * dt;    /* NORMAL_RUN covers ~2.2x the walk */
     /* (1943) Gladiator, Adam1 and Adam3 hand over units per second already; the
      * clip's speed came on top (the charge 92 units in one frame, 2760 / s). */
-    if ((e->behaviour == 3 || e->behaviour == 4 || e->behaviour == 6) && !asb_boss_step_old()) step = speed * dt;
+    if (s_step_abs && !asb_boss_step_old()) step = speed * dt;
     if (step > d) step = d;
     {   float ux, uz; asb_enemy_move_dir(e, d, tol, dx, dz, &ux, &uz);   /* (1116) */
         o->pos[0] += ux * step;

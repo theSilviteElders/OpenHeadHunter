@@ -81536,5 +81536,9 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (30 Bilder/s, u/s, alt → neu):
   - Gladiator: Gang 219 → 168; Sturm ein Bild lang 2760, dann 778 im Gehclip → 374 mit Laufanteil 0,5. Ortssprünge 7 → 0.
   - Adam 3: bis 647 → 324 (der Wert aus (1725)).
-  - Adam 1: Gang bis 560 → 325. Seinen Lauf (Ziel 32) habe ich nicht gesehen.
-- **Offen:** Das ROM mischt beim Gladiator den verwundeten Gang ein (Clip 14, 84/120, Gewicht aus Feld +0x8c). Nicht gebaut.
+  - Adam 1: Gang bis 560 → 232; über Gewicht 1 jetzt mit `RUN`-Clip.
+- **Fehler 3, Adam 1:** 151,2/120 und 117,6/120 (0x8c05e298) gelten nur beim Drehen auf der Stelle (Vorwärtsgewicht unter 0,9). Der normale Gang läuft mit 108 und verwundet mit 84 (0x8c05e4a8, 0x8c05e50a).
+- **Gladiator besiegt:** 0x8c01bff2 setzt ai+0x8c = 1, damit geht er verwundet ab (Clip 14, 84/120). Gebaut; gemessen mit `HH_AQ_HP=500 HH_AQ_GLAD_GOTO="200:15595:-9384"`: `WALK_WOUNDED`, 0,70 Zyklen/s, 123 u/s, danach Ereignis 0x1e.
+- **Fertiges Tempo** kennzeichnet der Aufrufer (`s_step_abs`), nicht die Klasse: Der allgemeine Laufcode benutzt dieselbe Schrittfunktion mit 140 als Richtwert.
+- **Nicht gebaut:** das schnellere Trippeln beim Drehen auf der Stelle (1,4-fache Rate, bei allen Bossen).
+- **Wachen:** Sprunggrenzen skalieren mit der Bildzeit. `HH_ENEMY_WATCH_TRACE=0` druckt jedes Bild.

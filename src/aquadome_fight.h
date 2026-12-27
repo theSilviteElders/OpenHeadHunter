@@ -15,6 +15,7 @@
 
 void aquadome_fight_api(int mode, int obj, int value);   /* API[589] */
 void aquadome_fight_tick(int ticks);                      /* FUN_8c01c694 */
+int  aquadome_fight_dying(void);                          /* (1943) besiegt, noch auf den Beinen */
 void aquadome_fight_reset(void);                          /* Levelwechsel */
 int  aquadome_fight_active(void);
 /* (1678) Ziel 41 Gladiator_Stumble (FUN_8c01beac): 1000 HP, wenn er schon beim

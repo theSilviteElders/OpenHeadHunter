@@ -377,6 +377,7 @@ int aquadome_fight_stumble(const float gp[3], float fwd_x, float fwd_z)
     return side;
 }
 
+int aquadome_fight_dying(void) { return F.active && F.dying; }   /* (1943) */
 /* FUN_8c01c694, je Logiktakt */
 void aquadome_fight_tick(int ticks)
 {

@@ -28,6 +28,8 @@
 #include "asb_vm.h"
 #include "asb_level.h"
 #include "asw_loader.h"
+/* (1943) the jump limits are for 60 frames a second */
+static float ew_scale(void) { float d = kmyGetDeltaTime() * 60.0f; return d < 1.0f ? 1.0f : d; }
 
 static uint32_t s_rng;
 static uint32_t rnd(uint32_t n)          /* its own sequence: the game's stays untouched */
@@ -123,7 +125,7 @@ static void bike_watch(const GameObject *h, int sim)
     if (held > 0) { held--; have = 0; }
     unsigned f = (unsigned)kmyGetFrameCount();
     float dx = h->pos[0] - x, dz = h->pos[2] - z, d = sqrtf(dx * dx + dz * dz), gy; int s;
-    if (have && d > 130.0f) fprintf(stderr, "[mwache] Bild %u: Ortssprung %.0f bei (%.0f, %.0f, %.0f)\n", f, d, h->pos[0], h->pos[1], h->pos[2]);
+    if (have && d > 130.0f * ew_scale()) fprintf(stderr, "[mwache] Bild %u: Ortssprung %.0f bei (%.0f, %.0f, %.0f)\n", f, d, h->pos[0], h->pos[1], h->pos[2]);
     if (have && fabsf(h->pos[1] - y) > 60.0f) fprintf(stderr, "[mwache] Bild %u: Hoehensprung %.0f bei (%.0f, %.0f, %.0f)\n", f, h->pos[1] - y, h->pos[0], h->pos[1], h->pos[2]);
     if (fabsf(h->pos[0] - ox) + fabsf(h->pos[2] - oz) > 60.0f) { ox = h->pos[0]; oz = h->pos[2]; still = 0; }
     else if (++still == 600) fprintf(stderr, "[mwache] Bild %u: haengt seit 10 s bei (%.0f, %.0f, %.0f) Gier %.0f\n", f, h->pos[0], h->pos[1], h->pos[2], h->rot[1] * 57.29578f);
@@ -287,7 +289,7 @@ void enemy_watch_tick(int sim)
         }
         if (w->o == o && w->dead == dead) {
             float dx = o->pos[0] - w->x, dz = o->pos[2] - w->z, d = sqrtf(dx * dx + dz * dz);
-            if (!(d < 60.0f)) ew_say(i, w, o, c, "Ortssprung", d);
+            if (!(d < 30.0f * ew_scale())) ew_say(i, w, o, c, "Ortssprung", d);
             if (!(fabsf(o->pos[1] - w->y) < 60.0f)) ew_say(i, w, o, c, "Hoehensprung", o->pos[1] - w->y);
             if (dead && d > 25.0f) ew_say(i, w, o, c, "Toter bewegt sich", d);
             if (o->anim_clip != w->clip && w->once && !dead && ew_loop_ok(c) && w->clip >= 0 && w->clip < o->anim->clip_count && !o->anim_reverse) {
@@ -305,7 +307,9 @@ void enemy_watch_tick(int sim)
             int gait = !dead && !o->anim_frozen && (strcasestr(c, "WALK") || strcasestr(c, "RUN")) != 0;
             if (dead || fabsf(o->pos[0] - w->wx) + fabsf(o->pos[2] - w->wz) > 20.0f) { w->walk = 0; w->wx = o->pos[0]; w->wz = o->pos[2]; }
             else if (gait && ++w->walk == 120) ew_say(i, w, o, c, "laeuft auf der Stelle", 120.0f);
-            if (getenv("HH_ENEMY_WATCH_TRACE") && (unsigned)kmyGetFrameCount() % 30u == 0)
+            const char *wt = getenv("HH_ENEMY_WATCH_TRACE");   /* =<n>, n > 1: every n frames, else 30; 0 = every frame */
+            unsigned wn = wt ? (atoi(wt) == 1 ? 30u : atoi(wt) <= 0 ? 1u : (unsigned)atoi(wt)) : 0;
+            if (wn && (unsigned)kmyGetFrameCount() % wn == 0)
                 fprintf(stderr, "[gwache] . Bild %u Gegner %d %s t %.2f gefroren %d tot %d Gang %d Zaehler %d bei (%.1f, %.1f)\n", (unsigned)kmyGetFrameCount(), i, c, o->anim_time, o->anim_frozen, dead, gait, w->walk, o->pos[0], o->pos[2]);
             float gy; int s;
             int off = !dead && (!asw_ground_probe(o->pos[0], o->pos[1], o->pos[2], &gy, &s) || fabsf(gy - o->pos[1]) > 40.0f);

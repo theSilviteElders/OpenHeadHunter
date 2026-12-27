@@ -39,6 +39,8 @@ void footsteps_set_material_tier(unsigned material, int tier)
     s_tier[material] = tier; s_tier_set = 1;
 }
 
+int footsteps_material_tier(unsigned material) { return material < 16 ? s_tier[material] : 0; }
+
 static const char *material_name(unsigned material)
 {
     switch (material & 0xfu) {
@@ -326,8 +328,7 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
 /* (1074) The material branches (G_8c240300 == 2 / 8, 0x8c0fc656) are
  * byte-identical to the default bar the reach store: an enemy steps on
  * concrete everywhere.  The class branches (aiobj+0x28: 4 Adam1 silent at
- * 0.1, 3 the Gladiator's AQFOOT1..3 from group 0x30) only concern cd2
- * (SXX_AQ_MAIN, SXX_LAB_BOSSROOM) and are not built. */
+ * 0.1, 3 the Gladiator's AQFOOT1..3 from group 0x30) are built since (1691). */
 void footsteps_tick_enemy(int slot, const GameObject *o, int behaviour)
 {
     /* (1691) Klassenzweige 0x8c0fc61e..0x8c0fc64a (Phase 0,1) und

@@ -55,6 +55,7 @@ void footsteps_tick_enemy(int slot, const struct GameObject *o, int behaviour); 
 void footsteps_reset(void);
 /* (715) API[378]/[374]: the material tiers a level registers */
 void footsteps_set_material_tier(unsigned material, int tier);
+int  footsteps_material_tier(unsigned material);
 void footsteps_clear_tiers(void);
 
 #endif

@@ -2,6 +2,8 @@
  * the DC record layout, and the four places this port knowingly diverges. */
 
 #include "deck_boss.h"
+#include "seq_loader.h"
+#include "footsteps.h"
 #include "projectile.h"
 #include "video_mode.h"
 #include "tracer.h"
@@ -647,10 +649,13 @@ int projectile_object_on_segment(const float a[3], const float b[3], float *t)
  *       2      ConcreteImpact1, 1.0, 1000..2000, lock 5   (0x8c0d8ac8)
  *       7, 11  MetalImpact1,    0.5,  500..2000, lock 5   (0x8c0d8b02)
  *       9      GlassImpact1,    1.0, 1000..2000           (0x8c0d8bc8)
- *     (material 11 also plays Lab\LBCold2, a cd2 sound -- not built).
+ *       11     Lab\LBCold2 (a .SEQ, 2 s) as well, 1.0, 0..800, lock 51, only where
+ *              API[378](11, 1) registered it (S27_HQ_3, S48_HQ_3, SXX_LAB_FOYER;
+ *              else G_8c240164 = -1) (0x8c0d8b1a..0x8c0d8b64) (1930)
  * HH_IMPACT_SOUND=0 = alt. */
 static float s_impact_clock;
 static float s_lock_hero, s_lock_enemy, s_lock_rico, s_lock_conc, s_lock_metal, s_lock_glass;
+static float s_lock_cold;       /* (1930) G_8c151dd8 */
 static float s_lock_rico2;      /* (1087) G_8c151dc4, the ricochet's own lock */
 static int   s_dc_ricochet;     /* (1087) set by resolve_hit: reflect without damping */
 /* (1100) the world sounds' locks (G_8c151dc4/dc8/dcc/dd0/dd4) are re-armed
@@ -681,6 +686,7 @@ static void impact_play(float *lock, int n, const char *name, const float at[3],
 static void impact_world(const ProjHit *hit)
 {
     unsigned m = hit->material & 0x3fu;
+    { const char *e = getenv("HH_IMPACT_MATERIAL"); if (e) m = (unsigned)atoi(e); }      /* probe */
     if ((m == 2 || m == 7) && !asb_cond_flag_query(0xbd, 1)) {
         char rn[40];
         snprintf(rn, sizeof rn, "Weapons\\BulletRicohet%d", 1 + rand() % 8);
@@ -688,7 +694,18 @@ static void impact_world(const ProjHit *hit)
     }
     if (m == 2)                impact_play(&s_lock_conc,  5, "Weapons\\ConcreteImpact1", hit->point, 1.0f, 1000.0f, 2000.0f);
     else if (m == 7 || m == 11) impact_play(&s_lock_metal, 5, "Weapons\\MetalImpact1",    hit->point, 0.5f,  500.0f, 2000.0f);
-    else if (m == 9)           impact_play(&s_lock_glass, 5, "Weapons\\GlassImpact1",    hit->point, 1.0f, 1000.0f, 2000.0f);
+    if (m == 11 && footsteps_material_tier(11) > 0 && s_impact_clock > s_lock_cold) {   /* (1930) the cold pipe hisses */
+        static SeqSound cold; static int have = -1;
+        const char *off = getenv("HH_IMPACT_SOUND");
+        if (have < 0) have = seq_load("HEADHUNTER\\SAMPLES\\LAB\\LBCOLD2.SEQ", &cold) && cold.entry_count > 0;
+        if (have && !(off && off[0] == '0')) {
+            if (!s_lock_keep) s_lock_cold = s_impact_clock + 51.0f;
+            int h = seq_play_at(&cold, hit->point[0], hit->point[1], hit->point[2], 0.0f, 800.0f, 1.0f);
+            if (getenv("HH_IMPACT_TRACE")) fprintf(stderr, "[impact] Lab\\LBCold2 bei (%.0f, %.0f, %.0f) -> %s\n",
+                                                   hit->point[0], hit->point[1], hit->point[2], h >= 0 ? "spielt" : "kein Klang");
+        }
+    }
+    if (m == 9)                impact_play(&s_lock_glass, 5, "Weapons\\GlassImpact1",    hit->point, 1.0f, 1000.0f, 2000.0f);
 }
 
 /* ------------------------------------------------------------------ */

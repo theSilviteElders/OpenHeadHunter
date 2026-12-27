@@ -31,8 +31,8 @@ float hero_wall_contact(void) { return g_contact; }
 int   hero_wall_end(void)     { return g_end; }
 
 /* (786) ctx+0x328, FUN_8c111862 bei 0x8c111b10..0x8c111bc2: an der Wand
- * (ctx+0x324) +0,3 je Bild bis 1; sonst -0,3 (-0,1, wenn ctx+0x158 == 1 --
- * das Feld hat der Port nicht) und unter 0 auf 0, dann auch ctx+0x34c = 0. */
+ * (ctx+0x324) +0,3 je Bild bis 1; sonst -0,3 (-0,1, wenn ctx+0x158 == 1, beim
+ * Spaehen; im Port ruht der Kontakt so lange) und unter 0 auf 0, dann auch ctx+0x34c = 0. */
 static void contact_step(int at_wall, float g)
 {
     if (at_wall) {

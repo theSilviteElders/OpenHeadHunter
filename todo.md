@@ -81397,3 +81397,12 @@ Punkt 4 (Tod) ist (1858).
 - **Eingefrorenes Stehen:** Eine Szene, die in eine Aktion fiel, gab danach das Merkmal „einmalig“ an STAND/WALK zurück. Gangclips verlieren es jetzt.
 - **Gegner:** rund 130 Treffer in 10 Leveln, keine abgebrochene Reaktion.
 - **Regression:** Saaten 1021–1040 auf beiden Discs ohne Meldung; Türen, Sturz aus 300 Höhe und über eine Kante geprüft.
+- **ASan** (Stand (1929)): Saaten 1051 (Disc 1) und 1052 (Disc 2) mit `HH_FUZZ_HITS=40` sauber.
+
+## (1930) Getroffenes Kälterohr zischt: `Lab\LBCold2` bei Material 11
+
+- **ROM** 0x8c0d8b1a..0x8c0d8b64: Einschlag auf Material 11 spielt neben `MetalImpact1` die Sequenz `Lab\LBCold2` (Pegel 1,0, Reichweite 0..800, Sperre 51 Takte), wenn API[378](11, 1) sie angemeldet hat (S27_HQ_3, S48_HQ_3, SXX_LAB_FOYER).
+- **Vorher:** „cd2-Klang, nicht gebaut“; zwei der drei Level liegen auf Disc 1.
+- **Gemessen** mit `HH_IMPACT_MATERIAL=11` (Prüfschalter, erzwingt das Material): Index 15 spielt sie, Index 20 (nicht angemeldet) nicht. Nicht angehört.
+- **Kommentare berichtigt:** Gladiatorschritte sind seit (1691) gebaut; `ctx+0x158` ist das Spähen.
+- **Offen:** Beim Spähen fällt der Wandkontakt `+0x328` im ROM womöglich mit 0,1 je Takt; im Port ruht er. Ob `+0x324` dabei gesetzt bleibt, ist nicht gelesen.

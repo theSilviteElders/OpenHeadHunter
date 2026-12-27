@@ -116,7 +116,7 @@ void hero_watch_tick(const GameObject *h, int sim)
             static int once = 0;
             if (h->anim_clip != pclip && once && gait && pclip >= 0 && pclip < h->anim->clip_count) {
                 const AoaClip *q = &h->anim->clips[pclip];
-                if (q->fps > 0 && pt < 0.7f * (float)q->frame_count / (float)q->fps) {
+                if (q->fps > 0 && pt < 0.7f * (float)q->frame_count / (float)q->fps && !strstr(q->name, "STAND") && !strstr(q->name, "WALK") && strncmp(q->name, "RUN", 3) && strncmp(q->name, "STRAFE", 6)) {
                     fprintf(stderr, "[wache] Bild %u: %s bei %.2f von %.2f s ersetzt durch %s\n", f, q->name, pt, (float)q->frame_count / (float)q->fps, c);
                     state_line(h, c); }
             }

@@ -34004,6 +34004,8 @@ typedef struct {
     int cell_id;     /* act_classify_point() result for this trigger point's own position */
     float point[3];  /* the position it was registered at -- kept for the self-test below */
     float yaw;       /* (662) +0x0c of the DC's 0x24-byte SPAWN point: the facing on respawn */
+    int spawn;       /* (1936) +0x1c, API[565]'s 7th: 0 = marks the room only, nobody comes in here */
+    int sound;       /* (1936) +0x20, its 8th: the sound of a respawn (S27_HQ_3: a door), -1 none */
 } AsbRoomTrigger;
 
 typedef struct {
@@ -34149,9 +34151,13 @@ static int asb_room_respawn(AsbRoom *room, int member)
     const int pick = room_spawn_pick(room->spawn_mask, room->trigger_count);
     Camera *cam = camera_get_active();
     int best = -1; float bd = -1.0f;
+    /* (1936) HH_RESPAWN_POINT_OLD=1 = any point, however near, without a sound */
+    static int pt_old = -1;
+    if (pt_old < 0) { const char *v = getenv("HH_RESPAWN_POINT_OLD"); pt_old = v && v[0] == '1'; }
     for (int j = 0; j < room->trigger_count; j++) {
         /* Die Zellenpruefung des ROM ist hier nicht entscheidbar: -1. */
         if (!room_spawn_eligible(room->spawn_mode, -1)) continue;
+        if (!pt_old && !room->triggers[j].spawn) continue;              /* 0x8c06eab0 */
         if (pick >= 0) {
             /* FUN_8c06e9b0: `if (index <= waehler || noch keiner) nimm ihn`. */
             if (j <= pick || best < 0) best = j;
@@ -34159,7 +34165,9 @@ static int asb_room_respawn(AsbRoom *room, int member)
         }
         const float *p = room->triggers[j].point;
         float d = 0.0f;
-        if (cam) { float dx = p[0]-cam->pos[0], dz = p[2]-cam->pos[2]; d = dx*dx + dz*dz; }
+        if (cam) { float dx = p[0]-cam->pos[0], dz = p[2]-cam->pos[2]; d = dx*dx + dz*dz;
+                   if (!pt_old) { float dy = p[1]-cam->pos[1]; d += dy*dy; } }
+        if (!pt_old && !(d > 40000.0f)) continue;                       /* 0x8c06ebb0: 200 from the eye */
         if (best < 0 || d > bd) { bd = d; best = j; }
     }
     if (best < 0) return 0;
@@ -34212,6 +34220,13 @@ static int asb_room_respawn(AsbRoom *room, int member)
     room->enemy_dormant[member] = 1;                 /* back in play (enemy+0x4c5c = 0) */
     if (!reserve) hud_radar_blip_add_object(e->object, handle);   /* the reserve still has API[417]'s */
     room->respawns++;
+    if (!pt_old) {   /* (1936) 0x8c06ec5c..0x8c06ec70: the sound is the LAST scanned point's, at the chosen one */
+        const char *sn = asb_sound_name(room->triggers[room->trigger_count - 1].sound);
+        if (room->triggers[room->trigger_count - 1].sound != -1 && sn) {
+            int sh = pos_audio_emitter_start(sn, t->point[0], t->point[1], t->point[2], 0.0f, 1000.0f, 0.3f, 0, 1);
+            fprintf(stderr, "[asb] respawn sound '%s'%s\n", sn, sh >= 0 ? "" : " (not in this archive)");
+        }
+    }
     fprintf(stderr, "[asb] room %d respawns enemy %d at spawn point %d (%.0f, %.0f, %.0f), placed at y %.0f, "
                     "budget left %d (FUN_8c06e9b0)\n", room->id, idx, best,
             t->point[0], t->point[1], t->point[2], o->pos[1], room->budget - 1);
@@ -34467,7 +34482,6 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
     float pop6 = asb_pop_float(s);  /* floatC -> point[1]  (Y, see above) */
     float pop7 = asb_pop_float(s);  /* floatB -> point[0]  (X) */
     int   room_id = asb_pop_int(s);
-    (void)pop1; (void)pop2;
 
     int grid_index = pop3;
     float point[3] = { pop7, pop6, pop5 };
@@ -34526,6 +34540,7 @@ static void api_565(asb_script_t *s)   /* [565] FUN_8c029ff4  register_room_trig
     t->point[1] = point[1];
     t->point[2] = point[2];
     t->yaw = pop4 * (float)M_PI / 180.0f;   /* +0x0c, degrees like every scripted facing */
+    t->spawn = pop2 != 0; t->sound = pop1;  /* (1936) */
     g_asb_room_selftest_done = 0;      /* new data -- re-check on the next frame */
     fprintf(stderr, "[asb] register_room_trigger_point: room %d <- grid[%d] cell=%d\n",
             room_id, grid_index, cell_id);
@@ -35315,6 +35330,9 @@ static void asb_kill_enemy_probe(void)
     while (*q) {
         int at, idx, n = 0;
         if (sscanf(q, "%d:%d%n", &at, &idx, &n) != 2) break;
+        if (at == tick && idx == -1 && g_asb_current_room)          /* -1: one of the current room's */
+            for (int m = 0; m < g_asb_current_room->enemy_count; m++)
+                if (g_asb_current_room->enemy_dormant[m]) { idx = asb_enemy_index_of_handle(g_asb_current_room->enemy_slot[m]); break; }
         if (at == tick && idx >= 0 && idx < g_enemy_spawn_count) asb_enemy_die(idx, 0);
         q += n; if (*q == ',') q++;
     }

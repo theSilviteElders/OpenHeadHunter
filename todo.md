@@ -81464,3 +81464,13 @@ Punkt 4 (Tod) ist (1858).
   - API[22] (6×) zeigt ihn wieder an, API[154] (3×) setzt die Länge seines Schattens (HQ_4: aus).
 - **Gemessen:** S27_HQ_1 (`HH_FIRE_EVENT=0x9:10,0x9:8`): (−13097, 0, −1518); 7 Klänge an Jack; HQ_4: Schatten aus.
 - **Werkzeug** `tools/feste_griffe.py`: Argumente, die meist aus Variablen kommen und selten fest dastehen. Findet (1934) wieder; die übrigen Treffer (API[250], [28], [44]) sind Türnummern, DYNO-Kennungen und Ereigniswerte, die der Port kennt.
+
+## (1936) Nachsetzen von Gegnern: gesperrte Punkte, Mindestabstand, Klang (`FUN_8c06e9b0`)
+
+- **ROM:** API[565] legt je Punkt zwei Felder an, die der Port verwarf:
+  - `+0x1c` (7. Argument): 0 = der Punkt kennzeichnet nur den Raum, dort kommt niemand herein (0x8c06eab0). 15 Punkte, u. a. S22_GS, SXX_SHIP_CARGO, SXX_SHIP_MAIN_F2.
+  - `+0x20` (8. Argument): Klang beim Nachsetzen, −1 = keiner (0x8c06ec5c, Pegel 0,3, Reichweite 1000). Nur S27_HQ_3: `HQ\DoorOpenIntWood`. Das ROM nimmt den Klang des zuletzt geprüften Punkts, nicht des gewählten.
+- **Auswahl:** Abstand zur Kamera räumlich, und nur Punkte weiter als 200 (0x8c06ebb0). Der Port maß waagrecht und ohne Mindestabstand.
+- **Gebaut**, `HH_RESPAWN_POINT_OLD=1` = alt. Sind alle Punkte gesperrt oder zu nah, wartet der Raum wie im ROM weiter.
+- **Gemessen:** S27_HQ_3 Raum 11 (`HH_KILL_ENEMY=150:-1`, neu: −1 = ein Mitglied des aktuellen Raums): Wache kommt an Punkt 0 nach, mit Türklang; alt ohne. Kanäle Raum 41 unverändert. Eine Sperre oder der Mindestabstand hat in keinem Lauf gegriffen.
+- Zellenfilter Modus 1/2 kommt im Bestand nicht vor.

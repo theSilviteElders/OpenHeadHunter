@@ -128,7 +128,9 @@ static inline int seq_is_handle(int h) { return h >= SEQ_HANDLE_BASE; }
 void seq_tick(float dt);
 
 /* Alles anhalten -- beim Levelwechsel, wie die Emitter selbst. */
-void seq_reset(void);
+void seq_reset(void);                      /* (1934) spares the level file's own */
+void seq_level_clear(void);                /* before a level file is read: all */
+void seq_set_level(int handle, float pitch, int start);
 
 /* Wie viele Sequenzen gerade laufen, und wie viele seit dem Zuruecksetzen
  * gestartet wurden -- die beiden Messwerte. */

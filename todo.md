@@ -81437,3 +81437,18 @@ Punkt 4 (Tod) ist (1858).
 - **Nicht gebaut:** Bei abhebendem Rad bringt das ROM den Schritt (mit Höhenanteil) auf die Länge v; der Port behält den waagrechten Schritt.
 - **Hausecke S14_FA (1931):** Der Radkreis berührt die 78 hohe Kante, bevor die Radmitte sie erreicht; `FUN_8c0f9058` hebt ihn dann genauso. Nach dem ROM-Code also kein Portfehler.
 - **Spähen (1930), geklärt:** Das ROM schreibt `+0x328` beim Spähen je Takt aus dem Spähweg (0x8c104818, 0x8c104b0c). Der Port macht dasselbe.
+
+## (1934) Levelklänge (WSND): Sequenzen, feste Nummern, Startflagge, Tonhöhe
+
+- **Gefunden** in den eigenen Logs: 125-mal „no ADP for 'Mall\driploop1.seq'“.
+- **ROM** (Leser `FUN_8c0bc45c`): Endung `.wav` = Sample (`FUN_8c0d4294`), `.seq` = Sequenz (`FUN_8c0d468a`). Nach den drei Floats folgen Tonhöhe in Cent (`FUN_8c0d6e94`), Schicht, Schleife, Startflagge (1 = `FUN_8c0d4a32`, 0 = wartet) und Ort.
+- **Nummern:** Eintrag i der Datei ist Platz i im Klangvorrat. Die Skripte sprechen ihn mit dieser festen Zahl an (API[369] an, [375] aus, [379] blenden): Garage 91/92/93 = Hupe/Alarm/Radio, Leila 6/7 = Tür auf/zu, Laboraufzug 18 = Lüfter.
+- **Vorher im Port:**
+  - alle 33 `.seq`-Klänge stumm: Bombenticken in vier Mall-Leveln, Telefon in der Mall, Leilas Telefon, Labormonitor, Tropfen;
+  - 8 wartende Klänge liefen dauernd, darunter Autohupe und Alarmanlage (Reichweite 8000/5000);
+  - jeder fehlende Eintrag verschob die Nummern dahinter; Tonhöhe (22 Einträge) und Schicht ignoriert.
+- **Gebaut:** `pos_audio_add_level_sound()`; Sequenzen und fehlende Dateien belegen ihren Platz. `seq_reset()` schont Levelsequenzen, `seq_level_clear()` räumt sie vor dem nächsten Level. `HH_WSND_OLD=1` = alt, `HH_WSND_TRACE=1` druckt die Einträge.
+- **Gemessen:** Garage 95 Einträge, 91/92 warten, 93 läuft, Bombe tickt; Kanäle: Tropfen laufen; Leila: 6 und 7 starten erst auf API[369]. Nicht angehört.
+- **Einheit berichtigt:** Das Tonhöhenfeld `+0x3a` zählt Cent, nicht 1/1024 Oktave ((820)/(821)): Motorklang rechnet mit 1200/log10(2), Doppler mit ±1200 auf dasselbe Feld. Schüsse und `.SEQ`-Schritte angepasst.
+- **Werkzeug** `tools/abschnittsluecken.py`: nie zitierte Abschnitte in großen ROM-Funktionen. Eine Lücke ist nur ein Hinweis: Adam 2 (`FUN_8c060018`), Gegnergang (`FUN_8c062290`) und Zielwechsel (`FUN_8c10e0c0`) sind gebaut oder wirkungslos.
+- **Zufallsläufe** (Saaten 1301–1304): 23 bisher nie so geprüfte Level auf beiden Discs mit Treffern ohne Meldung.

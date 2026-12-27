@@ -103,6 +103,8 @@ typedef struct {
     int      world;         /* raeumlich oder nicht (Typ 9/10) */
     int      layer;         /* satz+0x4a, -1 = der Klangmodus beim Start */
     float    vol_a;         /* satz+0x24; `gain` ist satz+0x28 */
+    int      level;         /* (1934) from the level file (WSND) */
+    float    pitch;         /* its own factor, 0 = none */
 } SeqVoice;
 
 static SeqVoice s_voices[SEQ_MAX_PLAYING];
@@ -117,13 +119,29 @@ int seq_active_count(void)
 
 int seq_started_count(void) { return s_started; }
 
-void seq_reset(void)
+static SeqVoice *voice_of(int handle);
+static void seq_drop(int level_too)
 {
-    for (int i = 0; i < SEQ_MAX_PLAYING; i++)
-        if (s_voices[i].active && s_voices[i].handle >= 0)
-            pos_audio_emitter_free(s_voices[i].handle);
-    memset(s_voices, 0, sizeof(s_voices));
+    for (int i = 0; i < SEQ_MAX_PLAYING; i++) {
+        SeqVoice *v = &s_voices[i];
+        if (v->active && v->level && !level_too) continue;
+        if (v->active && v->handle >= 0) pos_audio_emitter_free(v->handle);
+        memset(v, 0, sizeof *v);
+    }
     s_started = 0;
+}
+/* (1934) The script tables are reset AFTER the level file is read: its own
+ * sequences stay; seq_level_clear() drops them before the next file. */
+void seq_reset(void)       { seq_drop(0); }
+void seq_level_clear(void) { seq_drop(1); }
+/* A level sequence.  `start`: it plays from the next tick on -- not now, while the
+ * file is read, or its first sample would take a numbered slot. */
+void seq_set_level(int handle, float pitch, int start)
+{
+    SeqVoice *v = voice_of(handle);
+    if (!v) return;
+    v->level = 1; v->pitch = pitch;
+    if (start) { v->playing = 1; v->step = -1; v->remain = 0.0f; }
 }
 
 /* Den Schritt `v->step` anwerfen. Ein Schritt ohne aufloesbares Sample ist
@@ -144,9 +162,9 @@ static void seq_begin_step(SeqVoice *v)
      * "spielt nichts, weil die Datei in einem anderen Archiv liegt". */
     /* (821) Der Pitch des Schritts (Byte 6, +1..+3 im Korpus): ohne
      * Flagge 2 schreibt FUN_8c0d5204 ihn ins Pitch-Feld +0x3a des
-     * Exemplars. Einheit wie (820) erschlossen: 1/1024 Oktave. */
-    if (v->handle >= 0 && (int16_t)e->pitch != 0)
-        pos_audio_emitter_set_pitch(v->handle, powf(2.0f, (float)(int16_t)e->pitch / 1024.0f));
+     * Exemplars. (1934) Einheit Cent, wie FUN_8c0d6e94 (Motor, Doppler). */
+    if (v->handle >= 0 && ((int16_t)e->pitch != 0 || (v->pitch > 0.0f && v->pitch != 1.0f)))
+        pos_audio_emitter_set_pitch(v->handle, powf(2.0f, (float)(int16_t)e->pitch / 1200.0f) * (v->pitch > 0.0f ? v->pitch : 1.0f));
     if (v->handle < 0)
         fprintf(stderr, "[seq] Schritt %d: '%s' nicht aufloesbar\n",
                 v->step, e->sample);

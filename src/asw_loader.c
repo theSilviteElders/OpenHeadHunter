@@ -3793,7 +3793,11 @@ int asw_load(const char *path, ObjectManager *mgr)
                 memcpy(&wy,       data + offset + 32, 4);
                 memcpy(&wz,       data + offset + 36, 4);
                 offset += 40;
-                pos_audio_add_source(wsnd_name, wx, wy, wz, ref_dist, max_dist, gain, 1);
+                int32_t cents, layer, loop, start;            /* (1934) */
+                memcpy(&cents, data + offset - 28, 4); memcpy(&layer, data + offset - 24, 4);
+                memcpy(&loop,  data + offset - 20, 4); memcpy(&start, data + offset - 16, 4);
+                pos_audio_add_level_sound(wsnd_name, wx, wy, wz, ref_dist, max_dist, gain,
+                                          cents, layer, loop != 0, start != 0);
             }
             break;
         }

@@ -26681,7 +26681,7 @@ static void api_369(asb_script_t *s)   /* [369] FUN_8c027818  start_sound_emitte
      * same way: DSO_SPIDER starts the walk loop on spawn and on a kill calls
      * 369(IGNITE), 369(smallexp) next to 375(loop). The earlier comment here
      * took rec+0x41 for "already stopped". */
-    int h = asb_pop_int(s);
+    int h = pos_audio_level_handle(asb_pop_int(s));
     if (emit_start_old()) { if (seq_is_handle(h)) seq_stop(h); else pos_audio_emitter_stop(h); return; }
     if (seq_is_handle(h)) seq_play(h);
     else                  pos_audio_emitter_play(h);
@@ -26925,7 +26925,7 @@ static void api_375(asb_script_t *s)   /* [375] FUN_8c027840  stop_sound_emitter
      * correctly -- label-only fix).
      *
      * (1782) The slot stays: a later API[369] plays it again. */
-    {   int h = asb_pop_int(s);
+    {   int h = pos_audio_level_handle(asb_pop_int(s));
         if (seq_is_handle(h)) seq_stop(h);
         else if (emit_start_old()) pos_audio_emitter_free(h);
         else                  pos_audio_emitter_stop(h); }

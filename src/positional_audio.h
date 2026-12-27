@@ -23,6 +23,10 @@ void pos_audio_update_listener(float x,  float y,  float z,
    ref_dist   — inner radius (full volume), max_dist — outer radius (silent).
    gain       — overall volume scale.
    loop       — non-zero for looping sources. */
+/* (1934) one WSND entry of the level file; entry i = slot i, the number scripts use */
+void pos_audio_add_level_sound(const char *name, float x, float y, float z, float ref_dist, float max_dist,
+                               float gain, int cents, int layer, int loop, int start);
+int  pos_audio_level_handle(int h);          /* slot -> its sequence, if it is one */
 void pos_audio_add_source(const char *wsnd_name,
                            float x, float y, float z,
                            float ref_dist, float max_dist, float gain,

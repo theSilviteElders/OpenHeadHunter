@@ -878,6 +878,7 @@ void pos_audio_set_volume(int handle, int mode, float value)
  * verworfen und gezaehlt. */
 void pos_audio_volume_ramp(int handle, float target, int steps, int mode)
 {
+    handle = pos_audio_level_handle(handle);
     if (steps <= 0) { pos_audio_set_volume(handle, mode, target); s_ramp_immediate++; return; }
 
     int i;
@@ -1143,8 +1144,54 @@ int pos_audio_ramp_selftest(const char *tag, float target, int steps)
     return 0;
 }
 
+/* (1934) The level's own sounds, WSND, reader FUN_8c0bc45c: entry i of the file is
+ * slot i of the pool, and the scripts name it by that number (API[369]/[375]/[379]:
+ * the garage's car horn is 91, Leila's door 6 and 7).  ".wav" = a sample
+ * (FUN_8c0d4294), ".seq" = a sequence (FUN_8c0d468a), 0x8c0bc6c8 / 0x8c0bc76c; then
+ * the pitch in cents (FUN_8c0d6e94), the layer, loop, and whether it starts by
+ * itself (FUN_8c0d4a32) or waits (FUN_8c0d4b9c).  The port knew samples only and
+ * started every one.  HH_WSND_OLD=1 = alt. */
+static int s_level_seq[MAX_POS_SOURCES];      /* 0 = none, else the sequence handle */
+int pos_audio_level_handle(int h) { return h >= 0 && h < MAX_POS_SOURCES && s_level_seq[h] ? s_level_seq[h] : h; }
+void pos_audio_add_level_sound(const char *name, float x, float y, float z, float ref_dist, float max_dist,
+                               float gain, int cents, int layer, int loop, int start)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_WSND_OLD"); old = e && e[0] == '1'; }
+    if (old) { pos_audio_add_source(name, x, y, z, ref_dist, max_dist, gain, 1); return; }
+    if (!s_enabled) return;
+    size_t n = strlen(name);
+    int slot = -1, seq = 0; float pitch = powf(2.0f, (float)cents / 1200.0f);
+    if (n > 4 && !strcasecmp(name + n - 4, ".seq")) {
+        char path[320]; SeqSound q;
+        snprintf(path, sizeof path, "HEADHUNTER\\SAMPLES\\%.*s.SEQ", (int)(n - 4), name);
+        if (seq_load(path, &q) && q.entry_count > 0) {
+            seq = seq_create(&q, x, y, z, ref_dist, max_dist, gain, loop, 1, layer);
+            if (seq >= 0) seq_set_level(seq, pitch, start); else seq = 0;
+        }
+    } else slot = start_source(name, x, y, z, ref_dist, max_dist, gain, loop, 1, 0, 1);
+    if (slot < 0) {                           /* keep the numbers: a slot without a buffer */
+        if ((slot = claim_slot()) < 0) return;
+        PosSource *ps = &s_sources[slot];
+        memset(ps, 0, sizeof *ps);
+        alGenSources(1, &ps->src);
+        ps->in_use = ps->held = ps->stopped = 1; ps->owner = -1;
+        snprintf(ps->name, sizeof ps->name, "%s", name);
+    } else {
+        s_sources[slot].layer = layer;
+        if (cents) pos_audio_emitter_set_pitch(slot, pitch);
+        if (start) pos_audio_emitter_play(slot);
+    }
+    s_level_seq[slot] = seq;
+    if (getenv("HH_WSND_TRACE"))
+        fprintf(stderr, "[wsnd] %d '%s'%s%s%s, %d cent, Schicht %d\n", slot, name, seq ? " Sequenz" : "",
+                loop ? " Schleife" : "", start ? " laeuft" : " wartet", cents, layer);
+}
+
 void pos_audio_clear_sources(void)
 {
+    memset(s_level_seq, 0, sizeof s_level_seq);
+    seq_level_clear();
     s_snd_mode = 0;   /* (1351) FUN_8c0954b4, the level start: FUN_8c0d7918(0) */
     if (!s_context) return;
     for (int i = 0; i < MAX_POS_SOURCES; i++) {

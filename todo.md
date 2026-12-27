@@ -81317,3 +81317,10 @@ Punkt 4 (Tod) ist (1858).
 - **Kein Fehler:** `LEILA_OFFICE`: das Skript versetzt Jack nach der Ankunft per API[254] auf (18930, −350, −42820).
 - **`MALL_STAIRS_B` → `MALL_SF_B`** (3250, 1300, 24550) hat keinen Boden; die Ausweichregel (1417) setzt Jack auf (4094, 20458). Der Treppeneingang von `MALL_SF` liegt bei (4120, 20410), also passend.
 - „NEUES ZIEL“ mit zentrierter Beschriftung (offen aus (1911)) im Bild gesehen: S14_AP_OUT.
+
+## (1923) Zufallstasten durch alle Fußlevel; Spielstand-Rundreise
+
+- **Werkzeug:** `tools/zufallstasten.sh` (Levelfolge, Saat; meldet, was Helden- und Gegnerwache auffällt).
+- **Zufallstasten:** je 800–900 Bilder in 20 Fußleveln von Disc 1 (Saaten 901, 902) und 21 von Disc 2 (903, 904): kein Tod durch Sturz, kein hängender Clip.
+- **Fehlalarme der Wache behoben:** Sie verglich über den Levelwechsel hinweg (jetzt 5 Bilder Pause) und hielt `EXPLOSION_BACK` für einen Sprung. Der Clip selbst trägt 99 Einheiten in den ersten drei Bildern (gemessen 57 + 42), Jack fliegt also richtig.
+- **Spielstand:** Slot 1 schreiben, zwei bis drei andere Level, laden, Slot 2 schreiben; Dateien verglichen für Bank, Leilas Büro und Angela auf dem Schiff. Unterschied nur der Blickwinkel in der letzten Stelle (−89,9999 statt −90). Eine Kartenflagge (0x99/4) bei Angela kam vom Laden mitten im Level, das es im Spiel nicht gibt (dort nur aus dem Hauptmenü).

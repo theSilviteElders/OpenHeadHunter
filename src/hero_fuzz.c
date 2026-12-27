@@ -89,6 +89,8 @@ static int lasting(int k, int cond, int limit)
     return n[k] == limit;
 }
 
+static int s_settle;      /* (1923) pictures after a level start in which he is still being placed */
+
 void hero_watch_tick(const GameObject *h, int sim)
 {
     static int on = -1;
@@ -99,6 +101,7 @@ void hero_watch_tick(const GameObject *h, int sim)
     int free_play = sim && !bike_active() && !acm_play_active() && !player_death_active() && !hero_action_active();
     static const GameObject *ph = NULL;
     if (h != ph) { ph = h; have = 0; loops = 0; }          /* another level */
+    if (s_settle > 0) { s_settle--; have = 0; loops = 0; return; }
     if (!free_play) { have = 0; loops = 0; return; }
     unsigned f = (unsigned)kmyGetFrameCount();
     int gait = !strncasecmp(c, "STAND", 5) || !strncasecmp(c, "WALK", 4) || !strncasecmp(c, "RUN", 3) || !strncasecmp(c, "STRAFE", 6) ||
@@ -109,7 +112,8 @@ void hero_watch_tick(const GameObject *h, int sim)
         }
         if (h->anim_clip != pclip) loops = 0;
         float dx = h->pos[0] - px, dz = h->pos[2] - pz, d = sqrtf(dx * dx + dz * dz);
-        if (!(d < 40.0f)) { fprintf(stderr, "[wache] Bild %u: Ortssprung %.0f\n", f, d); state_line(h, c); }
+        /* EXPLOSION_FRONT/_BACK: 99 units in the clip's first three frames (57 + 42) */
+        if (!(d < (strncasecmp(c, "EXPLOSION_", 10) ? 40.0f : 70.0f))) { fprintf(stderr, "[wache] Bild %u: Ortssprung %.0f\n", f, d); state_line(h, c); }
         if (fabsf(h->pos[1] - py) > 60.0f) { fprintf(stderr, "[wache] Bild %u: Hoehensprung %.0f\n", f, h->pos[1] - py); state_line(h, c); }
         float dy = fabsf(remainderf(h->rot[1] - pyaw, 6.2831853f)) * 57.29578f;
         if (dy > 45.0f) { fprintf(stderr, "[wache] Bild %u: Drehsprung %.0f Grad\n", f, dy); state_line(h, c); }
@@ -151,7 +155,7 @@ static void ew_say(int i, const EnemyWatch *w, const GameObject *o, const char *
 }
 
 static EnemyWatch ew[EW_MAX];
-void enemy_watch_reset(void) { memset(ew, 0, sizeof ew); }     /* the next level reuses the slots */
+void enemy_watch_reset(void) { s_settle = 5; memset(ew, 0, sizeof ew); }     /* the next level reuses the slots */
 
 void enemy_watch_tick(int sim)
 {

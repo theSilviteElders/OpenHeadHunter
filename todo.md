@@ -81521,3 +81521,20 @@ Punkt 4 (Tod) ist (1858).
 - **Ausweichen vor Kameraden** (Ziel 15, 0x8c05db32): rand(0, 3), der Port nahm drei Werte. Der kurze Schritt wird jetzt in 3 von 4 statt 2 von 3 Fällen erzwungen.
 - **28 weitere Stellen** in der Gegner-KI, dazu Streuung, Querschläger und Schulterblick, nutzten `rand()` der C-Bibliothek. Grenzen dort waren richtig; sie ziehen jetzt aus der ROM-Folge (`dc_rng.c`), die jedes Level neu setzt.
 - **Regression:** sieben Kampflevel beider Discs ohne Meldung.
+
+## (1942) Notbremsen beim Gegnergang zählen Takte statt Bilder
+
+- `patrol_stuck` und `stuck_frames` zählten gezeichnete Bilder gegen `2 * video_tick_rate()`. Bei `max_fps=30` waren das die gemeinten zwei Sekunden, bei 60 Bildern/s eine, ohne Bildgrenze noch weniger. Jetzt `asb_ai_ticks()`.
+
+## (1943) Gladiator, Adam 1 und Adam 3 liefen zu schnell und stürmten mit dem Gehclip
+
+- **Gefunden** mit der Gegnerwache bei 30 Bildern/s: „Ortssprung (92)“ in SXX_AQ_MAIN. Bei 60 Bildern/s ist der Satz halb so groß und blieb unter der Meldeschwelle von 60.
+- **Fehler 1:** Die drei Bosse geben ihr Tempo schon in Einheiten je Sekunde an; `asb_enemy_step_towards()` nahm noch einmal Cliptempo / 140 dazu.
+- **Fehler 2:** Derselbe Schritt schaltete auf `WALK` zurück, sobald der Boss lief. Nach einem Bild `RUN` stürmte der Gladiator mit Gehbewegung.
+- **ROM, Gladiator** (Gangcode vor `FUN_8c069c40`): Gang 108/120 Zyklen je Sekunde (0x8c06947c), Lauf 204/120 (0x8c0696b4), Clips 1 und 2. Sturm = Tempo 1,5, also halber Laufanteil. Erst über 1,5 gilt die schnelle Drehung.
+- **Gebaut:** Gladiator in `k_boss_gait`; `HH_BOSS_STEP_OLD=1` = alt.
+- **Gemessen** (30 Bilder/s, u/s, alt → neu):
+  - Gladiator: Gang 219 → 168; Sturm ein Bild lang 2760, dann 778 im Gehclip → 374 mit Laufanteil 0,5. Ortssprünge 7 → 0.
+  - Adam 3: bis 647 → 324 (der Wert aus (1725)).
+  - Adam 1: Gang bis 560 → 325. Seinen Lauf (Ziel 32) habe ich nicht gesehen.
+- **Offen:** Das ROM mischt beim Gladiator den verwundeten Gang ein (Clip 14, 84/120, Gewicht aus Feld +0x8c). Nicht gebaut.

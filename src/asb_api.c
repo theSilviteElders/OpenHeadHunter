@@ -12166,15 +12166,23 @@ static const float k_gait_rate[3] = { 90.0f / 120.0f, 146.0f / 120.0f, 212.5f / 
 /* (1853) the bosses the same way, .AAD rows 1 (walk) and 6 (run), no weapon walk:
  * Greywolf 174 / 240 (0x8c06a89c, 0x8c06ac1c), Ramirez 108 / 204 (0x8c06d708,
  * 0x8c06d7f4), Adam2 92.8 (0x8c05f8c0).  HH_BOSS_RATE=0 = alt (their clips' fps).
- * Gladiator, Adam1 and Adam3 have their own code. */
-static const struct { int walk, run; float rate[3]; } k_boss_gait[3] = {
+ * (1943) Gladiator 108 / 204 (0x8c06947c, 0x8c0696b4), his run is row 2.
+ * Adam1 and Adam3 have their own code. */
+static int asb_boss_step_old(void)   /* (1943) HH_BOSS_STEP_OLD=1 = alt */
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_BOSS_STEP_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+static const struct { int walk, run; float rate[3]; } k_boss_gait[4] = {
     { 1, 6, { 174.0f / 120.0f, 0.0f, 240.0f / 120.0f } }, { 1, 6, { 108.0f / 120.0f, 0.0f, 204.0f / 120.0f } },
-    { 1, -1, { 92.8f / 120.0f, 0.0f, 0.0f } } };
+    { 1, -1, { 92.8f / 120.0f, 0.0f, 0.0f } }, { 1, 2, { 108.0f / 120.0f, 0.0f, 204.0f / 120.0f } } };
 static int asb_boss_gait_row(const AsbEnemySpawn *e)
 {
     static int on = -1;
     if (on < 0) { const char *v = getenv("HH_BOSS_RATE"); on = !(v && v[0] == '0'); }
-    return !on ? -1 : e->behaviour == 1 ? 0 : e->behaviour == 2 ? 1 : e->behaviour == 5 ? 2 : -1;
+    return !on ? -1 : e->behaviour == 1 ? 0 : e->behaviour == 2 ? 1 : e->behaviour == 5 ? 2 :
+           e->behaviour == 3 && !asb_boss_step_old() ? 3 : -1;
 }
 static float asb_gait_rate(const AsbEnemySpawn *e, int k)
 {
@@ -12247,7 +12255,7 @@ static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
     }
     int b = asb_enemy_gait_base(e, o);
     float t = 0.0f;
-    if (b == 2) t = 0.55f;
+    if (b == 2) t = e->behaviour == 3 ? 0.5f : 0.55f;     /* intent 1.55; the gladiator's charge 1.5 (0x8c01be5e) */
     else if (b >= 0 && (unsigned)kmyGetFrameCount() - e->gait_patrol_fr <= 2u) t = 0.15f;
     if (e->gait_wr > t) {                                /* 0x8c0fba9c / 0x8c0fbb3e */
         float k = 0.3f * ticks; if (k > 1.0f) k = 1.0f;
@@ -12788,7 +12796,7 @@ static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
     }
     float sc = 0.07f, deg = 8.0f;                       /* walk, record+0x38/0x3c */
     int set = 0;
-    if (e->walking == 2 || e->run) set = 1;             /* run, +0x40/+0x44 */
+    if ((e->walking == 2 || e->run) && (e->behaviour != 3 || asb_boss_step_old())) set = 1;   /* only above 1.5 */             /* run, +0x40/+0x44 */
     if (!e->walking && (e->sees_player || e->weapon_ready)) { sc = 0.3f; deg = 33.0f; set = -1; }
     else if (set == 1) { sc = 0.3f; deg = 13.0f; }
     if (set >= 0 && e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
@@ -13459,6 +13467,11 @@ static int asb_enemy_gladiator_tick(int i, AsbEnemySpawn *e, GameObject *o, Game
                          fprintf(stderr, "[glad] Tempo aus den Wurzelspuren: WALK %.0f, RUN %.0f /s\n", vw, vr); }
         int run = (goal == 39);
         float speed = run ? vr : vw;
+        if (!asb_boss_step_old()) {                      /* (1943) the mix's own speed; a RUN step must not fall back to WALK */
+            float g = asb_enemy_gait_speed(e, o);
+            speed = g > 0.0f ? g : vw;
+            e->run = run;
+        }
         float eye[3] = { o->pos[0], o->pos[1] + 50.0f, o->pos[2] };   /* +0x5c, y - 50 bei y-unten */
         float hp_[3] = { pl->pos[0], pl->pos[1] + (hero_crouch_active() ? 40.6f : 67.6f), pl->pos[2] };   /* (1856) 0x8c01bd2a: hip, standing - 30 */
         int clear = asb_shot_line_clear(eye, hp_);
@@ -13742,6 +13755,7 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         float v1 = asb_adam1_speed(e, o, 1, 151.2f / 120.0f), v2 = asb_adam1_speed(e, o, 2, 204.0f / 120.0f);
         float v = w > 1.0f ? v1 + (v2 - v1) * (w - 1.0f) : v1;
         static int said; if (!said) { said = 1; fprintf(stderr, "[adam1] WALK %.0f, RUN %.0f /s\n", v1, v2); }
+        if (!asb_boss_step_old()) e->run = w > 1.0f;     /* (1943) else the step puts WALK back */
         /* both ends 20 over the FLOOR (FUN_8c077d9c): a low barrier sends him round */
         float eye[3] = { o->pos[0], asb_adam1_floor(pl->pos[1], o->pos) + 20.0f, o->pos[2] };
         float hp_[3] = { pl->pos[0], asb_adam1_floor(pl->pos[1], pl->pos) + 20.0f, pl->pos[2] };
@@ -13995,7 +14009,7 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
         e->patrol_best = d; e->patrol_best_node = e->patrol_node; e->patrol_stuck = 0;
     } else if (d < e->patrol_best - 20.0f) {
         e->patrol_best = d; e->patrol_stuck = 0;
-    } else if (++e->patrol_stuck >= 2 * video_tick_rate()) {
+    } else if ((e->patrol_stuck += asb_ai_ticks()) >= 2 * video_tick_rate()) {   /* (1942) ticks, it counted drawn frames */
         stuck = 1; e->patrol_best = 0.0f; e->patrol_stuck = 0;
         /* (1702) PORT: the skip sent him on to points behind the wall, off the
          * graph, until he was wedged for good; sliding without progress turns
@@ -15418,7 +15432,7 @@ static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float t
         e->stuck_best_tgt[0] = tgt[0]; e->stuck_best_tgt[2] = tgt[2];
     }
     if (d < e->stuck_best - 20.0f) { e->stuck_best = d; e->stuck_frames = 0; }
-    else if (++e->stuck_frames >= 2 * video_tick_rate()) {
+    else if ((e->stuck_frames += asb_ai_ticks()) >= 2 * video_tick_rate()) {     /* (1942) ticks, it counted drawn frames */
         e->stuck_frames = 0; e->stuck_best = 0.0f; asb_enemy_set_walk(e, o, 0);
         e->fail_frames = 10 * video_tick_rate();
         e->fail_tgt[0] = tgt[0]; e->fail_tgt[2] = tgt[2];
@@ -15432,6 +15446,9 @@ static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float t
     float gait = asb_enemy_gait_speed(e, o);                  /* (1108) */
     float step = (gait > 0.0f ? gait * (speed / ENEMY_WALK_SPEED)
                               : (e->run ? speed * 2.2f : speed)) * dt;    /* NORMAL_RUN covers ~2.2x the walk */
+    /* (1943) Gladiator, Adam1 and Adam3 hand over units per second already; the
+     * clip's speed came on top (the charge 92 units in one frame, 2760 / s). */
+    if ((e->behaviour == 3 || e->behaviour == 4 || e->behaviour == 6) && !asb_boss_step_old()) step = speed * dt;
     if (step > d) step = d;
     {   float ux, uz; asb_enemy_move_dir(e, d, tol, dx, dz, &ux, &uz);   /* (1116) */
         o->pos[0] += ux * step;

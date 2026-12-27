@@ -81420,5 +81420,6 @@ Punkt 4 (Tod) ist (1858).
 
 - **Fehler:** `draw()` in `licence_test.c` zählte die Abdunklung und die beiden pulsierenden Zeilen („neuer Rekord“, „Lizenz erteilt“) je Bild. `FUN_8c09346c` zählt sie in derselben Funktion wie `msg_delay` (`G_8c150e48`), das der Port schon je Takt führt.
 - **Gebaut:** alle drei je Takt. `HH_LICENCE_PULSE_OLD=1` = alt, `HH_LICENCE_TRACE=1` druckt die Abdunklung.
-- **Gemessen** (LICENCE_A02, `HH_LICENCE_TEST=100:c`): 14 Schritte in 26 Bildern, vorher 13. Die beiden Zeilen selbst sind nicht im Bild nachgezählt.
+- **Gemessen** (LICENCE_C01, Index 45, `HH_LICENCE_TEST=100:c`): 14 Schritte in 26 Bildern, vorher 13. Die beiden Zeilen selbst sind nicht im Bild nachgezählt.
 - **Geprüft:** Die Renn-Uhr zählt schon je Logiktakt.
+- **ASan:** bestandene Prüfung mit anschließendem Neustart (Index 45, `HH_LICENCE_TEST=60:c,160:a`) sauber.

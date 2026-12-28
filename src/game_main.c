@@ -3761,7 +3761,8 @@ static int level_scene_update(float dt)
             }
             /* (1926) the heavy hit keeps its clip; afterwards the gait clip is picked afresh */
             static int hit_had = 0;
-            int hit_owns = hero_hit_owns(player) || hero_grenade_busy() || hero_mine_busy();   /* (1927) states 12, 9/10, 2 */
+            int hit_owns = hero_hit_owns(player) || hero_grenade_busy() || hero_mine_busy()   /* (1927) states 12, 9/10, 2 */
+                           || (hero_stealth_owns() && !getenv("HH_STEALTH_CLIP_OLD"));   /* (1950) 4/5: begun while walking, the stop put STAND over the clip */
             if (!hit_owns && hit_had) wall_changed = 1;
             hit_had = hit_owns;
             /* (1858) dying (state 0xd) keeps DIE: a stop in the same frame put STAND over it */

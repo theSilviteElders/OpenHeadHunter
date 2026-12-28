@@ -81605,3 +81605,13 @@ Punkt 4 (Tod) ist (1858).
 - **Ursache:** `hero_turn_tank_tick()` aus (1947) folgte dem Kommentar in `hero_turn.h` („−1 = rechts“). Der war falsch: Jacks Linke ist (cos y, −sin y), rechts herum STEIGT die Gier. Kommentar berichtigt.
 - **Gemessen** (Index 11, Gier ab −80°, 30 Bilder): rechts ohne X → +3°, mit R + X → −12°; links ohne X → −163°, mit R + X und mit X allein → −148°. Gleiche Richtung.
 - **Lehre:** (1947) prüfte nur, DASS er sich dreht. Bei Drehungen immer gegen einen Lauf ohne die neue Taste vergleichen.
+
+## (1950) Nahkampf ohne Animation, wenn Jack beim Drücken noch läuft
+
+- **Meldung des Nutzers (2026-12-28):** beim Nahkampf keine Animation.
+- **Ursache:** Der Angriff hält Jack an ((1832)). Im nächsten Bild sieht die Clipwahl „läuft nicht mehr“ und legt `STAND` über `STEALTH_ATTACK`. Treffer, Tod und Ton liefen weiter. Beim Anschleichen läuft man fast immer noch; die Tests stellten Jack stehend hinter die Wache.
+- **Gebaut:** `hero_stealth_owns()` gehört zu den Zuständen, die ihren Clip behalten (`hit_owns`). Gilt auch für den Stoß (`PUSH_ENEMY`), er nutzt dieselbe Restzeit. `HH_STEALTH_CLIP_OLD=1` = alt.
+- **Gemessen** (Index 12, `HH_HERO_STEALTH_TEST=350 HH_STEALTH_BEHIND=2:75 HH_WALK_TEST=2600:3200`): alt Clip 112 → 0 nach einem Bild; neu 112 bis Bild 522, danach Laufen. Der Stoß ist nicht einzeln gemessen.
+- **Sonde:** `HH_LOCO_TRACE=1` meldet jetzt jeden Clipwechsel des Helden.
+- **Prüfung:** Zufallstasten 11/15/27.
+- **Feuertakt der Zielschützen** nach (1948) nachgemessen: weiter 1,21 s statt 1,00 s, also eigene Ursache.

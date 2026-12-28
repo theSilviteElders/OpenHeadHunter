@@ -26,7 +26,10 @@ void hero_trace_tick(const GameObject *hero, int sim)
         float dz = hero->pos[2] - g_last[2];
         jump = sqrtf(dx * dx + dy * dy + dz * dz);
     }
-    if ((g_frame % 60) == 0 || jump > JUMP_UNITS)
+    static int clip = -2;                       /* (1950) every change of his clip too */
+    int changed = hero->anim_clip != clip;
+    clip = hero->anim_clip;
+    if ((g_frame % 60) == 0 || jump > JUMP_UNITS || changed)
         fprintf(stderr, "[loco] Bild %4d: Held (%.0f, %.0f, %.0f) d=(%.0f, %.0f, %.0f)%s Clip %d\n",
                 g_frame, hero->pos[0], hero->pos[1], hero->pos[2],
                 g_frame > 0 ? hero->pos[0] - g_last[0] : 0.0f,

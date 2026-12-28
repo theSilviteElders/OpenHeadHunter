@@ -81542,3 +81542,16 @@ Punkt 4 (Tod) ist (1858).
 - **Fertiges Tempo** kennzeichnet der Aufrufer (`s_step_abs`), nicht die Klasse: Der allgemeine Laufcode benutzt dieselbe Schrittfunktion mit 140 als Richtwert.
 - **Nicht gebaut:** das schnellere Trippeln beim Drehen auf der Stelle (1,4-fache Rate, bei allen Bossen).
 - **Wachen:** Sprunggrenzen skalieren mit der Bildzeit. `HH_ENEMY_WATCH_TRACE=0` druckt jedes Bild.
+
+## (1944) Nach einer Szene: Kamera hinter Jack und Spielwinkel zurück; Tankstelle live gemessen (2026-12-28)
+
+- **Anlass:** Bild des Nutzers vom Original, S22_GS gleich nach `E2_Gasstation`, dazu die Kamera aus dem Flycast-Speicher (`fenster_20261228.film`): Auge (25204,9; 727,4; 13165,5), Drehung (0,302; −0,412), Brennweite 0x8c23fcb0 = 500 (65,24°, bestätigt (1706)), Jacks Gier 2,793.
+- **Fehler 1, Kamera seitlich:** `FUN_8c0ff994` (Lageschlüssel des Helden) ruft `FUN_8c0339e4(0, *0x8c2051f0)`, also die Verfolgerkamera neu hinter Jack. Der Port ließ den Anker am alten Platz: Auge (25484, 727, 13411), Drehung −1,85, dauerhaft. Jetzt `camera_script_init_behind()` mit Jacks Kurs vor der Szene. Gemessen: Auge (25209, 727, 13165), Drehung (0,30; −0,38). `HH_ACM_CHASE_OLD=1` = alt.
+- **Fehler 2, Bild 1,5-fach vergrößert:** `acm_apply_fov()` schreibt nur `cam->proj`; die Spielschleife vergleicht `cam->fov_y` und sah keine Änderung. Der Szenenwinkel (hier 45°) blieb nach jeder Szene mit eigenem Winkel stehen. Jetzt stellt `acm_play_stop()` die Matrix zurück. `HH_ACM_FOV_KEEP=1` = alt.
+- **Bild:** `docs/tankstelle_kamera_1944.png` (links Original, rechts Port).
+- **(1662) geschlossen:** Vom selben Standort ist die Spiegelschrift im Schaufenster gleich blass. Der frühere Unterschied kam vom anderen Blickpunkt.
+- **(1399)/(1438)/(1531) geschlossen:** Im Original bleibt der Alarm in der Szene 0. Gegner 3 bis 8 sind nicht im Spiel (gegner+0 = 0). Der Port blendet sie seit (1719) ebenso aus.
+- **Offen:**
+  - Jack ist im Port heller: Rücken (49, 52, 59) gegen (19, 20, 22) im Original, Boden fast gleich. Gehört zu (1142)/(1186); der Speichermitschnitt enthält die Lichtwerte.
+  - Zielschützen feuern im Port alle 1,22 s statt alle 1,0 s (`docs/gemeinsam.md`).
+- **Regression** 11/15/27: ohne Fehlermeldung.

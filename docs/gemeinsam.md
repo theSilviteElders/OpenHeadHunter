@@ -16,7 +16,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 **Ablauf:** Geordnet nach dem Weg durchs Spiel; je Station steht, was du tust und was ich mitlese. Einzelheiten stehen in den Abschnitten weiter unten.
 
 **Mitleser:** `.claude/work/flycast_walk/memrec.py`. Er schreibt je Spielbild eine Zeile, wenn sich ein Wert ändert, und löst Zeiger selbst auf (Gegnerfeld, Motorradobjekt).
-- `python3 .claude/work/flycast_walk/memrec.py ../dump_v2/cd1/1ST_READ.BIN <s> <datei> <preset …>`
+- `python3 .claude/work/flycast_walk/memrec.py install/disc1/1ST_READ.BIN <s> <datei> <preset …>`
 - Voreinstellungen: `wheelie`, `bike`, `punkte`, `tankstelle`, `karte`, `nebel`, `held`, neu seit 2026-12-04 `gegnerfeuer` (Wachen 0–2: Ziel, Munition, Wunsch, Zielgenauigkeit, Wartezähler +0x7c, Profil+0x1c, NG+-Zähler), `jackfeuer` (Feuerwunsch, Gewicht, Nachladen, Pistolensatz 0x8c2e1e3c+0x48) und `kamera` (Auge, Drehung, Platz, Held). Mit `--list` zeigt er die Felder.
 - Für die Kurvenhaltung gibt es weiter `bikerec_voll.py` (gleiche Spalten wie `HH_BIKE_REC` im Port).
 
@@ -37,10 +37,10 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 3 | S14_AP_OUT, nach dem Aufzug | Gleich nach dem Einblenden stehen bleiben | `bike` (erste Bilder: x, y, z) | Wo steht das Motorrad? (1417) |
 | 3 | S14_AP_OUT, gerade ebene Straße | Aus dem Stand Vollgas, nicht lenken | `wheelie` | Wheelie-Dauer, Antrieb bei 30–50 km/h (1376)/(1381) |
 | 3 | S14_AP_OUT | Schnelle Links- und Rechtskurven, dann langsames Lenken | `bikerec_voll.py` | Fahrerhaltung, Hände am Lenker (1436) |
-| 3 | S14_AP_OUT, Straße runter und wieder hinauf | 120–150 km/h bergauf | `bike` | Wippt das Motorrad bergauf? (Lauf 22) |
-| 3 | S14_AP_OUT, freie Fahrt über 150 km/h | Normal fahren | `punkte` | Punktetafel (1448) |
+| 3 | S14_AP_OUT, Straße runter und wieder hinauf | ~~120–150 km/h bergauf~~ | `bike` | **erledigt (1659):** Original hüpft auch |
+| 3 | S14_AP_OUT, freie Fahrt über 150 km/h | ~~Normal fahren~~ | `punkte` | **erledigt (1660):** Zähler schon am Ziel |
 | 3 | S14_AP_OUT, Wand | Frontal mit mehr als 40 km/h, schräg mit mehr als 50 km/h, an der Wand entlangschrammen | `bike` | Schleifklang (1300), Hülle (1297); Lenkerschlag-Kurs erledigt (1461) |
-| 4 | S22_GS, Levelstart | Nichts drücken, bis die Szene `E2_Gasstation` endet | `tankstelle` | Läuft Gegner 4 los, steigt der Alarm? (1438) |
+| 4 | S22_GS, Levelstart | ~~Nichts drücken, bis die Szene `E2_Gasstation` endet~~ | `tankstelle` | **erledigt 2026-12-28:** Alarm bleibt 0; Gegner 3–8 sind nicht im Spiel (gegner+0 = 0), Port seit (1719) ebenso |
 | 4 | S22_GS | Pausenmenü, MAP-Reiter, an zwei Orten | `karte` | Kartenmitte, Zoom (1334)/(1368) |
 | 4 | S22_GS | Eine am Boden liegende Dose anschießen | (Löserfelder, Abschnitt „Dosen“) | Dosenflug (1373) |
 | 5 | LICENCE C1 | Rennen starten, 1 Bild mit Pfeil | `nebel` (einmal reicht) | Bodenfarbe (1362), Pfeil (1318) |
@@ -68,7 +68,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 
 **Werkzeug für den direkten Vergleich (1431), gleiche Spalten in Port und Original** (Tempo, Drehzahl, Gang, Kupplung, Schlupf, Antrieb +0x138, Nick +0x110, Luft vorn/hinten, vy vorn/hinten, Lenkwinkel +0x24, Neigung +0x2c, Rolle +0x118, Vorbeugen +0x6c, Lage):
 - Port: `HH_BIKE_REC=.claude/work/play/port_rec.txt ./headhunter … --ahf-index 51`
-- Original: `python3 .claude/work/flycast_walk/bikerec_voll.py ../dump_v2/cd1/1ST_READ.BIN 900 .claude/work/flycast_walk/fc_rec.txt` (Flycast läuft, S14_AP_OUT)
+- Original: `python3 .claude/work/flycast_walk/bikerec_voll.py install/disc1/1ST_READ.BIN 900 .claude/work/flycast_walk/fc_rec.txt` (Flycast läuft, S14_AP_OUT)
 - Ablauf: dieselbe Fahrt in beiden (Anfahren mit Vollgas für den Wheelie, dann schnelle Links- und Rechtskurven). Danach Wheelie-Ende (Antrieb +0x138 gegen Tempo) und Fahrerneigung (+0x2c/+0x118 gegen Lenkwinkel) Spalte für Spalte vergleichen.
 
 **Ebenfalls offen am Motorrad:**
@@ -401,7 +401,8 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 
 ## Tankstelle (S22_GS): gespiegelte Schrift im Schaufenster (todo (1652) Nachtrag) -- ERLEDIGT (1657): im Original auch da
 - **(1657) Live 2026-12-11** (`<Home-Dir>/Bilder/Flycast/Flycast-2026-12-11 17-55-27.png`): Links neben „FOOD“ steht auch im Original spiegelverkehrt „CARWASH“, darunter „Lowest Prices“, in der Tür ein gespiegeltes „OPEN“. Die Keulung des Ports ist also richtig. Im Original ist die Spiegelschrift aber deutlich **blasser** als im Port (Port-Bild aus anderem Abstand, mit Nebel; noch nicht vom selben Standort verglichen).
-- **(1662) Nächste Sitzung:** Im Original an der Tankstelle stehen bleiben und „steht“ sagen. Ich lese Lage und Blickrichtung aus dem Speicher und stelle den Port genauso hin. Das Keulen der Rückseiten ist laut ROM richtig ((1662) Nachtrag 3); der Vergleich klärt, warum die Schrift im Original blasser ist (Glasalpha, Sortierung, Licht?).
+- **(1944) ERLEDIGT 2026-12-28:** vom selben Standort ist die Schrift gleich blass (`docs/tankstelle_kamera_1944.png`).
+- ~~**(1662) Nächste Sitzung:**~~ Im Original an der Tankstelle stehen bleiben und „steht“ sagen. Ich lese Lage und Blickrichtung aus dem Speicher und stelle den Port genauso hin. Das Keulen der Rückseiten ist laut ROM richtig ((1662) Nachtrag 3); der Vergleich klärt, warum die Schrift im Original blasser ist (Glasalpha, Sortierung, Licht?).
 - Der Port zeigt im Schaufenster neben „FOOD“ eine spiegelverkehrte Schrift (das ferne Schild von `Outside_Dirtywindow`, durch den Laden gesehen).
 - **Im Original bitte ansehen:** an der Tankstelle von der Straße aus auf das Ladenfenster mit „FOOD“ schauen. Ist daneben eine spiegelverkehrte Schrift zu sehen, ist es Absicht. Fehlt sie, keult das Original die ferne Fläche, und der Port hat eine Lücke in der Keulung.
 
@@ -428,3 +429,12 @@ Im Port fällt die Alarmstufe bei einem langen Alarm alle paar Sekunden für 2�
 Die Seite ist nach dem ROM gebaut: Liste links, Text rechts, „HOCH“/„RUNTER“ mit X/A darunter, neue Dokumente orange. Es fehlen die Kachel `LEILA_DATA_CAPTION_BG` unter den Überschriften (ihre Lage hängt an Laufzeitwerten) und das weiche Rollen beim Blättern.
 - **Ablauf:** In Flycast das Pausenmenü öffnen, DATA → Database, einmal mit zugeklappten Abschnitten und einmal mit einem geöffneten Dokument (ruhig ein neues, ungelesenes) ein Bild machen. Ich mache dieselben Bilder im Port.
 - **Entscheidet:** wo genau die Kachel liegt, ob die Schriftgröße passt (`font_small`), und ob das Rollen so auffällt, dass es sich lohnt.
+
+## Tankstelle live 2026-12-28 (S22_GS, 50 Hz): Eingangsszene -- ERLEDIGT; Feuertakt der Zielschützen -- offen
+
+Aufzeichnung: `.claude/work/flycast_walk/tankstelle_20261228.txt`, Datensätze `gegner_tankstelle_20261228.bin`.
+- **Eingangsszene ((1399), (1438), (1531)):** Weltalarm und alle +0x4c8c bleiben 0, Jack behält 100 HP. Nur Gegner 0, 1 und 2 haben gegner+0 = 1. Gegner 3 bis 8 haben 0 und bewegen sich nicht.
+- **Port, gleicher Ablauf:** Gegner 3 bis 8 sind seit (1719) ausgeblendet (`rmode=2`), Alarm und Beschuss bleiben aus, das Zielschießen läuft.
+- **Zielschießen, Original:** 8 Schüsse je Magazin, Abstand 22–28 Bilder (Mittel 25 = 1,0 s); vom letzten Schuss bis zum ersten des neuen Magazins etwa 99 Bilder (4,0 s).
+- **Port bei 50 Hz:** 8 Schüsse, Magazinwechsel 3,97 s (stimmt), Schussabstand 65–80 Bilder zu 1/60 s (Mittel 1,22 s), also rund 5 Takte zu lang. Ursache offen.
+- **Karte, Ort 1** (`todos/tankstelle_karte.png`, Mitschnitt `feuer_20261228.film`): Zoom 1, Pan 0, Mittelpunkt 0x8c245e68 = (1457,924; 36,274; 772,007) = Jacks Lage (25136,6; 625,4; 13310,5) × 0,058. Jack steht im Bild etwa (+3,5; −18) Einheiten (640er Breite) neben der Fenstermitte. Ort 2 steht aus.

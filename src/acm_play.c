@@ -1,4 +1,5 @@
 /* (445) Siehe acm_play.h fuer die Herkunft jedes Schrittes. */
+#include "camera_script.h"
 #include "acm_play.h"
 #include "vfs.h"
 #include "game_mode.h"
@@ -290,6 +291,14 @@ void acm_play_stop(void)
         screen_fade_start(0u, 0xf, 0);
         return;
     }
+    if (g_cam_fov_deg > 0) {   /* (1944) acm_apply_fov wrote cam->proj only; the game loop compares
+                                * cam->fov_y, saw no change and kept the scene's angle.
+                                * HH_ACM_FOV_KEEP=1 = alt. */
+        Camera *cam = camera_get_active();
+        const char *e = getenv("HH_ACM_FOV_KEEP");
+        if (cam && !(e && e[0] == '1')) mat4_perspective(cam->proj, cam->fov_y, cam->aspect, cam->near_clip, cam->far_clip);
+        g_cam_fov_deg = 0;
+    }
     if (g_hero_yaw_saved) {   /* (1432) Kurs des Helden zurueck */
         if (g_hero_yaw_obj) g_hero_yaw_obj->rot[1] = g_hero_yaw;
         g_hero_yaw_saved = 0; g_hero_yaw_obj = NULL;
@@ -444,8 +453,8 @@ static int acm_report_fx(const AcmKey *k)
 }
 
 /* (1697) Nur die Projektion dieses Bildes: level_frame_camera() baut sie
- * jedes Bild aus cam->fov_y neu, der Spielwinkel bleibt so unangetastet
- * und ist am Szenenende ohne Rueckstellen wieder da. */
+ * nur bei GEAENDERTEM cam->fov_y neu; am Szenenende stellt acm_play_stop()
+ * sie deshalb selbst zurueck ((1944), vorher blieb der Szenenwinkel stehen). */
 static void acm_apply_fov(Camera *cam)
 {
     static int old = -1;
@@ -518,6 +527,16 @@ static void acm_play_step(void)
                     if (!hy_old && t->f[0] == ACM_ACTOR_ENEMY && ti < ACM_MAX_TRACKS && !g_yaw_kept[ti]) {
                         g_yaw_kept[ti] = 1; g_yaw_keep[ti] = o->rot[1];
                         o->rot[1] = 0.0f;
+                    }
+                    /* (1944) FUN_8c0ff994 puts the chase camera behind the hero at his
+                     * new place too: FUN_8c0339e4(0, *0x8c2051f0), with the course
+                     * ctx+0x88 he had before the scene.  The port left the anchor at
+                     * the old place, so after S22_GS' opening the camera stood beside
+                     * him.  HH_ACM_CHASE_OLD=1 = alt. */
+                    if (t->f[0] == 1) {
+                        static int cc_old = -1;
+                        if (cc_old < 0) { const char *e = getenv("HH_ACM_CHASE_OLD"); cc_old = (e && e[0] == '1'); }
+                        if (!cc_old) camera_script_init_behind(0.0f, o->pos, g_hero_yaw_saved ? g_hero_yaw : o->rot[1]);
                     }
                     g_pos_set++;
                     if (getenv("HH_ACM_ROOT_TRACE"))

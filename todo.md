@@ -81597,4 +81597,4 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** kein Rücksprung bei laufendem Zustand 0x16 oder Tod; danach `lying` = 1 (Zustand 5). Cliplängen mit `video_tick_rate()`, ebenso der Loslasszeitpunkt der Granate (Bild 54). `HH_CLIP_TICKS30=1` = alte Längen.
 - **Gemessen** (Index 12, `HH_HERO_STEALTH_TEST=350 HH_STEALTH_BEHIND=2:70`): Clip bis zum Tod durchgehend `FAT_STEALTH_ATTACKED`, bei 50 und 60 Hz. Bildfolge mit fester Kamera: fällt, liegt, blinkt, weg.
 - **Regression** 15/27 bei 50 Hz: ohne Fehlermeldung.
-- **Am Original prüfen:** Verschwindet die Wache nach dem Genickgriff wirklich nach rund 2 s? Gelesen ist es so (`FUN_8c0df116` → `FUN_8c0e67e8`).
+- **Am Original bestätigt (Nutzer, 2026-12-28):** Alle getöteten Gegner verschwinden, wie gelesen (`FUN_8c0df116` → `FUN_8c0e67e8`). Die Dauer ist nicht gemessen.

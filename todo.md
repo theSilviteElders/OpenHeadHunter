@@ -81575,3 +81575,16 @@ Punkt 4 (Tod) ist (1858).
 - **Bodenschuss, Original gegen Port** (50 Hz, ähnliche Richtung): Tempo nach dem Anstoß 6,9 / 6,9 Sim/s; Hub 42, 44, 79 und 109 / 63; Ruhe nach etwa 46 / 52 Takten. Vorher rutschte die Dose ohne Ende.
 - `HH_RB_FRICTION_OLD=1` = ohne Reibung. **Regression** 11/15/27: ohne Fehlermeldung.
 - **Testhinweis:** Das Skript stellt die Dosen zurück, solange Jack bei z < 15000 steht. Für Messungen `HH_HERO_GOTO="2900:25562:527:17423:1.5"`.
+
+## (1947) X gehalten: Jack dreht sich auf der Stelle, statt loszulaufen (zweite Steuerart, `ctx+0xb0 = 0`)
+
+- **Meldung des Nutzers (2026-12-28):** R + X gehalten: Man kann sich drehen, läuft aber auch nach vorn.
+- **ROM:** X setzt `S[0x78]` = 1 und `ctx+0xb0` = 0 (0x8c103828, 0x8c103858), mit und ohne Waffe oben. Dann gilt der rohe Stick, nicht der zur Kamera gedrehte:
+  - **Seite** (0x8c103d56..0x8c103de0): Totzone 0,1, dann quadriert; `ctx+0xe0` läuft mit 0,6 · G · Rest darauf zu. Der Körper dreht um `ctx+0xe0` · 6° je Takt, geduckt 4° (0x8c106f28..0x8c107012). Kein Drehen zum Ziel.
+  - **Vor/zurück:** `ctx+0x224` = Vorwärtswert, also Gehen entlang der Blickrichtung, rückwärts rückwärts.
+- **Fehler:** (1133) hob mit X nur den Seitwärtsmodus auf. Danach lief Jack bei jeder Stickrichtung geradeaus.
+- **Gebaut:** `hero_turn_tank_tick()`, `s_tank` in `game_main.c`. Nicht an der Wand, nicht auf dem Motorrad. `HH_XHOLD_TURN_OLD=1` = alt.
+- **Gemessen** (Index 11, R und X gehalten, 120 Bilder): links und rechts je 180°/s ohne Ortsänderung; vor 223 u/s ohne Drehung; zurück ebenso rückwärts. Alt, Stick links: 434 Einheiten geradeaus.
+- **Neu im Test:** `HH_WALK_TEST=<von>:<bis>:l|r|s` = nur links, nur rechts, nur zurück.
+- **Prüfung:** Zufallstasten in 11/15/27 ohne neue Fehlerart. Drehsprung 54° in 27 beim Spähen ist der bekannte harte Sprung des Originals (0x8c109b7e).
+- **Am Original gegenprüfen:** Geht Jack mit R + X und Stick nach vorn wirklich vorwärts?

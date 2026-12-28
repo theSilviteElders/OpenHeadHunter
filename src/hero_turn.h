@@ -52,6 +52,13 @@
 float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
                      int locked, float lock_yaw, float run, float g);
 
+/* (1947) X held (virtual key 4): ctx+0xb0 = 0, the SECOND control scheme.
+ * The stick's side value (dead zone 0.1, then squared, 0x8c103d56..0x8c103de0)
+ * is what ctx+0xe0 runs to by 0.6 * G * rest (0x8c1043fe..), and the body turns
+ * by ctx+0xe0 * 6 degrees a tick, 4 crouched (0x8c106f28..0x8c107012), with no
+ * regard to camera or lock.  side > 0 = right.  Returns the new yaw. */
+float hero_turn_tank_tick(float cur_yaw, float side, float g);
+
 /* The derived steer value, -1 (a full-rate turn to the right in this
  * port's yaw sense) .. +1, and the forward cap 0..1 of the last tick. */
 float hero_turn_steer(void);

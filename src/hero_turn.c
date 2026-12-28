@@ -132,6 +132,21 @@ float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
 
 
 
+float hero_turn_tank_tick(float cur_yaw, float side, float g)
+{
+    float t = fabsf(side), k = 0.6f * g;
+    t = t < 0.1f ? 0.0f : (t - 0.1f) / 0.9f;
+    if (t > 1.0f) t = 1.0f;
+    t *= t;
+    if (side > 0.0f) t = -t;                 /* this port: right = the yaw falls */
+    if (k > 1.0f) k = 1.0f;
+    s_steer += (t - s_steer) * k;
+    if (fabsf(s_steer) < 0.001f) s_steer = 0.0f;
+    float yaw = wrap_pi(cur_yaw + s_steer * (hero_crouch_active() ? 0.06981317f : STEER_UNIT) * g);
+    s_target = yaw; s_have_target = 1; s_fwd_cap = 1.0f;
+    return yaw;
+}
+
 int hero_turn_action_on(void)
 {
     static int on = -1;

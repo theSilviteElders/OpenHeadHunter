@@ -167,8 +167,14 @@ static unsigned s_level_serial;      /* (1897) +1 with every level that ends */
 static void hero_level_reset(void);
 #include "acm_play.h"
 static int g_level_main_script = -1;   /* (1880) the level's own .ASB among g_level_scripts, -1 = the only one */
+/* (1947) X held: the second control scheme (hero_turn_tank_tick()).  Side turns
+ * him on the spot, forward/back walks along his facing (0x8c103954..0x8c103980:
+ * the raw stick, not the camera-relative one; ctx+0x224 = its forward value). */
+static int   s_tank;
+static float s_tank_side, s_tank_fwd;
 static int jack_strafe_mode(void)
 {
+    if (s_tank) return s_tank_fwd < 0.0f;      /* backwards = the strafe path at 180 degrees */
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_JACK_STRAFE"); on = !(e && e[0] == '0'); }
     /* 0x8c103798..0x8c10384c: X held (virtual key 4, S[0x6c]) lifts the mode
@@ -2899,6 +2905,13 @@ static int level_scene_update(float dt)
                 if (e && strchr(e, ':')) { char sd[2] = {0, 0}; sscanf(e, "%d:%d:%1s", &walk_from, &walk_to, sd); walk_side = sd[0]; }
             }
             int test_w = walk_test && (++walk_frames >= walk_from && walk_frames < walk_to);
+            int test_only = test_w ? walk_side : 0;      /* (1947) l / r / s = only left, right, back */
+            if (test_only != 'l' && test_only != 'r' && test_only != 's') test_only = 0;
+            if (test_only) {
+                test_w = 0;
+                if (test_only == 's') { dx -= fwd_x; dz -= fwd_z; }
+                else { float sg = test_only == 'r' ? 1.0f : -1.0f; dx += rgt_x * sg; dz += rgt_z * sg; }
+            }
             {   /* (1052) HH_HERO_POS_EVERY=<n>: Jacks Ort alle n Bilder */
                 static int every = -1; static long fr = 0;
                 if (every < 0) { const char *e = getenv("HH_HERO_POS_EVERY"); every = e ? atoi(e) : 0; }
@@ -2936,6 +2949,28 @@ static int level_scene_update(float dt)
                     float want = len > 0.0f ? obj_yaw_for_direction(dx, dz) : cam;
                     float h = hero_cut_heading(want, want - cam, tempo > 1.0f ? 1.0f : tempo, dt * 30.0f);
                     if (h != want && len > 0.0f && hero_run_factor() <= 0.1f) { dx = -sinf(h) * len; dz = -cosf(h) * len; }
+                }
+            }
+            {   /* (1947) HH_XHOLD_TURN_OLD=1 = alt: X held only lifted the strafe mode */
+                static int old = -1;
+                if (old < 0) { const char *e = getenv("HH_XHOLD_TURN_OLD"); old = (e && e[0] == '1'); }
+                s_tank = !old && hero_sim && hero_target_x_held() && !bike_active() && !player_death_active() &&
+                         !hero_wall_cover_active() && hero_wall_contact() <= 0.0f && !hero_roll_active();
+                s_tank_side = s_tank_fwd = 0.0f;
+                if (s_tank) {
+                    HeroStick st;
+                    hero_stick_shape(g_input.gp_left_x, -g_input.gp_left_y, &st);
+                    if (st.tempo > 0.0f) { s_tank_side = st.x; s_tank_fwd = st.y; }
+                    if (kb_move) {
+                        s_tank_side = (g_input.keys[SDL_SCANCODE_D] || g_input.keys[SDL_SCANCODE_RIGHT] || test_only == 'r' ? 1.0f : 0.0f) -
+                                      (g_input.keys[SDL_SCANCODE_A] || g_input.keys[SDL_SCANCODE_LEFT] || test_only == 'l' ? 1.0f : 0.0f);
+                        s_tank_fwd  = (g_input.keys[SDL_SCANCODE_W] || g_input.keys[SDL_SCANCODE_UP] || test_w ? 1.0f : 0.0f) -
+                                      (g_input.keys[SDL_SCANCODE_S] || g_input.keys[SDL_SCANCODE_DOWN] || test_only == 's' ? 1.0f : 0.0f);
+                    }
+                    obj_forward_from_yaw(player->rot[1], &dx, &dz);
+                    dx *= s_tank_fwd; dz *= s_tank_fwd;
+                    tempo = fabsf(s_tank_fwd);
+                    if (s_tank_fwd == 0.0f) { kb_move = 0; dx = dz = 0.0f; }
                 }
             }
             /* (792) CORRECTED: the RIGHT TRIGGER is AIMING on the DC, not
@@ -3234,6 +3269,8 @@ static int level_scene_update(float dt)
                  * facing through the X axis: correct for A/D, exactly
                  * reversed for W/S). That was the user's "läuft rückwärts,
                  * bewegt sich aber vorwärts". */
+                if (s_tank) player->rot[1] = hero_turn_tank_tick(player->rot[1], s_tank_side, dt * 30.0f);   /* (1947) */
+                else
                 player->rot[1] = hero_turn_tick(player->rot[1], !jack_strafe_mode() && !jack_crouch_aim(), obj_yaw_for_direction(dx, dz),
                                                 hero_lock_yaw(player, &lock_yaw), lock_yaw,
                                                 hero_run_factor(), dt * 30.0f);   /* (1133) strafing: no turn to the stick */
@@ -3369,6 +3406,9 @@ static int level_scene_update(float dt)
                 if (bto < 0) { const char *e = getenv("HH_BIKE_TURN_OLD"); bto = (e && e[0] == '1'); }
                 if (hero_turn_action_on() && !bike_active() && hero_wall_contact() <= 0.0f && (hero_roll_active() || hero_crouch_busy()))
                     player->rot[1] = hero_turn_action_tick(player->rot[1], hero_lock_yaw(player, &lock_yaw), lock_yaw, dt * 30.0f);   /* (1854) */
+                else
+                if (!moving && s_tank && !crate_owned && !hero_stealth_owns() && !hero_hit_owns(player) && !hero_action_active())
+                    player->rot[1] = hero_turn_tank_tick(player->rot[1], s_tank_side, dt * 30.0f);   /* (1947) */
                 else
                 if (!moving && (bto || !bike_active()))
                     player->rot[1] = hero_turn_tick(player->rot[1], 0, 0.0f,

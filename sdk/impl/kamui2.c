@@ -974,6 +974,79 @@ static float      (*g_batch_nrm)[3];
 static int          g_batch_n;
 static int          g_batch_has_nrm;
 
+/* (1958) THE FOG TABLE PER PIXEL.  The PVR2 looks the table up with each
+ * pixel's 1/w; (919) did it per vertex, and a wall that runs from beside the
+ * camera to far away carried its far end's fog right up to the lens (S22_GS,
+ * the red wall: 7 % at 200 units, where fog starts at 1000).  Unit 2 holds the
+ * table as a 1D texture over the eye depth (texgen, perspective correct) and
+ * lerps the finished colour towards the fog colour.
+ * HH_FOG_PIXEL=0 = alt (per vertex). */
+#define FOG_TEX_N 4096
+static ActTexFn g_fogpx_at;
+static GLuint   g_fogpx_tex;
+static int      g_fogpx_live;           /* unit 2 fogs this context */
+
+static int fogpx_ready(void)
+{
+    static int ok = -1;
+    if (ok >= 0) return ok;
+    const char *e = getenv("HH_FOG_PIXEL");
+    GLint units = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_UNITS, &units);
+    g_fogpx_at = (ActTexFn)SDL_GL_GetProcAddress("glActiveTexture");
+    ok = !(e && e[0] == '0') && g_fogpx_at && units >= 3;
+    fprintf(stderr, "[kamui2] Nebeltabelle %s (%d Textureinheiten)\n", ok ? "je Bildpunkt (1958)" : "je Vertex (919)", (int)units);
+    return ok;
+}
+
+static void fogpx_enable(int on)
+{
+    g_fogpx_at(GL_TEXTURE2);
+    if (on) glEnable(GL_TEXTURE_1D); else glDisable(GL_TEXTURE_1D);
+    g_fogpx_at(GL_TEXTURE0);
+}
+
+static void fogpx_begin(void)
+{
+    static float have[128]; static int valid = 0;
+    static const GLfloat plane[4] = { 0.0f, 0.0f, -1.0f / 30720.0f, 0.0f };
+    g_fogpx_at(GL_TEXTURE2);
+    if (!g_fogpx_tex) {
+        glGenTextures(1, &g_fogpx_tex);
+        glBindTexture(GL_TEXTURE_1D, g_fogpx_tex);
+        glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_1D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    } else glBindTexture(GL_TEXTURE_1D, g_fogpx_tex);
+    if (!valid || memcmp(have, g_fog_tab, sizeof have) != 0) {
+        static unsigned short px[FOG_TEX_N];
+        for (int i = 0; i < FOG_TEX_N; i++) {
+            float f = kmyFogTableLookup(((float)i + 0.5f) * 30720.0f / (float)FOG_TEX_N);
+            px[i] = (unsigned short)((f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f) * 65535.0f + 0.5f);
+        }
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+        glTexImage1D(GL_TEXTURE_1D, 0, GL_ALPHA16, FOG_TEX_N, 0, GL_ALPHA, GL_UNSIGNED_SHORT, px);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        memcpy(have, g_fog_tab, sizeof have); valid = 1;
+    }
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix(); glLoadIdentity();
+    glTexGeni(GL_S, GL_TEXTURE_GEN_MODE, GL_EYE_LINEAR);
+    glTexGenfv(GL_S, GL_EYE_PLANE, plane);
+    glPopMatrix();
+    glEnable(GL_TEXTURE_GEN_S);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB, GL_INTERPOLATE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB, GL_CONSTANT);  glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_RGB, GL_SRC_COLOR);
+    glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE1_RGB, GL_PREVIOUS);  glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_RGB, GL_SRC_COLOR);
+    glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE2_RGB, GL_TEXTURE);   glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND2_RGB, GL_SRC_ALPHA);
+    glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_ALPHA, GL_REPLACE);
+    glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_ALPHA, GL_PREVIOUS); glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND0_ALPHA, GL_SRC_ALPHA);
+    glTexEnvfv(GL_TEXTURE_ENV, GL_TEXTURE_ENV_COLOR, g_fog_color);
+    glEnable(GL_TEXTURE_1D);
+    g_fogpx_at(GL_TEXTURE0);
+}
+
 static void batch_flush(void)
 {
     if (g_batch_n <= 0) return;
@@ -986,7 +1059,7 @@ static void batch_flush(void)
     } else {
         glDisableClientState(GL_NORMAL_ARRAY);
     }
-    if (g_fog_tab_live && g_batch_fog) {
+    if (g_fog_tab_live && g_batch_fog && !g_fogpx_live) {
         /* (919) Nebelanteil je Vertex aus der Augentiefe, wie der PVR2 ihn
          * je Pixel aus 1/w in der Tabelle nachschlaegt */
         for (int i = 0; i < g_batch_n; i++) {
@@ -1012,7 +1085,7 @@ static void batch_flush(void)
     } else {
         glDrawArrays(GL_TRIANGLES, 0, g_batch_n);
     }
-    if (g_fog_tab_live && g_batch_fog) glDisableClientState(GL_FOG_COORDINATE_ARRAY);
+    if (g_fog_tab_live && g_batch_fog && !g_fogpx_live) glDisableClientState(GL_FOG_COORDINATE_ARRAY);
     g_batch_n = 0;
     g_stat_draw_calls++;
 }
@@ -1198,6 +1271,8 @@ static void context_flush(int ctx)
         }
         glFogfv(GL_FOG_COLOR, g_fog_color);
         glHint(GL_FOG_HINT, GL_NICEST);
+        g_fogpx_live = g_fog_tab_live && fogpx_ready();              /* (1958) */
+        if (g_fogpx_live) { glDisable(GL_FOG); fogpx_begin(); }
     } else {
         glDisable(GL_FOG);
         g_fog_tab_live = 0;
@@ -1343,7 +1418,8 @@ static void context_flush(int ctx)
             b_dalw = rs->depth_always;
         }
         if (fog_ctx && st_changed && rs->no_fog != b_nofog) {   /* (1220) NFOG */
-            if (rs->no_fog) glDisable(GL_FOG); else glEnable(GL_FOG);
+            if (g_fogpx_live) fogpx_enable(!rs->no_fog);
+            else if (rs->no_fog) glDisable(GL_FOG); else glEnable(GL_FOG);
             b_nofog = rs->no_fog;
             if (rs->no_fog && getenv("HH_NFOG_TRACE")) {
                 static unsigned long n_nf; n_nf++;
@@ -1484,10 +1560,11 @@ static void context_flush(int ctx)
             prev_blend = rs->blend_additive;
         }
     }
-    if (fog_ctx && b_nofog == 1) { batch_flush(); glEnable(GL_FOG); }   /* (1220) leave fog as the context set it */
+    if (fog_ctx && b_nofog == 1 && !g_fogpx_live) { batch_flush(); glEnable(GL_FOG); }   /* (1220) leave fog as the context set it */
     if (b_dalw) { batch_flush(); glDepthFunc(kmyDepthFn(GL_LEQUAL)); }   /* (1318) */
 
     batch_flush();
+    if (g_fogpx_live) { fogpx_enable(0); g_fogpx_live = 0; }          /* (1958) nothing after this context sees it */
     g_tsh_cur = 0;                     /* (1455) */
     glDisable(GL_COLOR_SUM);           /* (1155) never leak the offset */
     if (mark) {

@@ -81674,4 +81674,12 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `avt_level_set()`, `avt_occlusion()` in `avt_loader.c`, Anwendung in `lighting.c`. Gilt für alle Figuren und Gegenstände mit eigenem Ursprung. Weg beim Levelwechsel. `HH_AVT_SHADE=0` = alt. Die Notiz „kein Verbraucher“ an API[483] war falsch.
 - **Gemessen** am Spielstand: ROM wählt Gruppe 0, Port ebenso, Faktor 0,4. Bild (Original / Port): Rücken 13,13,15 / 14,14,16; Hose 6,5,6 / 6,6,6; Kopf 22,13,8 / 24,14,9; Unterarm 39,24,20 / 40,25,21. Vorher war Jack sichtbar viel zu hell.
 - **Levels mit `.AVT`:** BEACHAREA, FACTORYAREA, GASSTATION, E2_HQ1, MALL_SHOP. In den übrigen vier nicht im Bild verglichen.
-- **Aufgefallen, offen:** Der Wandsockel rechts ist im Original dunkelblau, im Port grau. Das Radar zeigt an der Stelle im Original auch die Innenräume des Ladens, im Port nicht.
+- **Dabei aufgefallen:** Wandsockel und Innenräume im Radar, siehe (1958).
+
+## (1958) Nebeltabelle je Bildpunkt statt je Vertex; Innenräume im Radar sind kein Fehler
+
+- **Ausgangspunkt:** Pixelvergleich aus (1957), S22_GS hinter dem Haus. Die ganze rote Wand samt Sockel war im Port um etwa (12, 11, 9) heller, Boden und Container daneben gleich.
+- **Ursache:** Das sind 7 % der Nebelfarbe (227, 191, 159), 200 Einheiten vor der Kamera; der Nebel beginnt erst bei 1000. (919) schlug die Tabelle je Vertex nach. Die Wand reicht von neben der Kamera bis weit weg, also trug sie den Nebel ihres fernen Endes bis nach vorn. Der PVR2 schlägt je Bildpunkt nach.
+- **Gebaut:** `fogpx_*` in `kamui2.c`: Textureinheit 2 mit der Tabelle als 1D-Textur (4096 Stufen, 16 Bit) über der Augentiefe, danach Mischung zur Nebelfarbe. Neu gefüllt, wenn sich die Tabelle ändert (Nebelvolumen). Unter 3 Einheiten Rückfall auf (919). `HH_FOG_PIXEL=0` = alt.
+- **Gemessen** (Original / Port alt / Port neu): Wand 44,21,24 / 56,32,33 / 45,21,25; Sockel 12,13,15 / 27,25,25 / 13,13,16; ferne Rückwand 198,161,122 / 197,160,120 / 197,160,120. Regression 14/17/27 ohne Fehlermeldung. Betrifft alle Levels mit Nebel, dort nicht einzeln angesehen.
+- **Radar, kein Fehler:** Bank 0x98 (Bits 0..5) steht im Original schon in Spielständen anderer Levels. Platz 9 (11.12.) = 0, ab Platz 2 (14.12.) 0x3f. Mit denselben Flaggen (`HH_CONDFLAG=152:1,...,152:5`) zeichnet der Port die Innenräume deckungsgleich. War in dieser Datei schon einmal so festgehalten. Wer die Bits zwischen dem 11. und 14.12. gesetzt hat, ist nicht beobachtet; im ROM deckt der Bereichstakt je Bild den Bereich auf, in dem der Held steht.

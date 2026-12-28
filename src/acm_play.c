@@ -14,6 +14,7 @@
 #include "asb_level.h"
 #include "asb_fire.h"
 #include "screen_fade.h"
+#include "video_mode.h"
 #include "root_motion.h"
 #include "ui_text.h"
 #include "pause_menu.h"
@@ -838,7 +839,8 @@ void acm_play_tick(float dt)
     acm_root_motion();                                     /* (1105) */
     if (dt < 0.0f || dt > 1.0f) dt = 1.0f / ACM_PLAY_FPS;   /* Sprung nach einem Ladevorgang */
     if (g_pre > 0) {   /* (861) the pre-roll, in DC frames */
-        g_pre_acc += dt * ACM_PLAY_FPS;
+        /* (1960) FUN_8c073a3a(0x14) waits game frames, like the fade it waits for */
+        g_pre_acc += dt * (getenv("HH_FADE_TICKS30") ? 30.0f : (float)video_tick_rate());
         while (g_pre_acc >= 1.0f && g_pre > 0) { g_pre_acc -= 1.0f; g_pre--; }
         if (g_pre > 0) return;
         if (g_pre_handle) { game_mode_pop(g_pre_handle); g_pre_handle = 0; }

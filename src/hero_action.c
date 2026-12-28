@@ -25,7 +25,7 @@ static struct {
     int   approach;      /* ctx+0x300: approach frames left */
     int   follow;        /* ctx+0x304: frames of the 0.1 glide in the clip */
     int   fade_from;     /* ctx+0x374 */
-    int   duration;      /* ctx+0x378 -- kept across actions, as on the DC */
+    int   duration;      /* ctx+0x378 -- every start writes it (0x8c10b128) */
     int   no_coll;       /* Held+0x1e3 == 0 */
     int   has_b;         /* ctx+0x308 */
     float pos_b[3];      /* ctx+0x30c */
@@ -130,6 +130,12 @@ int hero_action_start(GameObject *hero, const float pos_a[3], const float *pos_b
         return 0;
     }
 
+    /* (1960) 0x8c10b128 stores the caller's duration BEFORE the mode switch: a door
+     * opens behind a fade too.  (1042) had read the stores of modes 0 and 5 only.
+     * HH_DOOR_FADE_OLD=1 = alt. */
+    static int df_old = -1;
+    if (df_old < 0) { const char *e = getenv("HH_DOOR_FADE_OLD"); df_old = e && e[0] == '1'; }
+    if (!df_old) g.duration = duration;
     float a = 0.0f, b = 0.0f;   /* 0x8c0a7f8c(vec, a, b): across, distance */
     g.approach = 0; g.follow = 0; g.no_coll = 0;
     switch (mode) {

@@ -66055,7 +66055,7 @@ Bei ANY gilt θ = Blick vom Ziel auf Jack (FUN_8c098d44).
 - **Anfahrpunkt** `+0x360`/`+0x364` = posA + b·(sin θ, cos θ) + a·(cos θ, −sin θ). Jack steht b vor dem Ziel und blickt mit θ darauf (Gier wie `ctx+0x88`, 0 = −z).
 - `+0x368` = θ, `+0x35c` = obj, `+0x36c` = Skript, `+0x370` = Schema.
 - `+0xf8`/`+0xfc`/`+0x100` = 0, **`+0x198` = 6**, Bild `+0x18c` = 0, `+0x1a0` = 0.
-- Achtung: `+0x378` setzen nur die Modi 0 und 5. Die anderen erben den Wert der letzten Aktion.
+- Achtung: `+0x378` setzen nur die Modi 0 und 5. Die anderen erben den Wert der letzten Aktion. **FALSCH, berichtigt in (1960).**
 
 ### Takt: Zustand 6/7 (Sprungtabelle 0x8c103f2c, Rumpf 0x8c108636..0x8c108bfc)
 
@@ -66084,7 +66084,7 @@ Bei ANY gilt θ = Blick vom Ziel auf Jack (FUN_8c098d44).
   - Pop-Reihenfolge `timed`, `m`, Winkel°, `dist`, Tür-**Kennung**. FUN_8c055508 sucht die DOOR-Tabelle nach `rec+0` ab.
   - P = Ort des Türobjekts. Achsbyte `rec+4` == 0: Steht Jack bei x > P.x, gilt posA = (P.x + 10, P.y, P.z + dist) und posB = (P.x − 64, Jack.y, P.z). Sonst gespiegelt; bei Achse ≠ 0 dasselbe in z, mit `dist` auf x.
   - Modus m + 2, Schema 5, Dauer `timed` ? 12 : 0.
-  - Die Türmodi übernehmen die Dauer **nicht** (`+0x378` setzen nur die Modi 0/5), also gibt es bei Türen keine Blende.
+  - Die Türmodi übernehmen die Dauer **nicht** (`+0x378` setzen nur die Modi 0/5), also gibt es bei Türen keine Blende. **FALSCH, berichtigt in (1960).**
 - **FUN_8c055084, Achsbyte:** max |dx| > max |dz| über die Modellpunkte → 1 (0x8c05518c). Neu als `agd_door_axis()`. Der Port nimmt alle Modellpunkte, die DC nur das erste Netz.
 - **Türen ohne Hingehen:** Für die Modi 2–4 ist `+0x300` = `+0x304` = 0. Auch der zweite Gleitblock im Fortbewegungszweig (0x8c1062e2..0x8c1064e0, solange `+0x35c` ≠ 0) bewegt Jack dann nicht.
   - Vorbedingung ist die Benutzungsgeste (160, 50°). Jack öffnet, wo er steht, und wird bei Bild „Clipbilder − 6“ auf posB gesetzt, durch die Tür.
@@ -81693,3 +81693,12 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (S22_GS, Taste vorwärts gehalten, `HH_MSGBOX_TEST`): neu steht Jack bei (24813, 14208) bis zum Schließen und läuft dann weiter; alt lief er durch (24673, 14583).
 - **Unterwegs gefunden:** Der Druck, der den Text schließt, kam zwischen Leveltakt und Textkasten an und löste danach die Benutzungsgeste aus. Behoben, mit Zufallstasten Saat 4 bildgenau geprüft.
 - Zufallstasten 11/15/27 ohne Fehlermeldung. An einer echten Tür nur vom Nutzer prüfbar, hier mit Testtext gemessen.
+
+## (1960) Skripttüren öffnen hinter einer Blende; Blenden zählen bei 50 Hz 25 Takte/s
+
+- **Nutzer** (Video Port/Flycast, Ladentür S22_GS): Im Original blendet das Bild beim Öffnen ab und zeigt Jack danach in der offenen Tür. Im Port griff Jack sichtbar zur Klinke, dann sprang die Tür auf.
+- **ROM, Berichtigung zu (1041)/(1042)/(1044):** 0x8c10b120..0x8c10b12a schreibt `ctx+0x378` = Dauer **vor** der Verzweigung nach dem Modus. Alle Modi bekommen sie, Modus 0 und 5 schreiben sie nur ein zweites Mal. `S22_GS_AS` ruft API[248](2, ANY, 0, 1), also Dauer 12.
+- **Gebaut:** `hero_action.c` setzt die Dauer für jeden Modus; `HH_DOOR_FADE_OLD=1` = alt.
+- **Blendentakt:** FUN_8c0701e0 zählt je Spielbild. `screen_fade_update` und die Vorblende der Szenen (`acm_play.c`) zählten fest 30 je Sekunde, jetzt `video_tick_rate()` (25 bei 50 Hz). `HH_FADE_TICKS30=1` = alt.
+- **Gemessen:** Ladentür: Abblende über 9 Takte, bei Deckkraft 255 Meldung, Tür auf 175° und Jack auf (23949, 14710), dann Aufblende. Alt: Dauer 0, keine Blende. Tür in S27_HQ_3 (API[250]) ebenso. 11/27 ohne Fehlermeldung.
+- **Offen:** Im Video verpuffte im Port der erste Tastendruck, „Öffnen“ war da ausgeblendet. Jack stand dort weiter an der Tür vorbei als im Original, vermutlich außerhalb des Benutzungswinkels (50°). Aus dem Video allein nicht zu entscheiden.

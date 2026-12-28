@@ -9,6 +9,7 @@
 #include "screen_fade.h"
 #include "fmv_player.h"
 #include "kamui2.h"
+#include "video_mode.h"
 
 static struct {
     uint8_t  r, g, b;
@@ -135,9 +136,12 @@ static void fade_step_one_frame(void)
 
 void screen_fade_update(float dt)
 {
-    /* dt is seconds; the DC counts frames at 30. Accumulate so a slow or fast
-     * host frame rate does not change how long a fade takes. */
-    g_fade.frame_acc += dt * 30.0f;
+    /* dt is seconds; the DC counts game frames -- 30 a second at 60 Hz, 25 at
+     * 50 Hz (1960). Accumulate so a slow or fast host frame rate does not
+     * change how long a fade takes.  HH_FADE_TICKS30=1 = alt. */
+    static int t30 = -1;
+    if (t30 < 0) { const char *e = getenv("HH_FADE_TICKS30"); t30 = e && e[0] == '1'; }
+    g_fade.frame_acc += dt * (t30 ? 30.0f : (float)video_tick_rate());
     int steps = (int)g_fade.frame_acc;
     if (steps > 30) steps = 30;              /* a stall must not jump the ramp */
     g_fade.frame_acc -= (float)steps;

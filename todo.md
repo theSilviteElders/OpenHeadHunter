@@ -81702,3 +81702,4 @@ Punkt 4 (Tod) ist (1858).
 - **Blendentakt:** FUN_8c0701e0 zählt je Spielbild. `screen_fade_update` und die Vorblende der Szenen (`acm_play.c`) zählten fest 30 je Sekunde, jetzt `video_tick_rate()` (25 bei 50 Hz). `HH_FADE_TICKS30=1` = alt.
 - **Gemessen:** Ladentür: Abblende über 9 Takte, bei Deckkraft 255 Meldung, Tür auf 175° und Jack auf (23949, 14710), dann Aufblende. Alt: Dauer 0, keine Blende. Tür in S27_HQ_3 (API[250]) ebenso. 11/27 ohne Fehlermeldung.
 - **Offen:** Im Video verpuffte im Port der erste Tastendruck, „Öffnen“ war da ausgeblendet. Jack stand dort weiter an der Tür vorbei als im Original, vermutlich außerhalb des Benutzungswinkels (50°). Aus dem Video allein nicht zu entscheiden.
+- **Vom Nutzer bestätigt (2026-12-28):** Türöffnen geht und sieht gut aus. Zum verpufften ersten Tastendruck gab es keine eigene Aussage, der Punkt bleibt offen.

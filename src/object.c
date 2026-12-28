@@ -635,7 +635,7 @@ int obj_pose_model_space(GameObject *obj, float t)
  * Linkskurven seitlich herunter.  `root` kommt mit dem bisherigen Ergebnis
  * (Objektmatrix + Sitzversatz) herein; C = root0 * inv(sitz0) wird beim
  * ersten Aufruf festgehalten (Motorrad in Ruhe), danach root = C * sitz.
- * VORGABE AUS (kein sichtbarer Gewinn gemessen); HH_BIKE_SEAT_FOLLOW=1 = an. */
+ * VORGABE AUS (kein sichtbarer Gewinn gemessen); HH_BIKE_SEAT_FOLLOW=2 = an; (1968) sonst der Rahmen. */
 static void inv_3x4(float o[12], const float m[12])
 {
     o[0] = m[0]; o[1] = m[4]; o[2] = m[8];
@@ -645,10 +645,34 @@ static void inv_3x4(float o[12], const float m[12])
     o[7]  = -(m[3] * m[4] + m[7] * m[5] + m[11] * m[6]);
     o[11] = -(m[3] * m[8] + m[7] * m[9] + m[11] * m[10]);
 }
+/* (1968) the rider rides in the bike BODY's frame: its pitch and its height
+ * over the spring line, turned about the body's cross axis.  Roll and heading
+ * are already in `root`; the steered handle node ((1622), =2) threw Jack
+ * sideways off the seat in a bend.  HH_BIKE_SEAT_FOLLOW=0 = alt. */
+static void bk_euler(float m[12], float a, float b, float c);
+static int rider_follow_body(const GameObject *rider, float root[12])
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_BIKE_SEAT_FOLLOW"); on = !(e && (e[0] == '0' || e[0] == '2')); }
+    if (!on) return 0;
+    const GameObject *bike = bike_ridden_by(rider);
+    if (!bike) return 1;
+    float X[12], Y[12], Yi[12], a[12], b[12];
+    bk_euler(X, bike->rot[0], 0.0f, 0.0f); bk_euler(Y, 0.0f, bike->rot[1], 0.0f);
+    X[3] = X[7] = X[11] = Y[3] = Y[7] = Y[11] = 0.0f;
+    inv_3x4(Yi, Y);
+    memcpy(a, root, sizeof a);
+    a[3] -= rider->pos[0]; a[7] -= rider->pos[1]; a[11] -= rider->pos[2];
+    mul_3x4(b, a, Yi); mul_3x4(a, b, X); mul_3x4(b, a, Y);
+    b[3] += bike->pos[0]; b[7] += bike->pos[1]; b[11] += bike->pos[2];
+    memcpy(root, b, sizeof b);
+    return 1;
+}
 static void rider_follow_seat(const GameObject *rider, float root[12])
 {
+    if (rider_follow_body(rider, root)) return;
     static int on = -1; static int have = 0; static float C[12]; static const GameObject *cb = NULL;
-    if (on < 0) { const char *e = getenv("HH_BIKE_SEAT_FOLLOW"); on = (e && e[0] == '1'); }
+    if (on < 0) { const char *e = getenv("HH_BIKE_SEAT_FOLLOW"); on = (e && e[0] == '2'); }
     if (!on) return;
     const GameObject *bike = bike_ridden_by(rider);
     if (!bike || !bike->aob_model) return;
@@ -711,10 +735,35 @@ static void bk_euler(float m[12], float a, float b, float c)
     m[8] = ca * sb * cc + sa * sc; m[9] = ca * sb * sc - sa * cc; m[10] = ca * cb;
 }
 
+static const AOBModel *g_bk_base_of;
+static float g_bk_base[6][12];
+
+/* (1968) the two axles in the bike's own space with the springs at kf/kr:
+ * node 3 under 2 under 1, node 5 under 4, all under 0 -- what FUN_8c0f8d9c
+ * reads with FUN_8c0f9588(.., 3) from the unpitched matrix.  y up, d = along. */
+int bike_axles(const GameObject *obj, float kf, float kr, float *yf, float *df, float *yr, float *dr)
+{
+    const AOBModel *m = obj ? obj->aob_model : NULL;
+    if (!m || m != g_bk_base_of) return 0;
+    float L[6][12], a[12], b[12];
+    for (int k = 0; k < 6; k++) {
+        int ni = aob_anim_node_for_slot(m, k);
+        if (ni < 0) return 0;
+        memcpy(L[k], m->nodes[ni].local_matrix, sizeof L[k]);
+    }
+    L[2][7] = g_bk_base[2][7] + 9.68f - 19.36f * kf;
+    bk_euler(L[4], 0.0f, -0.13962634f + 0.31415927f * kr + 1.5271630f, 1.5707963f);
+    mul_3x4(a, L[3], L[2]); mul_3x4(b, a, L[1]); mul_3x4(a, b, L[0]);
+    *yf = a[7]; *df = sqrtf(a[3] * a[3] + a[11] * a[11]);
+    mul_3x4(b, L[5], L[4]); mul_3x4(a, b, L[0]);
+    *yr = a[7]; *dr = -sqrtf(a[3] * a[3] + a[11] * a[11]);
+    return 1;
+}
+
 static void bike_pose_nodes(GameObject *obj, AOBModel *model, float af, float ar, float ln)
 {
-    static const AOBModel *base_of = NULL;
-    static float base[6][12];
+#define base_of g_bk_base_of
+#define base    g_bk_base
     int ni[6];
     for (int k = 0; k < 6; k++) ni[k] = aob_anim_node_for_slot(model, k);
     if (base_of != model) {
@@ -748,6 +797,8 @@ static void bike_pose_nodes(GameObject *obj, AOBModel *model, float af, float ar
                     model->nodes[ni[2] >= 0 ? ni[2] : 0].local_matrix[7] - base[2][7], base[2][7],
                     -0.13962634f + 0.31415927f * kr + 1.5271630f, kf, kr);
     }
+#undef base_of
+#undef base
 }
 
 static void objman_ground_snap_object(GameObject *obj, float dt);

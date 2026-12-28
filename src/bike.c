@@ -466,7 +466,7 @@ static void bike_vertical(GameObject *player, float dt)
                 touch = (gap >= k->tol) || (travel > need);
                 if (touch) {
                     float load = w == 0 ? g_drv.load_f : g_drv.load_r;
-                    float sp = load + 10.0f * g_susp_fac[w] * ((k->vy - vy_old) + gap + 2.0f * 1.6366667f);
+                    float sp = load + 10.0f * g_susp_fac[w] * ((k->vy - vy_old) + gap + 2.0f * 1.6366667f * bike_dt());   /* (1968) G_8c2e1520 = 2.455 / (Hz/2) * 20: 1.964 at 50 Hz */
                     if (sp < 0.0f) sp = 0.0f;
                     if (sp > 100.0f) sp = 100.0f;
                     sp /= 100.0f;
@@ -562,6 +562,8 @@ static void bike_vertical(GameObject *player, float dt)
 }
 
 /* (1308) the wheels' own pitch while the air model runs */
+int bike_axles(const GameObject *obj, float kf, float kr, float *yf, float *df, float *yr, float *dr);   /* object.c */
+int bike_model_susp(const GameObject *obj, float *kf, float *kr);
 static int bike_wheel_pitch(float *p)
 {
     if (!bike_air_rom() || !g_wh_init) return 0;
@@ -2078,6 +2080,24 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         g_surface = okr ? surf : 0;
         float p = (okf && okr) ? atan2f(yf - yr, BIKE_WHEELBASE) : 0.0f;
         { float wp; if (bike_wheel_pitch(&wp)) p = wp; }  /* (1308) the pitch from the two wheels */
+        {   /* (1968) FUN_8c0f8d9c 0x8c0f8dd6..0x8c0f8ec0: pitch = angle of the two
+             * contacts MINUS the angle of the axles in the sprung model, less the
+             * radii; then the body is moved so that the front wheel stands on its
+             * contact (0x8c0f8fe0..0x8c0f9014).  So the nose rises under power and
+             * dives under the brake.  HH_BIKE_NICK_OLD=1 = alt. */
+            static int old = -1, tr2 = 0, n2 = 0;
+            if (old < 0) { const char *e = getenv("HH_BIKE_NICK_OLD"); old = e && e[0] == '1'; tr2 = getenv("HH_BIKE_NICK_TRACE") != NULL; }
+            float kf, kr, ayf, adf, ayr, adr;
+            if (!old && g_wh_init && bike_air_rom() && bike_model_susp(bike, &kf, &kr) &&
+                bike_axles(bike, kf, kr, &ayf, &adf, &ayr, &adr)) {
+                float sp = atan2f((ayf - 27.26f) - (ayr - 30.65f), adf - adr);
+                p -= sp;
+                bike->pos[1] = g_wh[0].y + 27.26f - (ayf * cosf(p) + adf * sinf(p));
+                if (tr2 && (n2++ % 15) == 0)
+                    fprintf(stderr, "[nick] Achsen vorn (%.2f, %.2f) hinten (%.2f, %.2f), Feder %.3f/%.3f -> %.2f Grad, Nick %.2f, Koerper %+.2f\n",
+                            ayf, adf, ayr, adr, kf, kr, -sp * 57.29578f, p * 57.29578f, bike->pos[1] - player->pos[1]);
+            }
+        }
         if (p > 1.22173f) p = 1.22173f;
         if (p < -1.22173f) p = -1.22173f;
         g_drv.pitch = p;

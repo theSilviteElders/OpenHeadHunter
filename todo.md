@@ -81782,3 +81782,24 @@ Punkt 4 (Tod) ist (1858).
   - Bremsung 146 → 0 km/h: neu 1,07 s, Original 142 → 2 in 0,91 s und 146 → 0 in 1,04 s; Bremskraft bei gleichem Tempo gleich.
 - 60 Hz: 3511 Aufzeichnungszeilen neu = alt. Regression 51/52/15 ohne Fehlermeldung.
 - **Offen:** Lenkung und Neigung gegen die Portfahrt des Nutzers; Wandschrammen.
+
+## (1968) Motorrad nickt mit der Federung: Front hebt sich unter Gas, taucht beim Bremsen; Jack neigt sich mit
+
+- **Anlass:** Vergleich der Portfahrt des Nutzers (`todos/motorrad_port.txt`) mit seiner Originalfahrt. Lenkeinschlag, Schräglage und Drehrate in ruhigen Kurven stimmen (Drehrate zum Modell bei 150–200 km/h: Original 0,42–0,47, Port 0,45/0,46). Der Nickwinkel stimmte nicht: Bei 150–180 km/h unter Gas im Original im Mittel 5,9° mit beiden Rädern am Boden, im Port 0,4°.
+- **ROM, FUN_8c0f8d9c** (0x8c0f8dd6..0x8c0f8ec0), Ergänzung zu (913): satz+0x110 = Winkel der beiden Radauflagen **minus** Winkel der Radknoten im gefederten Modell (Knoten 3 − 27,26, Knoten 5 − 30,65). Danach rückt der Körper so, dass das Vorderrad auf seiner Auflage steht (0x8c0f8fe0..0x8c0f9014).
+- **Gebaut:**
+  - `bike_axles()` (`object.c`) und der Block in `bike.c`; `HH_BIKE_NICK_OLD=1` = alt, Spur `HH_BIKE_NICK_TRACE=1`.
+  - G_8c2e1520 (1,6367 bei 60 Hz, 1,964 bei 50 Hz) jetzt mal `bike_dt()`: Ruhewert der Federn war 0,244, Original 0,288/0,301. Der neue Ruhewert der Feder ist nicht einzeln abgelesen.
+  - Jack übernimmt Nick und Höhe des Rahmens (`rider_follow_body()`); vorher war sein Nick immer 0. `HH_BIKE_SEAT_FOLLOW=0` = alt, `=2` = Lenkerknoten aus (1622). Letzterer wirft Jack in der Kurve vom Sitz, im Bild gesehen. Dass das ROM den Rahmen nimmt, ist aus der Lesung geschlossen, der Knoten bleibt wie in (1421) nicht roh belegt.
+- **Gemessen** (Nick in rad, gleiche Stelle wie (1967)):
+
+| | Original | neu |
+|---|---|---|
+| Stand | 0,018 | 0,017 |
+| Wheelie um 110 km/h | 0,34 | 0,36 |
+| Vollgas im 2. Gang | 0,078–0,097 | 0,08–0,09 |
+| Bremsen | −0,06 | −0,05 bis −0,08 |
+
+- Bilder neu gegen alt angesehen: Stand, Wheelie, Kurve, Bremsen; beim Wheelie sitzt Jack auf der Bank, vorher klaffte eine Lücke.
+- Regression 51/52/45 (50 Hz), 45/15 (60 Hz) ohne Fehlermeldung. Der Nick wirkt auch bei 60 Hz.
+- **Offen:** Anteil „nur Vorderrad oben“ mit der nächsten Portfahrt neu zählen (vorher 37 % gegen 24 %).

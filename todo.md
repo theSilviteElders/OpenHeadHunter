@@ -81821,3 +81821,13 @@ Punkt 4 (Tod) ist (1858).
 - **Zweite Portfahrt des Nutzers, noch mit dem Hüpfen:** Nickwinkel nach Tempo nah am Original; nur Vorderrad oben 29 % (Original 24 %).
 - Regression 51/45/52 bei 50 Hz, 45 bei 60 Hz ohne Fehlermeldung.
 - **Vom Nutzer bestätigt (2026-12-28):** Motorrad liegt bergauf und bergab ruhig, Kamera in Kurven und beim Bremsen „viel besser“, Wandschrammen klingt wie in Flycast ((1967)–(1969)).
+
+## (1970) Punktezähler am Motorrad: klingt wieder ab, zählt sichtbar erst um 170 km/h und nicht mehr bei jedem Tempo
+
+- **Meldung des Nutzers (2026-12-28):** Der Zähler soll nur ab 170 km/h hochzählen. (Ein neues Video lag nicht im Ordner; im Video vom 2026-11-30 erscheint die Tafel nie, siehe (1660).)
+- **ROM:** Die interne Schwelle ist 150 km/h (0x8c0f82a8, bestätigt). Am Ende von FUN_8c049420 (0x8c049930..0x8c049952) fallen aber beide Größen in jedem Takt: Spitze 0x8c149f2c mal 0,9, Zuwachs 0x8c149f30 minus 0,0015. Der Zuwachs baut sich über 150 km/h erst auf, beim Beschleunigen springt die erste ganze Zahl daher um 170 km/h um.
+- **Fehler im Port seit (488):** Dieser Schritt fehlte. Nach dem ersten Mal über 150 km/h zählte der Port bei jedem Tempo weiter, bis ein Wandtreffer nullte. Außerdem zählte er je gezeichnetem Bild; jetzt je Spieltakt (`asb_logic_steps()`).
+- **Gebaut** in `skillpoint_hud.c`; `HH_SKILLPOINT_OLD=1` = alt, Spur `HH_SKILLPOINT_TRACE=1` (ganze Zahl und Tempo).
+- **Gemessen** (S14_AP_OUT, 30 Bilder/s, 50 Hz): erster Punkt neu bei 178 km/h, alt bei 165.
+- **Nachgerechnet** an der Originalfahrt des Nutzers (`motorrad_20261228.txt`): erster Punkt nach der ROM-Regel bei 171 km/h. Das Weiterzählen unter 150 km/h ist an den aufgezeichneten Fahrten gerechnet, nicht im Port gemessen.
+- Regression 51/45/15 ohne Fehlermeldung.

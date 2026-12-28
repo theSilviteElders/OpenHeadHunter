@@ -4,6 +4,7 @@
 #include "hud_sprite.h"
 #include "game_mode.h"
 #include "asb_level.h"
+#include "bike.h"
 #include "kamui2.h"
 
 #include <GL/gl.h>
@@ -196,6 +197,14 @@ void skillpoint_hud_penalty(float x)
 }
 
 /* The second half of FUN_8c049420, after the digits are drawn. */
+/* (1970) HH_SKILLPOINT_OLD=1 = alt: once a drawn frame, and no decay */
+static int skillpoint_old(void)
+{
+    static int o = -1;
+    if (o < 0) { const char *e = getenv("HH_SKILLPOINT_OLD"); o = e && e[0] == '1'; }
+    return o;
+}
+
 static void integrate(void)
 {
     /* `if (target > cur) { reach_stamp = now; goal = 0 }` -- the stamp says
@@ -213,6 +222,14 @@ static void integrate(void)
          * counter crossed its target -- so the goal fires exactly once
          * instead of every frame afterwards. */
         if (g_clock == g_reach_stamp) g_goal = 1;
+    }
+    /* (1970) 0x8c049930..0x8c049952, the function's tail: both fall again every
+     * tick.  The port had left this out: once above 150 km/h the counter ran on
+     * at any speed.  With it the first point shows near 170 km/h. */
+    if (!skillpoint_old()) {
+        g_peak *= 0.9f;
+        g_ramp -= 0.0015f;
+        if (g_ramp < 0.0f) g_ramp = 0.0f;
     }
 }
 
@@ -381,9 +398,11 @@ static void skillpoint_overlay(void)
 
     g_target = (float)g_tier_target[idx];
 
-    push_history(g_hist[0], g_cur);
-    push_history(g_hist[1], g_target);
+    const int steps = skillpoint_old() ? 1 : asb_logic_steps();   /* (1970) FUN_8c049420 runs once a game tick */
+    for (int n = 0; n < steps; n++) { push_history(g_hist[0], g_cur); push_history(g_hist[1], g_target); }
 
+    if ((int)g_cur != g_prev_int && getenv("HH_SKILLPOINT_TRACE"))
+        fprintf(stderr, "[skillpoint] %d bei %d km/h (Zuwachs %.3f, Spitze %.3f)\n", (int)g_cur, bike_kmh(), g_ramp, g_peak);
     if ((int)g_cur != g_prev_int) retrigger_slide();
     g_prev_int = (int)g_cur;
 
@@ -439,7 +458,7 @@ static void skillpoint_overlay(void)
 
     /* Last, exactly where FUN_8c049420 puts it: the value the digits just
      * showed is this frame's, and the advance lands in the next one. */
-    integrate();
+    for (int n = 0; n < steps; n++) integrate();
 }
 
 void skillpoint_hud_init(void)

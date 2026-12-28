@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "lighting.h"
+#include "avt_loader.h"
 #include "aob_loader.h"   /* AobLight */
 #include "asb_level.h"    /* the runtime static-light registry */
 #include "asw_loader.h"
@@ -428,6 +429,7 @@ static int light_reaches_sphere(const AswLight *l, const float bounds[4])
  * this gather at all -- (1168)). Control arm HH_LIGHT_PER_VERTEX=1. */
 static float s_origin[3];
 static int   s_origin_on;
+static float s_occl = 1.0f;          /* (1957) fr15 of FUN_8c0c7216: the shade the figure stands in */
 
 void hh_light_set_origin(const float origin[3])
 {
@@ -435,11 +437,12 @@ void hh_light_set_origin(const float origin[3])
     if (pv < 0) { const char *e = getenv("HH_LIGHT_PER_VERTEX"); pv = (e && e[0] == '1'); }
     s_origin_on = (origin && !pv);
     if (s_origin_on) { s_origin[0] = origin[0]; s_origin[1] = origin[1]; s_origin[2] = origin[2]; }
+    s_occl = s_origin_on ? avt_occlusion(s_origin, NULL) : 1.0f;
 }
 
 void hh_light_begin_object(const float bounds[4])
 {
-    s_origin_on = 0;
+    s_origin_on = 0; s_occl = 1.0f;
     s_cand_count = -1;
     if (!hh_lighting_active() || !bounds || !(bounds[3] > 0.0f)) return;
     int n_asw = g_asw_lights.count, n_static = asb_static_light_count();
@@ -541,7 +544,7 @@ void hh_light_begin_object(const float bounds[4])
 void hh_light_end_object(void)
 {
     s_cand_count = -1;
-    s_origin_on = 0;   /* (1191) */
+    s_origin_on = 0; s_occl = 1.0f;   /* (1191) */
     kmySetOffsetColor(0, 0, 0);    /* (1155) */
 }
 
@@ -626,6 +629,8 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
         {   static float force = -2.0f;
             if (force == -2.0f) { const char *e = getenv("HH_SUN_FORCE"); force = e ? (float)atof(e) : -1.0f; }
             if (force >= 0.0f && l->type == ASW_LIGHT_SUN) s = force; }
+        float occl = l->type == ASW_LIGHT_SUN ? s_occl : 1.0f;     /* (1957) 0x8c0c75c0, colours 0x8c0c764a.. */
+        s *= occl;
 
         s_type_seen[l->type & 3]++;
         if (s <= 0.0f) continue;
@@ -649,9 +654,9 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
 
         dirs[slot][0] = d[0]; dirs[slot][1] = d[1]; dirs[slot][2] = d[2];
         scal[slot]    = s;
-        tint[slot][0] = l->colour[0];
-        tint[slot][1] = l->colour[1];
-        tint[slot][2] = l->colour[2];
+        tint[slot][0] = l->colour[0] * occl;
+        tint[slot][1] = l->colour[1] * occl;
+        tint[slot][2] = l->colour[2] * occl;
     }
 
     /* The reduction, ROM FUN_8c01047c: one ftrv computes all four lanes, then

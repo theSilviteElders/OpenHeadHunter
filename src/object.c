@@ -534,7 +534,9 @@ int obj_update_anim(GameObject *obj, float dt)
                     continue;
                 }
                 if (habs && (h > 250.0f || h < 0.0f)) h -= obj->pos[1];
-                if (hon && h > 10.0f) model->nodes[ni].local_matrix[7] = h;
+                /* (1956) the roll's lowest frame has 9.9: left out, the hip kept the
+                 * frame before (20.2) and he hung 10 units over the ground */
+                if (hon && (h > 10.0f || (h > 0.0f && hero_roll_active()))) model->nodes[ni].local_matrix[7] = h;
                 {   /* HH_HERO_CLIP_TRACE=1: the hero's clip, frame and hip height, every drawn change */
                     static int ct = -1; static float lh = -1.0f; static int lc = -1;
                     if (ct < 0) ct = getenv("HH_HERO_CLIP_TRACE") != NULL;

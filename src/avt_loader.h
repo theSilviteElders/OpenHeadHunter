@@ -101,6 +101,17 @@ void avt_free(AvtFile *f);
  * Ebenengleichung haengt. Gibt die Zahl der geprueften Saetze in `total`. */
 int  avt_unit_normal_count(const AvtFile *f, int *total);
 
+/* (1957) THE CONSUMER.  FUN_8c0c7216 (the figure's light gather) asks for every
+ * SUN light, when 0x8c296130 is set: FUN_8c0cf400 walks the head array as a
+ * BSP tree from node 0 with the figure's origin (hip) -- n.p + d < 0 takes the
+ * s16 at +0x12, else the one at +0x10; > 0 = node, 0 = no shade, < 0 = group
+ * -1 - c -- and FUN_8c0cf582 gives the group's factor:
+ *     f = product over the EVEN sub planes of min(1, |n.p + d| / tail)
+ *     1 - f * 0.01 * a        (a = darkness in percent, tail = soft edge)
+ * It scales the sun's scalar (obj+0x1c8) and both its colours. */
+void  avt_level_set(AvtFile *f);              /* takes the file over; NULL = none */
+float avt_occlusion(const float p[3], int *group);
+
 /* HH_AVT_TEST=1 */
 void avt_selftest(void);
 

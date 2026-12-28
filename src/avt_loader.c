@@ -125,6 +125,46 @@ int avt_unit_normal_count(const AvtFile *f, int *total)
 
 /* ------------------------------------------------------------------ */
 
+static AvtFile g_level;
+static int     g_level_on;
+
+void avt_level_set(AvtFile *f)
+{
+    if (g_level_on) avt_free(&g_level);
+    g_level_on = 0;
+    if (f && f->plane_count > 0) { g_level = *f; g_level_on = 1; }
+}
+
+static float plane_dist(const AvtPlane *q, const float p[3])
+{
+    return q->normal[0] * p[0] + q->normal[1] * p[1] + q->normal[2] * p[2] + q->d;
+}
+
+float avt_occlusion(const float p[3], int *group)
+{
+    static int off = -1;                                   /* HH_AVT_SHADE=0 = alt: the sun everywhere */
+    if (off < 0) { const char *e = getenv("HH_AVT_SHADE"); off = e && e[0] == '0'; }
+    if (group) *group = -1;
+    if (off || !g_level_on) return 1.0f;
+    int c = 0;
+    for (int guard = 0; guard <= g_level.plane_count; guard++) {
+        const AvtPlane *n = &g_level.planes[c];
+        c = plane_dist(n, p) < 0.0f ? (short)(n->tail >> 16) : (short)(n->tail & 0xffffu);
+        if (c <= 0) break;
+        if (c >= g_level.plane_count) return 1.0f;
+    }
+    if (c >= 0 || -1 - c >= g_level.group_count) return 1.0f;
+    const AvtGroup *g = &g_level.groups[-1 - c];
+    float f = 1.0f;
+    for (int i = 0; i < g->count; i += 2) {
+        float e, d = fabsf(plane_dist(&g->planes[i], p));
+        memcpy(&e, &g->planes[i].tail, sizeof e);
+        if (e > d) f *= d / e;
+    }
+    if (group) *group = -1 - c;
+    return 1.0f - f * 0.01f * (float)g->a;
+}
+
 static int g_avt_fail;
 static void chk(int ok, const char *what)
 { if (!ok) { g_avt_fail++; fprintf(stderr, "[avt-test] ABWEICHUNG: %s\n", what); } }

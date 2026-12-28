@@ -463,6 +463,7 @@ int shadow_volume_emit(const GameObject *obj)
         step[2] = wd[2] / dlen * slen;
     }
 
+    float low = 1e9f;                      /* HH_SHADOW_LOW_TRACE=1: the mesh's lowest point over the hero's feet */
     for (si = 0; si < model->surface_count; si++) {
         int idx_start, idx_count, idx_end, n_strips, s, idx, bone, bni;
         const float *m;
@@ -490,6 +491,7 @@ int shadow_volume_emit(const GameObject *obj)
                 bm = aob_resolve_vertex_matrix(model, vi, m);
                 aob_xform_point(bm, model->vertices[vi].x, model->vertices[vi].y,
                                 model->vertices[vi].z, &pts[n][0], &pts[n][1], &pts[n][2]);
+                if (pts[n][1] < low) low = pts[n][1];
                 n++;
             }
             if (n < 3) continue;
@@ -518,6 +520,13 @@ int shadow_volume_emit(const GameObject *obj)
                 emitted++;
             }
         }
+    }
+    static int lt = -1;
+    if (lt < 0) lt = getenv("HH_SHADOW_LOW_TRACE") != NULL;
+    if (lt && sv_handle_of(obj) == asb_get_player_slot() && obj->anim && obj->anim_clip >= 0 && obj->anim_clip < obj->anim->clip_count) {
+        const AoaClip *lc = &obj->anim->clips[obj->anim_clip];
+        fprintf(stderr, "[shadow] %s %.1f: tiefster Punkt %.1f ueber den Fuessen, Wurzel %.1f\n", lc->name, obj->anim_time * (float)lc->fps,
+                low - obj->pos[1], model->nodes[model->slot_to_node[0] >= 0 ? model->slot_to_node[0] : 0].world_matrix[7] - obj->pos[1]);
     }
     return emitted;
 }

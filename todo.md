@@ -81656,3 +81656,22 @@ Punkt 4 (Tod) ist (1858).
 - **Widerlegt:** Aus 0x8c106278..92 und 0x8c103f00 hatte ich gelesen, der Clip stehe 4 Takte auf Bild 0. Gebaut und verworfen: Bild 0 ist eine tiefe Hocke (Hüfte 43), das Original geht nicht in die Knie. Der spätere Beginn im Video ist Anzeigeverzug: Flycast liegt schon beim Loslaufen rund 0,2 s zurück.
 - **Gemessen** (Index 22, 25 Bilder/s, Stick rechts während der Rolle, und aus dem Lauf): Bildfolgen wie im Original. 92 Rollen mit Zufallstasten in 11/15/27 unauffällig.
 - **Sonde:** `HH_ROLL_SHOT` nimmt auch die ersten 12 Bilder auf (`s00`..).
+
+## (1956) Rolle: tiefstes Bild hing 10 Einheiten zu hoch
+
+- **Ursache:** `object.c` verwarf Hüfthöhen bis 10. Bild 13 der Vorwärtsrolle (50 Hz) hat 9,9 und behielt deshalb die 20,2 des Bildes davor.
+- **Gebaut:** Beim Rollen gilt jede Höhe über 0. Sonde `HH_SHADOW_LOW_TRACE=1`: tiefster Punkt des Schattennetzes über den Füßen.
+- **Gemessen:** Bild 13 vorher +7,3, jetzt −2,9; sonst zwischen −13 und +6.
+
+## (1957) Figuren stehen im Schatten: Verdeckungsabfrage des Lichts über `.AVT` gebaut
+
+- **Meldung des Nutzers (2026-12-28):** Der Schatten sieht im Port anders aus (`todos/rolle.webm`, S22_GS hinter dem Haus). Dazu der offene Punkt „Jack zu hell“ aus der Karten-/Ladenmessung.
+- **Der geworfene Schatten stimmt:** Lichtrichtung (−0,415, −0,838, 0,355), Länge 300 und 1 Scheibe sind im Spielstand 6 des Nutzers und im Port gleich; bei gleicher Kamera (`HH_CAM_AT`) liegt die Form im Bild übereinander.
+- **Abweichung war Jacks eigenes Licht.** ROM `FUN_8c0c7216`: Für jedes Licht der Art SUN fragt es bei gesetztem 0x8c296130 `FUN_8c0cf400` mit dem Ursprung der Figur (Hüfte):
+  - Kopf-Ebenen = BSP-Baum ab Knoten 0: n·p + d < 0 → s16 an +0x12, sonst +0x10; > 0 Knoten, 0 kein Schatten, < 0 Gruppe −1 − c. Damit ist das in (545) offene letzte Feld geklärt.
+  - `FUN_8c0cf582`: Faktor = 1 − f · 0,01 · a; f = Produkt über die GERADEN Unterebenen von min(1, |n·p + d| / letztes Feld). a = Dunkelheit in Prozent (hier überall 60), letztes Feld = weicher Rand.
+  - Er gilt für die Sonnenstärke (`obj+0x1c8`) und beide Farben.
+- **Gebaut:** `avt_level_set()`, `avt_occlusion()` in `avt_loader.c`, Anwendung in `lighting.c`. Gilt für alle Figuren und Gegenstände mit eigenem Ursprung. Weg beim Levelwechsel. `HH_AVT_SHADE=0` = alt. Die Notiz „kein Verbraucher“ an API[483] war falsch.
+- **Gemessen** am Spielstand: ROM wählt Gruppe 0, Port ebenso, Faktor 0,4. Bild (Original / Port): Rücken 13,13,15 / 14,14,16; Hose 6,5,6 / 6,6,6; Kopf 22,13,8 / 24,14,9; Unterarm 39,24,20 / 40,25,21. Vorher war Jack sichtbar viel zu hell.
+- **Levels mit `.AVT`:** BEACHAREA, FACTORYAREA, GASSTATION, E2_HQ1, MALL_SHOP. In den übrigen vier nicht im Bild verglichen.
+- **Aufgefallen, offen:** Der Wandsockel rechts ist im Original dunkelblau, im Port grau. Das Radar zeigt an der Stelle im Original auch die Innenräume des Ladens, im Port nicht.

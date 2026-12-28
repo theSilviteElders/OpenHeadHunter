@@ -32,8 +32,8 @@
  *    Here colour A is used as a straight tint, which is the conventional
  *    reading and visibly right, but it is NOT ground truth.
  *
- *  - NOT ported: the occlusion query (`fr15`, default 1.0) and the light
- *    cross-fade of FUN_8c0c7054.
+ *  - PORTED since (1957): the occlusion query (`fr15`), avt_occlusion().
+ *  - NOT ported: the light cross-fade of FUN_8c0c7054.
  */
 #ifndef HH_LIGHTING_H
 #define HH_LIGHTING_H

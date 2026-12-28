@@ -30894,9 +30894,7 @@ static void api_483(asb_script_t *s)   /* [483] load_shadow_volumes — FUN_8c02
                         "%d Untersaetze, %d/%d Einheitsnormalen\n",
                 found, f.plane_count, f.group_count, subs, unit, total);
     }
-    /* Kein Verbraucher: der Zeichenweg fehlt. Wieder freigeben statt einen
-     * Vorrat zu fuehren, den niemand liest -- benannte Grenze. */
-    avt_free(&f);
+    avt_level_set(&f);                        /* (1957) the figures' sun, lighting.c */
 }
 
 static void api_484(asb_script_t *s)   /* [484] FUN_8c028da8  noop_484 (confirmed) */
@@ -35253,6 +35251,7 @@ static void asb_room_snapshot(void) { g_asb_room_snapshot = g_asb_current_room; 
 void asb_level_tables_reset(void)
 {
     if (getenv("HH_LEVEL_TABLES_OLD")) return;
+    avt_level_set(NULL);                      /* (1957) */
     g_asb_room_count = 0; g_asb_current_room = NULL; g_asb_room_snapshot = NULL;
     g_asb_room_selftest_done = 0; g_room_clock = 0.0; g_room_scan_cell = -1;
     /* (1887) the trees too: DAT_8c148cbc/cb8/ce0..ce8/cc0..cdc = 0, 0x8c235598.. .

@@ -240,6 +240,11 @@ int  camera_slot_get_rotation(int idx, float out[3]);
  * ever configured, mirroring FUN_8c032a72's own "%d No such camera!" guard;
  * returns 1 only if the active slot actually changed. */
 int  camera_slot_set_active(int idx);
+
+/* (1961) who places the live camera: BEGIN at the top of a level tick, DONE when
+ * camera_script.c has placed it, DRAW right before drawing. */
+enum { CAMERA_DRIVE_BEGIN, CAMERA_DRIVE_DONE, CAMERA_DRIVE_DRAW };
+void camera_slot_driven(int phase);
 int  camera_slot_get_active(void);
 
 /* ---------------------------------------------------------------------------

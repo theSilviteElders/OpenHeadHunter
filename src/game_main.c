@@ -2523,6 +2523,7 @@ static int level_scene_update(float dt)
 
 static int level_scene_tick(float dt)
 {
+    camera_slot_driven(CAMERA_DRIVE_BEGIN);                     /* (1961) */
     /* (706) FUN_8c04d830, the level simulation, runs only with bit 0x2 of
      * the mode's tick flags: objects freeze and the hero takes no
      * movement under the pause menu, the result screen and the VR menu. */
@@ -3769,6 +3770,7 @@ static int level_scene_tick(float dt)
                 int sv = spider_view_camera(dt, eye, &sv_yaw);      /* (1783) */
                 if (sv) { rot[0] = 0.0f; rot[1] = sv_yaw; rot[2] = 0.0f; fov_h = SPIDER_VIEW_FOV_H; }
                 if (sv || camera_script_frame(dt, player->pos, eye, rot, &fov_h)) {
+                    camera_slot_driven(CAMERA_DRIVE_DONE);      /* (1961) */
                     float d[3]; camera_script_forward(rot, d);
                     const float D = 200.0f;
                     g_cam.target[0] = eye[0] + d[0] * D; g_cam.target[1] = eye[1] + d[1] * D; g_cam.target[2] = eye[2] + d[2] * D;
@@ -4548,6 +4550,7 @@ static void level_scene_render(void)
             }
         }
     }
+    camera_slot_driven(CAMERA_DRIVE_DRAW);                      /* (1961) */
     camera_update(&g_cam, dt);
     { static int tr = -1, n = 0; if (tr < 0) tr = getenv("HH_CAMSCRIPT_TRACE") ? 1 : 0;
       static int ev = -1; if (ev < 0) { const char *e = getenv("HH_CAMSCRIPT_EVERY"); ev = e ? atoi(e) : 60; if (ev < 1) ev = 1; }

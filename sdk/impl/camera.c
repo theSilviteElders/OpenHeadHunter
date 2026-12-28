@@ -663,6 +663,26 @@ int camera_slots_boot(void)
     return n;
 }
 
+/* (1961) While camera_script.c has placed this tick's camera, a slot change must
+ * not write the slot's own place into the live camera: the scripts run after it,
+ * and the frame was drawn from the zone camera with the aim camera's angles
+ * (S22_GS, the shop's threshold, where zones 13 and 14 change every frame).  On
+ * the DC the request only sets registers (FUN_8c037520); the camera step reads
+ * them.  A change left over when nobody drives any more is applied then.
+ * HH_SLOT_LIVE_OLD=1 = alt. */
+static int g_slot_driven, g_slot_pending;
+static void camera_slot_replay(const CameraSlot *sl);
+
+void camera_slot_driven(int phase)
+{
+    if (phase == CAMERA_DRIVE_BEGIN)     g_slot_driven = 0;
+    else if (phase == CAMERA_DRIVE_DONE) { g_slot_driven = 1; g_slot_pending = 0; }
+    else if (!g_slot_driven && g_slot_pending) {
+        g_slot_pending = 0;
+        if (CAM_SLOT_OK(g_cam_active_slot)) camera_slot_replay(&g_cam_slots[g_cam_active_slot]);
+    }
+}
+
 int camera_slot_set_active(int idx)
 {
     if (!CAM_SLOT_OK(idx) || idx == g_cam_active_slot) return 0;
@@ -685,8 +705,17 @@ int camera_slot_set_active(int idx)
 
     g_cam_active_slot = idx;
 
-    /* Replay whatever the slot holds onto the live camera, in the same order
-     * and under the same type conditions the individual setters use. */
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_SLOT_LIVE_OLD"); old = e && e[0] == '1'; }
+    if (g_slot_driven && !old) g_slot_pending = 1;      /* (1961) */
+    else camera_slot_replay(sl);
+    return 1;
+}
+
+/* Replay whatever the slot holds onto the live camera, in the same order
+ * and under the same type conditions the individual setters use. */
+static void camera_slot_replay(const CameraSlot *sl)
+{
     Camera *cam = g_active_cam;
     if (cam) {
         if (sl->has_target) {
@@ -704,7 +733,6 @@ int camera_slot_set_active(int idx)
         }
         if (sl->has_fov) cam_apply_slot0_fov();
     }
-    return 1;
 }
 
 /* API[128] / FUN_8c033660. */

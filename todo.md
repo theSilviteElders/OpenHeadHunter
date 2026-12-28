@@ -81703,3 +81703,14 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen:** Ladentür: Abblende über 9 Takte, bei Deckkraft 255 Meldung, Tür auf 175° und Jack auf (23949, 14710), dann Aufblende. Alt: Dauer 0, keine Blende. Tür in S27_HQ_3 (API[250]) ebenso. 11/27 ohne Fehlermeldung.
 - **Offen:** Im Video verpuffte im Port der erste Tastendruck, „Öffnen“ war da ausgeblendet. Jack stand dort weiter an der Tür vorbei als im Original, vermutlich außerhalb des Benutzungswinkels (50°). Aus dem Video allein nicht zu entscheiden.
 - **Vom Nutzer bestätigt (2026-12-28):** Türöffnen geht und sieht gut aus. Zum verpufften ersten Tastendruck gab es keine eigene Aussage, der Punkt bleibt offen.
+
+## (1961) Zielkamera sprang auf der Ladenschwelle weg: der Platzwechsel schrieb in die laufende Kamera
+
+- **Nutzer** (`scope_in_laden.webm`, Vergleich `flycast.webm`): Mit R auf der Schwelle des Ladens zeigt das Bild abwechselnd zwei falsche Orte (vor der Hausecke, über der Ladendecke). Nur dort.
+- **Ursache (Port):** Reihenfolge je Takt: `camera_script_frame` setzt die Kamera, danach laufen die Skripte. `camera_slot_set_active()` schrieb bei einem Wechsel den Ort des neuen Platzes sofort in `cam->target`. Gezeichnet wurde also vom Ort der Zonenkamera mit den Winkeln der Zielkamera, 200 dahinter. Auf der Schwelle überlappen die Zonen 13 und 14, dort wechselt das Skript in jedem Bild. Nachgerechnet: (23689, 811, 14607) und (23946, 909, 15354) = Platz 14 (23639, 769, 14796) und Platz 13 (23896, 868, 15543) je 200 zurück.
+- **ROM:** FUN_8c037520 setzt nur Register; die Kamera liest sie in ihrem eigenen Schritt.
+- **Gebaut:** `camera_slot_driven()` in `sdk/impl/camera.c`. Hat die Skriptkamera den Takt gesetzt, bleibt die laufende Kamera beim Wechsel unberührt. Übernimmt danach niemand, wird der Wechsel vor dem Zeichnen nachgeholt. `HH_SLOT_LIVE_OLD=1` = alt.
+- **Gemessen** (56 Stellungen auf der Schwelle, R gehalten, 30 Bilder/s): Bilder, in denen der gezeichnete Ort mehr als 40 vom berechneten abweicht: alt 240 von 1016, neu 0 von 951. 14/27 je 0; 15 je 2 in beiden Armen (Schwenk, die Spur zeigt dort nicht dessen Auge).
+- Betrifft jeden Zonenwechsel mit Skriptkamera: bisher war dabei ein Bild falsch.
+- **Widerlegt unterwegs:** falsche Trefferpunkte der Kamerakollision (6 Mio. Strecken, 0 falsch), Aufschaltkamera, hängender Schwenk. Die Spur `[cam] render pos` hätte es sofort gezeigt: bei Kamerafehlern zuerst gezeichneten gegen berechneten Ort vergleichen.
+- Neue Spur `HH_CAMSCRIPT_LIST=1`: alle CAMS-Kameras des Levels.

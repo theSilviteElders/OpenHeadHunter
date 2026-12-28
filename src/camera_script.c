@@ -439,6 +439,9 @@ void camera_script_register(const AgdCamera *c)
     k->fov_h    = c->f25 > 0.0f ? c->f25 : engine_fov_h();
     memcpy(k->eye, k->goal, sizeof(k->eye));
     memcpy(k->lim, k->goal, sizeof(k->lim));
+    if (getenv("HH_CAMSCRIPT_LIST"))
+        fprintf(stderr, "[camlist] slot %d type %d eye (%.0f, %.0f, %.0f) rot (%.2f, %.2f) fov %.0f%s\n", c->slot, k->type,
+                k->eye[0], k->eye[1], k->eye[2], k->goal_rot[0], k->goal_rot[1], k->fov_h * 57.29578f, k->attach ? " looks at the hero" : "");
     if (k->type == 7) {
         memcpy(k->rail_a, c->target, sizeof(k->rail_a));      /* FUN_8c03377c: +0xe0 */
         memcpy(k->rail_b, c->vec_e, sizeof(k->rail_b));       /*               +0xec */

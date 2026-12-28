@@ -81729,3 +81729,12 @@ Punkt 4 (Tod) ist (1858).
 - **Magazinwechsel:** neu 3,72–3,77 s, Original etwa 99 Takte = 3,96 s, alt 4,00–4,08 s. Rund 5 Takte zu kurz, Ursache offen.
 - **Widerlegt:** New-Game-Plus-Zähler als Ursache (0x8c238738 = 0 im Spielstand des Nutzers).
 - **Offen, eigene Durchsicht nötig:** 118 Literale auf G in 63 Funktionen. Nur Zähler, die je Takt laufen, brauchen `video_ticks()`; wer im Port in 1/30 s zählt, ist schon richtig. Noch nicht geprüft u. a.: FUN_8c103034 (17 Stellen, Bildmarken des Helden), FUN_8c1022c8 (11), FUN_8c060018 und FUN_8c03149c (je 5), FUN_8c06877c und FUN_8c081af6 (je 4), Haltezeit der Nahansicht FUN_8c0a711c (60·G).
+
+## (1964) Nachladen, Granate und Mine: Bildzähler bei 50 Hz in 25 Takten/s, Marken mal G
+
+- Fortsetzung von (1963). Der Loader gibt bei 50 Hz die kürzere 25-Bilder-Fassung eines Clips aus; `hero_aim_pose.c` (Nachladeschicht), `hero_grenade.c` und `hero_mine.c` zählten trotzdem 30 Bilder/s. Das Clipende kam deshalb rund ein Sechstel zu früh.
+- **ROM:** Marken `trunc(0,5 + n·G)`: Granate 10/20/26/26 (0x8c107f36..0x8c108026), Mine 18/31 (0x8c107902, 0x8c10793e), Nachladen nach (801).
+- **Gebaut:** `video_mark_rate()` und `video_mark(n)`; `HH_HERO_MARKS30=1` = alt.
+- **Gemessen** (S22_GS, 50 Hz, 60 Bilder/s): Mine liegt in beiden Armen bei Bild 2901, Jack steht neu bei 2939 statt 2924 wieder. Granate fliegt bei 2871 statt 2870. Nachladegeräusche bei gleichem Zeitpunkt (±1 Bild). Bei 60 Hz unverändert.
+- Regression 11/12/15 ohne Fehlermeldung. Am Original nicht nachgemessen.
+- **Noch offen aus der Liste in (1963):** FUN_8c1022c8 ist damit erledigt; die Marken 0x8c105c94..0x8c106048 (30), 0x8c107bf8..0x8c107ca6 (3, 8), 0x8c108550 (5), 0x8c10956a..0x8c109666 (11, 10, 22) sind nicht zugeordnet.

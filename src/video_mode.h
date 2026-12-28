@@ -63,6 +63,11 @@ static inline int video_tick_rate(void) { return video_60hz() ? 30 : 25; }
  * (video_tick_rate()); a counter in 1/30 s takes n itself. */
 static inline float video_g(void) { return video_60hz() ? 1.0f : 25.0f / 30.0f; }
 static inline int video_ticks(float n) { return (int)(0.5f + n * video_g()); }
+/* (1964) the hero's clip frame counters: the rate they run at and a mark in
+ * them.  At 50 Hz the loader hands out the shorter 25-fps take, so both change.
+ * HH_HERO_MARKS30=1 = alt (30 a second, marks unscaled). */
+float video_mark_rate(void);
+int   video_mark(int n);
 
 /* ---- DAT_8c147b28, die Sekundenuhr (todo.md 529) -------------------
  *

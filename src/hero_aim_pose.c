@@ -434,7 +434,7 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         s_reload_len = rc ? rc->frame_count : 0;
         float before = s_reload_f;
         if (s_reload_f < 0.0f) s_reload_f = 0.0f;
-        else s_reload_f += g;
+        else s_reload_f += g * video_mark_rate() / 30.0f;      /* (1964) */
         /* (801) FUN_8c1022c8 0x8c1025d2..0x8c102c70: per weapon, the reload
          * frame ctx+0x134 against trunc(0.5 + n * G) (G = 0x8c147b38 = 1.0),
          * then FUN_8c0d5204(emitter[ctx+0x398], cache[group], slot, {k}, 1)
@@ -461,7 +461,7 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
         };
         int row = (w == 2 || w == 3 || w == 10) ? 1 : w;
         for (unsigned i = 0; i < sizeof(k) / sizeof(k[0]); i++)
-            if (k[i].w == row && before < (float)k[i].f && s_reload_f >= (float)k[i].f) {
+            if (k[i].w == row && before < (float)video_mark(k[i].f) && s_reload_f >= (float)video_mark(k[i].f)) {
                 int h = HERO_EMIT(k[i].n, hero, k[i].gain);
                 if (getenv("HH_WEAPON_TRACE"))
                     fprintf(stderr, "[weapon] reload frame %d: %s gain %.2f -> source %d\n", k[i].f, k[i].n, k[i].gain, h);
@@ -471,7 +471,7 @@ void hero_aim_pose_tick(const GameObject *hero, float aim, float g)
             if (before < 1.0f && s_reload_f >= 1.0f) {
                 hero_weapon_show_field(ho, 5, 0x04, 0); hero_weapon_show_field(ho, 5, 0x10, 1);
             }
-            if (before < 69.0f && s_reload_f >= 69.0f) {
+            if (before < (float)video_mark(69) && s_reload_f >= (float)video_mark(69)) {
                 hero_weapon_show_field(ho, 5, 0x04, 1); hero_weapon_show_field(ho, 5, 0x10, 0);
             }
             if (getenv("HH_WEAPON_TRACE") && ((before < 1.0f && s_reload_f >= 1.0f) || (before < 69.0f && s_reload_f >= 69.0f)))

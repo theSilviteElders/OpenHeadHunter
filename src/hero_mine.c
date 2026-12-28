@@ -14,6 +14,7 @@
 #include "inventory.h"
 #include "kamui2.h"
 #include "mine_pool.h"
+#include "video_mode.h"
 #include "object.h"
 #include "positional_audio.h"
 
@@ -112,15 +113,15 @@ int hero_mine_tick(GameObject *jack, int pressed, float dt)
         return 1;
     }
     s_t += dt;
-    int frame = (int)(s_t * 30.0f);
-    if (!s_sound && frame >= 18) {
+    int frame = (int)(s_t * video_mark_rate());
+    if (!s_sound && frame >= video_mark(18)) {
         /* (955) FUN_8c0d6462(G_8c2400a0, 2, ...): cache slot 2 is
          * "Weapons\mine_adapt" (FUN_8c0741b8 0x8c07464c), gain 0.7, to 2000 */
         s_sound = 1;
         pos_audio_emitter_start("Weapons\\mine_adapt", jack->pos[0], jack->pos[1], jack->pos[2],
                                 0.0f, 2000.0f, 0.7f, 0, 1);
     }
-    if (!s_laid && frame >= MINE_LAY_FRAME) {
+    if (!s_laid && frame >= video_mark(MINE_LAY_FRAME)) {
         s_laid = 1;
         float fx = -sinf(jack->rot[1]), fz = -cosf(jack->rot[1]);
         float at[3] = { jack->pos[0] + fx * MINE_FORWARD, jack->pos[1], jack->pos[2] + fz * MINE_FORWARD };

@@ -78,3 +78,12 @@ void video_mode_selftest(void)
 
     g_60hz = saved; g_frames = savedf;
 }
+
+static int marks_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HERO_MARKS30"); old = e && e[0] == '1'; }
+    return old;
+}
+float video_mark_rate(void) { return marks_old() ? 30.0f : (float)video_tick_rate(); }
+int   video_mark(int n)     { return marks_old() ? n : video_ticks((float)n); }

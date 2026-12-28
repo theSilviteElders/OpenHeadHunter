@@ -145,14 +145,14 @@ int hero_grenade_tick(GameObject *jack, int pressed, float dt)
         return 1;
     }
     s_t += dt;
-    int frame = (int)(s_t * 30.0f);
-    if (s_kind == 1 && frame == 10 && hero_weapon_fire_held()) {   /* 0x8c107f42 */
+    int frame = (int)(s_t * video_mark_rate());
+    if (s_kind == 1 && frame == video_mark(10) && hero_weapon_fire_held()) {   /* 0x8c107f42 */
         int t = frame;
         start_clip(jack, 2);
-        s_t = (float)t / 30.0f;
+        s_t = (float)t / video_mark_rate();
         fprintf(stderr, "[hgren] A gehalten bei Bild 10 -> THROW_LONG\n");
     }
-    if (!s_thrown && frame >= k_throw[s_kind].release) { s_thrown = 1; release(jack); }
+    if (!s_thrown && frame >= video_mark(k_throw[s_kind].release)) { s_thrown = 1; release(jack); }
     int clip = find_clip(jack, k_throw[s_kind].clip);
     int frames = (clip >= 0) ? jack->anim->clips[clip].frame_count : 40;
     if (frame > frames - 4 || (clip >= 0 && jack->anim_clip != clip && s_thrown)) {   /* 0x8c108352 */

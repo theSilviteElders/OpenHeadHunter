@@ -81761,3 +81761,24 @@ Punkt 4 (Tod) ist (1858).
   - Gemessen (`HH_ALERT_MUSIC_TEST=300:360`, S22_GS, 50 Hz): Zustand 3 und 4 je 242 Bilder zu 1/60 s = 4,0 s, alt 290 = 4,8 s. Der lange Ausklang (Zustand 5) wurde nicht bis zum Ende gemessen.
 - Regression 11/12/15 ohne Fehlermeldung. Bei 60 Hz unverändert.
 - **Noch offen:** Rätsel (8c031254, 8c031324, 8c03149c, 8c031b3c), Gegnerteile 8c060018, 8c067c94, 8c06b388, 8c06df60, 8c0df6a0, 8c0dfa24, 8c0ed9d4, Heldenmarken aus (1964).
+
+## (1967) Motorrad rechnet bei 50 Hz mit 25 Takten/s und Schrittfaktor 1,2
+
+- **Anlass:** Vergleichsfahrt des Nutzers auf der Hügelstraße S14_AP_OUT (Original, 50 Hz, 89 s, `.claude/work/flycast_walk/motorrad_20261228.txt`).
+- **Befund:** Bei gleichem Tempo drehte der Motor im Original 1,2-mal so hoch (75 km/h: 6030 gegen 5190 U/min). `bike_drive.c` rechnete auch bei 50 Hz mit 30 Takten/s, dt = 1.
+- **Live aus dem Original gelesen:** dt `0x8c147b44` = 1,2; Übersetzung[0] 9,757; 1518 = 644,65; 151c = 2016,8; 1540 = 0,9; 1544 = 1,1111; 1548 = 8,6544; 1550 = 2,455 (unverändert).
+- **ROM:** dt steht in den Federn FUN_8c0f2860, der Rampe FUN_8c0f27f4 und der Tempozeile 0x8c0f7a6c. Alle übrigen Glättungen laufen je Takt ohne dt.
+- **Gebaut:** `bike_tick_hz()`, `bike_dt()`, `bike_kph()` in `bike_drive.c`; Radtakt, Reifenspur, Schlupfdrehung und Tortakt in `bike.c` ebenso. `HH_BIKE_HZ30=1` = alt.
+- **Gemessen** (gleiche Stelle (14557, 55163), Vollgas, dann Vollbremsung):
+
+| | Original | neu | alt |
+|---|---|---|---|
+| 0–100 km/h | 1,51 / 1,53 s | 1,32 s | 1,80 s |
+| 80–130 km/h | 1,36 / 1,44 s | 1,32 s | 1,43 s |
+| U/min bei 75 km/h | rund 6090 | 6255 | rund 5160 |
+| längster Wheelie beim Anfahren | 1,76 s | 1,2 s | 2,9 s |
+
+  - Unter 50 km/h ist der Port schneller; die Taste gibt sofort Vollgas, die Schultertaste des Nutzers vermutlich nicht. Nicht geprüft.
+  - Bremsung 146 → 0 km/h: neu 1,07 s, Original 142 → 2 in 0,91 s und 146 → 0 in 1,04 s; Bremskraft bei gleichem Tempo gleich.
+- 60 Hz: 3511 Aufzeichnungszeilen neu = alt. Regression 51/52/15 ohne Fehlermeldung.
+- **Offen:** Lenkung und Neigung gegen die Portfahrt des Nutzers; Wandschrammen.

@@ -81,6 +81,11 @@
  * +0xac..+0xd4 ist im Verkaufs-ROM tot.
  */
 
+/* (1967) ticks a second, step factor 30/hz, km/h per unit a tick */
+float bike_tick_hz(void);
+float bike_dt(void);
+float bike_kph(void);
+
 typedef struct {
     float v;          /* satz+0x18, km/h */
     float rpm;        /* satz+0x40 */

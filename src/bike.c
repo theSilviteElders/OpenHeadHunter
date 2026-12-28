@@ -375,12 +375,12 @@ static void bike_vertical(GameObject *player, float dt)
         float d = player->pos[1] - ycur; g_wh[0].y += d; g_wh[1].y += d;
         g_wh[0].vy = g_wh[1].vy = 0.0f; g_wh[0].air = g_wh[1].air = 1;
     }
-    g_vacc += dt * 30.0f;
+    g_vacc += dt * bike_tick_hz();
     if (g_vacc > 4.0f) g_vacc = 4.0f;
     int was_air = g_air;
     while (g_vacc >= 1.0f) {
         g_vacc -= 1.0f;
-        float vh = g_drv.v / 1.08f;                                   /* units per tick */
+        float vh = g_drv.v / bike_kph();                                   /* units per tick */
         const int wheelie = bike_wheelie_rom();
         int susp = bike_susp_rom();
         if (susp) { bike_susp_axes(); susp = g_susp_have; }
@@ -416,7 +416,7 @@ static void bike_vertical(GameObject *player, float dt)
                 float gn = asw_wheel_ground(ax, nx, k->r, NULL);
                 if (gn > -1000000.0f) k->vy += ((gn - k->y) - k->vy) / 3.0f;
             } else {
-                if (g_drv.v > 1.08f * 0.01f && k->vy > 0.3639702f * vh) k->vy = 0.3639702f * vh;
+                if (g_drv.v > bike_kph() * 0.01f && k->vy > 0.3639702f * vh) k->vy = 0.3639702f * vh;
                 k->vy -= 2.455f;
                 if (w == 0 && wheelie && !g_wh[1].air) {                  /* 0x8c0f365c: rear down */
                     float o, a = bike_lift(g_drive_prev, g_drv.pitch, &o);
@@ -554,7 +554,7 @@ static void bike_vertical(GameObject *player, float dt)
     }
     player->pos[1] = g_wh[1].y + (g_wh[0].y - g_wh[1].y) * t_rear;
     float vy = g_wh[1].vy + (g_wh[0].vy - g_wh[1].vy) * t_rear;
-    player->phys_vel_y = g_air ? -vy * 30.0f : 0.0f;
+    player->phys_vel_y = g_air ? -vy * bike_tick_hz() : 0.0f;
     if (getenv("HH_BIKE_AIR_TRACE") && (g_air || was_air))
         fprintf(stderr, "[bike] Luft %d (vorn %d hinten %d): y %.1f vy %.2f/Takt Nick %.1f %s\n", g_air, g_wh[0].air, g_wh[1].air,
                 player->pos[1], vy, atan2f(g_wh[0].y - g_wh[1].y, BIKE_WHEELBASE) * 57.29578f,
@@ -811,7 +811,7 @@ static void bike_spin_tick(const GameObject *player, float dt)
         for (int i = 0; i < 3; i++) { df += (pf[i] - g_spin.pf[i]) * (pf[i] - g_spin.pf[i]); dr += (pr[i] - g_spin.pr[i]) * (pr[i] - g_spin.pr[i]); }
         df = sqrtf(df); dr = sqrtf(dr);
         if (df > 500.0f || dr > 500.0f) df = dr = 0.0f;          /* a placement, not a ride */
-        float spin = 5.0f * g_drv.slip * dt * 30.0f;
+        float spin = 5.0f * g_drv.slip * dt * bike_tick_hz();
         if (g_drv.creep != 0.0f) { g_spin.front -= df * 0.036683787f; g_spin.rear += spin - dr * 0.032626428f; }
         else                     { g_spin.front += df * 0.036683787f; g_spin.rear += dr * 0.032626428f + spin; }
         g_spin.front = spin_wrap(g_spin.front); g_spin.rear = spin_wrap(g_spin.rear);
@@ -1609,7 +1609,7 @@ static int gate_drive(GameObject *player, float dt)
     RaceGatePhase ph;
     if (fast || race_gate_check_ms() >= 0) { ph = race_gate_step(); acc = 0.5f; }
     else {
-        acc += dt * 30.0f;
+        acc += dt * bike_tick_hz();
         if (acc >= 0.999f) { acc -= 1.0f; if (acc < 0.0f) acc = 0.0f; ph = race_gate_step(); }
         else ph = last == RACE_GATE_FLY ? RACE_GATE_FLY : RACE_GATE_WAIT;
     }
@@ -2177,7 +2177,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
          * air (sp+0x184 = FUN_8c0f939c's flag at 0x8c0f775a, radius 30.65);
          * once a 30-Hz tick */
         static float acc;
-        acc += dt * 30.0f;
+        acc += dt * bike_tick_hz();
         if (acc >= 1.0f) {
             acc -= 1.0f; if (acc > 1.0f) acc = 0.0f;
             float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);

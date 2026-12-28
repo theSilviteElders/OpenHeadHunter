@@ -72,7 +72,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 - Ablauf: dieselbe Fahrt in beiden (Anfahren mit Vollgas für den Wheelie, dann schnelle Links- und Rechtskurven). Danach Wheelie-Ende (Antrieb +0x138 gegen Tempo) und Fahrerneigung (+0x2c/+0x118 gegen Lenkwinkel) Spalte für Spalte vergleichen.
 
 **Ebenfalls offen am Motorrad:**
-- Wheelie-Länge und -Häufigkeit: Port 39 Wheelies mit 0,4–1,4 s, Original 13 mit 0,2–0,6 s.
+- Wheelie-Länge und -Häufigkeit: Port 39 Wheelies mit 0,4–1,4 s, Original 13 mit 0,2–0,6 s. **(1967):** Antrieb bei 50 Hz berichtigt, Beschleunigung und Drehzahl passen; mit der nächsten Portfahrt neu zählen.
 - Nickwinkel-Median: Port +0,4°, Original +3,1°.
 
 ## Motorrad (Lizenztests LICENCE_*, S14_FA)

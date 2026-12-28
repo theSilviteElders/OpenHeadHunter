@@ -3,12 +3,25 @@
 #include "bike.h"
 #include "bike_drive.h"
 #include "bike_drive_math.h"
+#include "video_mode.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define HZ_HALF 30.0f                         /* (Hz/2), 60-Hz-Flagge 0x8c149f5c gesetzt */
+/* (1967) FUN_8c0f2ff4 runs once a game tick: 30 a second at 60 Hz, 25 at 50 Hz
+ * with dt = G_8c147b44 = 1.2.  Read live at 50 Hz (S14_AP_OUT, 2026-12-28):
+ * ratio[0] 9.757, 1518 = 644.65, 1540 = 0.9, 1544 = 1.1111, 1548 = 8.6544.
+ * HH_BIKE_HZ30=1 = alt. */
+float bike_tick_hz(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BIKE_HZ30"); old = e && e[0] == '1'; }
+    return old ? 30.0f : (float)video_tick_rate();
+}
+float bike_dt(void)  { return 30.0f / bike_tick_hz(); }              /* G_8c147b44 */
+float bike_kph(void) { return 1.08f / bike_dt(); }                    /* 0x8c2e1540: km/h je Einheit/Takt */
+#define HZ_HALF bike_tick_hz()                /* (Hz/2) */
 
 /* Gangtabelle 0x8c151eac: Schaltband (u, o) und die Uebersetzung, die
  * FUN_8c0f9654 als K / ((Hz/2) * C) einsetzt (0x8c0f98f6..). */
@@ -25,7 +38,7 @@ float bike_drive_t_drive1(void) { return t_drive1(); }
 static float t_brake(void)  { return (50.0f * 50.0f - 400.0f) * 3.141593f / 4.0f / 3.0f / 0.2726f; } /* 0x8c2e151c */
 static float t_air(void)    { return t_drive1() * 0.4f / (T_VMAX * T_VMAX); }  /* 0x8c2e1524 */
 #define T_GRADE  0.1f                                             /* 0x8c2e1528 */
-static float t_v2rpm(void)  { return HZ_HALF * ((1.0f / 1.08f) / 192.5796f) * 60.0f; } /* 0x8c2e1548 */
+static float t_v2rpm(void)  { return HZ_HALF * ((1.0f / bike_kph()) / 192.5796f) * 60.0f; } /* 0x8c2e1548 */
 
 #define RPM_MIN   800.0f          /* 0x8c0f4568 */
 #define RPM_MAX 13000.0f          /* 0x8c1520b4 */
@@ -111,7 +124,7 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
 
     /* Gas schwaecher in Schraeglage und beim Bremsen (0x8c0f3f34..0x8c0f3f7c) */
     thr *= 1.0f - (1.0f - s140) * lean * 0.3f;
-    float sdc = (v - 1.08f * 15.0f) / T_VMAX; if (sdc < 0.0f) sdc = 0.0f;
+    float sdc = (v - bike_kph() * 15.0f) / T_VMAX; if (sdc < 0.0f) sdc = 0.0f;
     thr *= 1.0f - brk * sdc * 0.5f;
 
     float trq = bike_drive_torque(d->rpm);                              /* 0x8c0f4164 */
@@ -133,15 +146,15 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
         if (d->rpm < 12000.0f) d->limiter = 0; else { eng = RPM_MIN; idle = RPM_MIN; }
     }
     float e = 1.0f - d->clutch; e *= e; e *= e; e = e * e * e;          /* (1-c)^12, 0x8c0f4400.. */
-    spring(&d->rpm, &d->rpm_vel, idle, (1.0f - e) * trq * 12.0f, 0.15f);
-    spring(&d->rpm, &d->rpm_vel, eng, trq * e * 12.0f, e);
+    spring(&d->rpm, &d->rpm_vel, idle, (1.0f - e) * trq * 12.0f * bike_dt(), 0.15f * bike_dt());
+    spring(&d->rpm, &d->rpm_vel, eng, trq * e * 12.0f * bike_dt(), e * bike_dt());
     if (d->rpm > RPM_MAX) { d->rpm = RPM_MAX; d->limiter = 1; }
     else if (d->rpm < RPM_MIN) d->rpm = RPM_MIN;
 
     /* Schaltschwelle 0x8c0f44d4..0x8c0f45a0 */
     if (thr > d->shift) d->shift = thr;
     if (brk > d->shift) d->shift = brk;
-    ramp(&d->shift, thr > brk ? thr : brk, 1.0f / (HZ_HALF * 10.0f));
+    ramp(&d->shift, thr > brk ? thr : brk, bike_dt() / (HZ_HALF * 10.0f));
 
     /* Zielgang 0x8c0f45b4..0x8c0f4660 */
     for (int g = 0; g < 6; g++) {
@@ -213,7 +226,7 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     {
         float aL = fabsf(d->lean / 0.6108652f);
         if (v < 4.0f) { d->foot_r += 0.15f * (1.0f - d->foot_r); d->foot_l += 0.15f * (1.0f - d->foot_l); }
-        else if ((d->slip > 0.1f && (aL + 0.5f) * 32.0f > v && v * d->slip > 1.08f) ||
+        else if ((d->slip > 0.1f && (aL + 0.5f) * 32.0f > v && v * d->slip > bike_kph()) ||
                  (0.1f > d->slip && 8.0f > v)) {
             if (d->steer < 0.0f) { d->foot_r *= 0.85f; d->foot_l += 0.15f * (1.0f - d->foot_l); }
             else                 { d->foot_r += 0.15f * (1.0f - d->foot_r); d->foot_l *= 0.85f; }
@@ -268,7 +281,7 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     /* Tempo 0x8c0f7a74..0x8c0f7ac2 */
     /* Kurs aus den zwei Radpunkten, mit dem Tempo dieses Takts
      * (0x8c0f5d72: Strecke = satz+0x18 * 1544) */
-    float dyaw = yaw_step(d->v / 1.08f, d->steer);
+    float dyaw = yaw_step(d->v / bike_kph(), d->steer);
     {   /* (1427) 0x8c0f5c92: Vorderrad in der Luft (satz+0x16c) -> der Zweig
          * 0x8c0f5e5c nimmt die Fahrtrichtung OHNE die Lenkdrehung
          * (FUN_8c09ad5c mit satz+0x24 nur im Bodenzweig, 0x8c0f5cc0): im
@@ -280,7 +293,7 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     dyaw *= 1.0f + 1.5f * d->slip;                                      /* 0x8c0f8fb4 */
     d->yaw_acc += dyaw;
 
-    v += (drive * carry - air - grade) / T_MASS;
+    v += (drive * carry - air - grade) / T_MASS * bike_dt();   /* 0x8c0f7a6c */
     if (v > T_VMAX) v = T_VMAX;
     if (v < 0.0f && d->creep == 0.0f) v = 0.0f;
     d->v = v;
@@ -289,7 +302,7 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
 float bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float lenk, float dt)
 {
     d->yaw_acc = 0.0f;
-    d->acc += dt * 30.0f;
+    d->acc += dt * HZ_HALF;
     if (d->acc > 4.0f) d->acc = 4.0f;
     while (d->acc >= 1.0f) { tick(d, gas, bremse, rueck, clampf(lenk, -1.0f, 1.0f)); d->acc -= 1.0f; }
     return d->yaw_acc;
@@ -313,7 +326,7 @@ float bike_drive_pose_L(const BikeDrive *d) { return d->lean / 0.6108652f; }
 
 float bike_drive_pose_K(const BikeDrive *d)                             /* 0x8c0f3e84..0x8c0f3f12 */
 {
-    float k = d->v / (T_VMAX - 1.08f * 40.0f); if (k > 1.0f) k = 1.0f;
+    float k = d->v / (T_VMAX - bike_kph() * 40.0f); if (k > 1.0f) k = 1.0f;
     k *= d->lock > 0.0f ? fabsf(d->steer / d->lock) : 0.0f;
     return d->steer < 0.0f ? -k : k;
 }
@@ -335,10 +348,10 @@ int bike_drive_selftest(void)
     fprintf(stderr, "[bike_drive] Leerlauf: U/min %.0f Kupplung %.2f Gang %d\n", d.rpm, d.clutch, d.gear + 1);
     for (int i = 0; i < 30 * 40; i++) {
         tick(&d, 1.0f, 0.0f, 0.0f, 0.0f);
-        if (t100 < 0.0f && d.v >= 100.0f) t100 = (i + 1) / 30.0f;
+        if (t100 < 0.0f && d.v >= 100.0f) t100 = (i + 1) / HZ_HALF;
         if (i % 30 == 29 && i < 30 * 12)
             fprintf(stderr, "[bike_drive] t=%4.1f s  v=%6.1f km/h  Gang %d  U/min %5.0f  Kupplung %.2f  Schlupf %.2f\n",
-                    (i + 1) / 30.0f, d.v, d.gear + 1, bike_drive_rpm_display(&d), d.clutch, d.slip);
+                    (i + 1) / HZ_HALF, d.v, d.gear + 1, bike_drive_rpm_display(&d), d.clutch, d.slip);
     }
     float vtop = d.v;
     /* Wendekreis bei Vollausschlag je Tempo */
@@ -346,13 +359,13 @@ int bike_drive_selftest(void)
     for (unsigned j = 0; j < sizeof tv / sizeof tv[0]; j++) {
         BikeDrive c; bike_drive_reset(&c); c.v = tv[j];
         for (int i = 0; i < 60; i++) steer_tick(&c, 1.0f, 1.0f - c.v / T_VMAX);
-        float dy = yaw_step(c.v / 1.08f, c.steer);
+        float dy = yaw_step(c.v / bike_kph(), c.steer);
         fprintf(stderr, "[bike_drive] %3.0f km/h: Anschlag %.1f Grad, Lenkwinkel %.1f Grad, Rolle %.1f Grad, %.1f Grad/s, Radius %.0f cm\n",
-                c.v, c.lock * 57.29578f, c.steer * 57.29578f, c.roll * 57.29578f, dy * 30.0f * 57.29578f, (c.v / 1.08f) / (dy > 1e-6f ? dy : 1e-6f));
+                c.v, c.lock * 57.29578f, c.steer * 57.29578f, c.roll * 57.29578f, dy * HZ_HALF * 57.29578f, (c.v / bike_kph()) / (dy > 1e-6f ? dy : 1e-6f));
     }
     int stop = 0;
     for (; stop < 30 * 20 && d.v > 0.0f; stop++) tick(&d, 0.0f, 1.0f, 0.0f, 0.0f);
     fprintf(stderr, "[bike_drive] 0-100 in %.2f s, Endtempo nach 40 s %.1f km/h, Vollbremsung bis 0 in %.2f s\n",
-            t100, vtop, stop / 30.0f);
+            t100, vtop, stop / HZ_HALF);
     return 0;
 }

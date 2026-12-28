@@ -81839,3 +81839,4 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut** (PORT-Regel, `skillpoint_hud.c`): Der Fahrweg ist um den Rand länger, bei gleicher Dauer. In 4:3 ist der Rand 0, dort ändert sich nichts. Die Ruhelage bleibt im 4:3-Kern.
 - **Im Bild geprüft** bei 2560×1440 und 960×720: verborgen ist nichts zu sehen, beim Zählen steht die Tafel vollständig.
 - Die Benutzen-Tafel (`use_prompt.c`) blendet beim Einschieben auf Deckkraft 0 aus und hat den Fehler nach dem Code nicht.
+- **Vom Nutzer bestätigt (2026-12-28)** zusammen mit (1970): linker Rand im Vollbild frei; über 170 km/h zählt die Tafel, nach dem Bremsen bleibt sie stehen.

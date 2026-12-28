@@ -34332,6 +34332,14 @@ static int asb_room_respawn(AsbRoom *room, int member)
     e->nav_node = -1; e->yaw_init = 0;               /* (1721) FUN_8c058cfc: nearest node anew; FUN_8c05b8a0 */
     e->sees_player = 0; e->seen_frames = 0; e->fire_cooldown = 0; e->sit_clip = 0;
     e->fail_frames = 0; e->stuck_best = 0.0f; e->inactive = 0;
+    /* (1973) FUN_8c06e9b0 -> FUN_8c056dd8: +0xe8, +0xec, +0xf0, +0x4c68 and the
+     * level +0x4c8c = 0.  Kept, a reinforcement took over its dead forerunner's
+     * sight answer and "saw" the hero from the spawn point, 7000 away and
+     * through everything, until its next 8-tick scan. HH_RESPAWN_SIGHT_OLD=1 = alt. */
+    if (!getenv("HH_RESPAWN_SIGHT_OLD")) {
+        e->los_cached = 0; e->sphere_cached = 0; e->fire_line = 0; e->sense_ticks = 0.0f;
+        hud_radar_set_enemy_alert(e->object, 0);
+    }
     if (e->has_dir) {
         enemy_directive_init(&e->dir, e->dir.profile);
         enemy_directive_post(&e->dir, 4u);           /* FUN_8c05ddcc(enemy, 4) */

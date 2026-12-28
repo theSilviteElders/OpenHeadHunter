@@ -81851,3 +81851,14 @@ Punkt 4 (Tod) ist (1858).
 - **Nicht gemessen:** Eine sichtbare Kiste zwischen Gegner und Jack im Spiel (in den Sewers gibt es keine bewegliche).
 - **Geprüft:** Startort 6300 Bilder stehend ohne Alarm; Regression 11/12/15 ohne Fehlermeldung.
 - **Offen:** Ort der Meldung; Vergleich mit dem Original (Vorlage `sicht` in `memrec.py`).
+- **Nutzer danach (2026-12-28):** „das passt“, mit dem Stand (1972) in Sewers und Garage gespielt. Der Vergleich mit dem Original ist nicht gelaufen.
+
+## (1973) Nachrückende Gegner „sahen“ Jack sofort durch alles hindurch (Garage, aus dem Protokoll des Nutzers)
+
+- **Gefunden** in `todos/sicht_port.txt` (S37_39_MALL_GAR, Index 19): Drei von drei Nachrückern meldeten „sieht Jack“ im Bild ihres Erscheinens bei (376, 25207), rund 7000 entfernt, für 3 bis 7 Bilder.
+- **Ursache:** Der Nachrücker nutzt den Platz des Toten und behielt dessen gemerkte Sichtantwort bis zu seiner nächsten Prüfung (alle 8 Takte).
+- **ROM:** `FUN_8c06e9b0` ruft `FUN_8c056dd8`; das nullt +0xe8, +0xec, +0xf0, +0x4c68 und die Alarmstufe +0x4c8c. Für den Checkpoint war das seit (1800) gebaut, fürs Nachrücken nicht.
+- **Gebaut** im Nachrücken (`asb_api.c`); `HH_RESPAWN_SIGHT_OLD=1` = alt. Dass Nachrücker den Alarmort kennen und hinlaufen (`FUN_8c05ddcc(…, 4)`), bleibt; das ist ROM.
+- **Gemessen** (Index 19, `HH_KILL_ENEMY=600:0,700:1`): alt sieht Gegner 1 Jack sofort nach dem Erscheinen (Bild 2301..2308), neu nicht. Der übrige Ablauf ist gleich.
+- **Sichtmeldungen des Nutzers in der Garage:** sechs freie Strecken nachgerechnet, keine kreuzt eine Wand in `_dec` oder `_col`; zwei verdeckte sind auch in der Rechnung verdeckt.
+- Regression 11/20/27 ohne Fehlermeldung.

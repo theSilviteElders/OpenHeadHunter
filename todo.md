@@ -81752,3 +81752,12 @@ Punkt 4 (Tod) ist (1858).
 - Der Standplatz aus (1396) (`HH_HERO_GOTO=2700:26106:560:14600:0`) trifft seit (1411) nicht mehr (Sichtlinie ab Beckenhöhe, mit `HH_USE_PELVIS_OLD=1` geht er); `HH_USE_GOTO` nehmen.
 - Regression 11/12/15/27 ohne Fehlermeldung.
 - **Noch offen:** Einblendungen der Anzeigen (FUN_8c081af6, 8c082588, 8c08281a, 8c082966, 8c082ab6, 8c082b48; je 20), Musik (FUN_8c09f72a), Rätsel (8c031254 ff.), Gegnerteile 8c060018, 8c06b388, 8c06df60, 8c0df6a0, 8c0dfa24, Heldenmarken aus (1964).
+
+## (1966) 50-Hz-Durchsicht, Teil 3: Anzeigen und Alarmmusik
+
+- **Benutzen-Tafel** (`use_prompt.c`, FUN_8c08281a, 8c082966, 8c082ab6, 8c082b48): rechnet seit (1710) schon richtig, 16 Takte bei 50 Hz.
+- **Anzeigen** (`indicator.c`, FUN_8c081af6 und FUN_8c082588, z. B. „Neues Ziel“): Blende jetzt `trunc(20·G)` = 16 Takte statt 20, ohne Rundungssummand wie im ROM. `HH_HUD_G_OLD=1` = alt. Nicht einzeln gemessen.
+- **Alarmmusik** (FUN_8c09f72a): Längen 120, 300, 1020 und 60 jetzt `trunc(0,5 + n·G)` = 100, 250, 850, 50. `HH_ALERT_G_OLD=1` = alt.
+  - Gemessen (`HH_ALERT_MUSIC_TEST=300:360`, S22_GS, 50 Hz): Zustand 3 und 4 je 242 Bilder zu 1/60 s = 4,0 s, alt 290 = 4,8 s. Der lange Ausklang (Zustand 5) wurde nicht bis zum Ende gemessen.
+- Regression 11/12/15 ohne Fehlermeldung. Bei 60 Hz unverändert.
+- **Noch offen:** Rätsel (8c031254, 8c031324, 8c03149c, 8c031b3c), Gegnerteile 8c060018, 8c067c94, 8c06b388, 8c06df60, 8c0df6a0, 8c0dfa24, 8c0ed9d4, Heldenmarken aus (1964).

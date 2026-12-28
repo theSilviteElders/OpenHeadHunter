@@ -12,6 +12,7 @@
 #include "adx.h"
 #include "audio64.h"
 #include "dc_rng.h"
+#include "video_mode.h"
 #include "music_fade.h"
 #include <math.h>
 
@@ -455,6 +456,14 @@ static int alert_tune(void)                            /* FUN_8c09f5d0 */
     return c;
 }
 
+/* (1966) FUN_8c09f72a: every length is trunc(0.5 + n * G).  HH_ALERT_G_OLD=1 = alt. */
+static int alert_t(int n)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ALERT_G_OLD"); old = e && e[0] == '1'; }
+    return old ? n : video_ticks((float)n);
+}
+
 static void alert_step(int level)
 {
     const float m = music_fade_master();
@@ -481,31 +490,31 @@ static void alert_step(int level)
     case 1: g_al.note_on = 0; break;
     case 2:
         g_al.state = 3;
-        g_al.t_main = g_al.t_note = 120;
+        g_al.t_main = g_al.t_note = alert_t(120);
         g_al.cents = alert_tune();
         g_al.note_gain = 0; g_al.note_pos = 0; g_al.note_on = 1;
         break;
     case 3:
-        g_al.note_gain = note * (1.0f - g_al.t_note / 120.0f);
+        g_al.note_gain = note * (1.0f - g_al.t_note / (float)alert_t(120));
         if (g_al.t_note > 0) g_al.t_note--;
-        if (g_al.t_main < 1) { alert_hook(0); voice_set(0, 0); alert_hook(1); g_al.state = 4; g_al.t_main = 120; }
-        else { g_al.v[0].gain = title * g_al.t_main / 120.0f; g_al.t_main--; }
+        if (g_al.t_main < 1) { alert_hook(0); voice_set(0, 0); alert_hook(1); g_al.state = 4; g_al.t_main = alert_t(120); }
+        else { g_al.v[0].gain = title * g_al.t_main / (float)alert_t(120); g_al.t_main--; }
         break;
     case 4:
         g_al.note_gain = note;
         if (g_al.t_main-- < 1) {
             alert_hook(0); voice_set(1, 1); g_al.v[1].gain = perc; alert_hook(1);
-            g_al.state = 5; g_al.t_note = 300; g_al.t_main = 1020;
+            g_al.state = 5; g_al.t_note = alert_t(300); g_al.t_main = alert_t(1020);
         }
         break;
     case 5:
         if (g_al.t_note > 0) {
-            g_al.note_gain = note * g_al.t_note / 300.0f;
+            g_al.note_gain = note * g_al.t_note / (float)alert_t(300);
             g_al.v[1].gain = perc;
             g_al.t_note--;
         } else if (g_al.t_main > 0) {
             g_al.note_on = 0;
-            g_al.v[1].gain = perc * g_al.t_main / 1020.0f;
+            g_al.v[1].gain = perc * g_al.t_main / (float)alert_t(1020);
             g_al.t_main--;
         } else {
             alert_hook(0); voice_set(1, 0); alert_hook(1);
@@ -516,7 +525,7 @@ static void alert_step(int level)
             }
             float target = music_fade_channel(1);
             music_fade_to(1, 0.0f, 0);
-            music_fade_to(1, target, 60);
+            music_fade_to(1, target, alert_t(60));
             a64SetMusicVolume(music_fade_volume255());
             g_hold = 0;
         }

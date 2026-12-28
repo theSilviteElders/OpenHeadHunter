@@ -14,11 +14,19 @@
 #include <stdlib.h>
 #include <string.h>
 #include "hud_space.h"
+#include "video_mode.h"
 
 #define DC_SCREEN_W 640.0f
 #define DC_SCREEN_H 480.0f
 /* 0x8c081cdc / 0x8c081dd8, both 20.0f. */
-#define INDICATOR_FADE_FRAMES 20.0f
+/* (1966) trunc(20 * G), no rounding: 20 at 60 Hz, 16 at 50 Hz (0x8c0826da,
+ * 0x8c081cba).  HH_HUD_G_OLD=1 = alt. */
+static int indicator_fade_frames(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HUD_G_OLD"); old = e && e[0] == '1'; }
+    return old ? 20 : (int)(20.0f * video_g());
+}
 
 typedef struct {
     float x, y;        /* DC +0x04 / +0x08, kept in 640x480 space here */
@@ -89,7 +97,7 @@ void indicator_show(int id, int x, int y, int fade_frames, const char *text)
  * 20.0 at 0x8c082704, scales it by the frame-rate global and truncates. */
 void indicator_show_timed(int id, int x, int y, int life_frames, const char *text)
 {
-    indicator_show_common(id, x, y, (int)INDICATOR_FADE_FRAMES, life_frames, text);
+    indicator_show_common(id, x, y, indicator_fade_frames(), life_frames, text);
 }
 
 static void indicator_show_common(int id, int x, int y, int fade_frames,
@@ -143,7 +151,7 @@ void indicator_hide(int id, int frames, int mode)
 static int alpha_for(const IndicatorSlot *s)
 {
     if (s->fade == 0) return 255;
-    float f = (float)(s->fade < 0 ? -s->fade : s->fade) * 255.0f / INDICATOR_FADE_FRAMES;
+    float f = (float)(s->fade < 0 ? -s->fade : s->fade) * 255.0f / (float)indicator_fade_frames();
     int a = (int)f;
     if (a > 255) a = 255;
     if (a < 0)   a = 0;

@@ -59,8 +59,8 @@ float hero_turn_tick(float cur_yaw, int have_dir, float want_dir,
  * regard to camera or lock.  side > 0 = right.  Returns the new yaw. */
 float hero_turn_tank_tick(float cur_yaw, float side, float g);
 
-/* The derived steer value, -1 (a full-rate turn to the right in this
- * port's yaw sense) .. +1, and the forward cap 0..1 of the last tick. */
+/* The derived steer value, -1 (a full-rate turn to the left: the yaw
+ * falls, (1949)) .. +1 (right), and the forward cap 0..1 of the last tick. */
 float hero_turn_steer(void);
 float hero_turn_forward_cap(void);
 

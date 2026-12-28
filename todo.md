@@ -81598,3 +81598,10 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (Index 12, `HH_HERO_STEALTH_TEST=350 HH_STEALTH_BEHIND=2:70`): Clip bis zum Tod durchgehend `FAT_STEALTH_ATTACKED`, bei 50 und 60 Hz. Bildfolge mit fester Kamera: fällt, liegt, blinkt, weg.
 - **Regression** 15/27 bei 50 Hz: ohne Fehlermeldung.
 - **Am Original bestätigt (Nutzer, 2026-12-28):** Alle getöteten Gegner verschwinden, wie gelesen (`FUN_8c0df116` → `FUN_8c0e67e8`). Die Dauer ist nicht gemessen.
+
+## (1949) R + X drehte seitenverkehrt
+
+- **Meldung des Nutzers (2026-12-28):** Stick links dreht nach rechts und umgekehrt.
+- **Ursache:** `hero_turn_tank_tick()` aus (1947) folgte dem Kommentar in `hero_turn.h` („−1 = rechts“). Der war falsch: Jacks Linke ist (cos y, −sin y), rechts herum STEIGT die Gier. Kommentar berichtigt.
+- **Gemessen** (Index 11, Gier ab −80°, 30 Bilder): rechts ohne X → +3°, mit R + X → −12°; links ohne X → −163°, mit R + X und mit X allein → −148°. Gleiche Richtung.
+- **Lehre:** (1947) prüfte nur, DASS er sich dreht. Bei Drehungen immer gegen einen Lauf ohne die neue Taste vergleichen.

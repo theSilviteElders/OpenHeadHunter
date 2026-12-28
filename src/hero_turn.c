@@ -138,7 +138,7 @@ float hero_turn_tank_tick(float cur_yaw, float side, float g)
     t = t < 0.1f ? 0.0f : (t - 0.1f) / 0.9f;
     if (t > 1.0f) t = 1.0f;
     t *= t;
-    if (side > 0.0f) t = -t;                 /* this port: right = the yaw falls */
+    if (side < 0.0f) t = -t;                 /* right = the yaw RISES: his left is (cos y, -sin y), (1011) */
     if (k > 1.0f) k = 1.0f;
     s_steer += (t - s_steer) * k;
     if (fabsf(s_steer) < 0.001f) s_steer = 0.0f;

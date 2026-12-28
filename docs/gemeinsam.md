@@ -41,7 +41,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 3 | S14_AP_OUT, freie Fahrt über 150 km/h | ~~Normal fahren~~ | `punkte` | **erledigt (1660):** Zähler schon am Ziel |
 | 3 | S14_AP_OUT, Wand | Frontal mit mehr als 40 km/h, schräg mit mehr als 50 km/h, an der Wand entlangschrammen | `bike` | Schleifklang (1300), Hülle (1297); Lenkerschlag-Kurs erledigt (1461) |
 | 4 | S22_GS, Levelstart | ~~Nichts drücken, bis die Szene `E2_Gasstation` endet~~ | `tankstelle` | **erledigt 2026-12-28:** Alarm bleibt 0; Gegner 3–8 sind nicht im Spiel (gegner+0 = 0), Port seit (1719) ebenso |
-| 4 | S22_GS | Pausenmenü, MAP-Reiter, an zwei Orten | `karte` | Kartenmitte, Zoom (1334)/(1368) |
+| 4 | S22_GS | ~~Pausenmenü, MAP-Reiter, an zwei Orten~~ | `karte` | **erledigt (1945):** Jack in der Bildschirmmitte |
 | 4 | S22_GS | Eine am Boden liegende Dose anschießen | (Löserfelder, Abschnitt „Dosen“) | Dosenflug (1373) |
 | 5 | LICENCE C1 | Rennen starten, 1 Bild mit Pfeil | `nebel` (einmal reicht) | Bodenfarbe (1362), Pfeil (1318) |
 
@@ -437,4 +437,5 @@ Aufzeichnung: `.claude/work/flycast_walk/tankstelle_20261228.txt`, Datensätze `
 - **Port, gleicher Ablauf:** Gegner 3 bis 8 sind seit (1719) ausgeblendet (`rmode=2`), Alarm und Beschuss bleiben aus, das Zielschießen läuft.
 - **Zielschießen, Original:** 8 Schüsse je Magazin, Abstand 22–28 Bilder (Mittel 25 = 1,0 s); vom letzten Schuss bis zum ersten des neuen Magazins etwa 99 Bilder (4,0 s).
 - **Port bei 50 Hz:** 8 Schüsse, Magazinwechsel 3,97 s (stimmt), Schussabstand 65–80 Bilder zu 1/60 s (Mittel 1,22 s), also rund 5 Takte zu lang. Ursache offen.
-- **Karte, Ort 1** (`todos/tankstelle_karte.png`, Mitschnitt `feuer_20261228.film`): Zoom 1, Pan 0, Mittelpunkt 0x8c245e68 = (1457,924; 36,274; 772,007) = Jacks Lage (25136,6; 625,4; 13310,5) × 0,058. Jack steht im Bild etwa (+3,5; −18) Einheiten (640er Breite) neben der Fenstermitte. Ort 2 steht aus.
+- **Karte, Ort 1** (`todos/tankstelle_karte.png`, Mitschnitt `feuer_20261228.film`): Zoom 1, Pan 0, Mittelpunkt 0x8c245e68 = (1457,924; 36,274; 772,007) = Jacks Lage (25136,6; 625,4; 13310,5) × 0,058. Jack steht im Bild etwa (+3,5; −18) Einheiten (640er Breite) neben der Fenstermitte.
+- **Karte ERLEDIGT (1945):** An beiden Orten steht Jack in der Bildschirmmitte (320, 240); im Port berichtigt. Der im Port dunkle Laden ist kein Fehler: Die Flaggen (Bank 0x98) stammen aus einem früheren Besuch im Spielstand.

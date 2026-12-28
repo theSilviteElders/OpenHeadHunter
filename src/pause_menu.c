@@ -1112,7 +1112,7 @@ int pause_menu_drawn_widgets(void) { return g_drawn_widgets; }
 /* (1334) The MAP tab's floor plan (FUN_8c08bc4c / FUN_8c08b85c, see
  * map_hud_draw_plan()): the shown map (0x8c14d798, on open the active one,
  * FUN_8c08ad90), k = scale * zoom / 100 in 640x480 units (zoom 1.0 on open),
- * Jack at the window's centre, clipped to MAP_frame's own bounds.  The
+ * Jack at the screen's centre (1945), clipped to MAP_frame's own bounds.  The
  * marker is the port's stand-in for MapTargetJack (FUN_8c08d114 slot 0),
  * drawn only when the shown map is the active one (FUN_8c08b85c's second
  * argument).  Paging/zoom/pan input (FUN_8c08b014) is not read yet.
@@ -1154,7 +1154,14 @@ static void pm_draw_map_plan(float cx, float cy, float sc)
     GameObject *pl = (mgr && ps >= 0 && ps < mgr->count) ? mgr->slots[ps] : NULL;
     if (idx < 0 || s <= 0.0f || !pl) return;
     float k = s * g_map_zoom / 100.0f * sc;                       /* (1335) zoom */
-    float mx = (lo[0] + hi[0]) * 0.5f + g_map_pan[0] * sc, my = (lo[1] + hi[1]) * 0.5f + g_map_pan[1] * sc;   /* DC: screen y = pos.y - k*z, y down */
+    /* (1945) FUN_8c08b85c puts the plan at (-jx*k + pan, jz*k + pan) from the
+     * SCREEN's centre, so Jack stands at (320, 240), not in the middle of
+     * MAP_frame's window.  Measured in S22_GS at two places 2300 apart: the
+     * same spot both times.  HH_PM_MAP_MID_OLD=1 = window centre. */
+    static int mid_old = -1;
+    if (mid_old < 0) { const char *e = getenv("HH_PM_MAP_MID_OLD"); mid_old = (e && e[0] == '1'); }
+    float mx = (mid_old ? (lo[0] + hi[0]) * 0.5f : cx + an * sc) + g_map_pan[0] * sc;
+    float my = (mid_old ? (lo[1] + hi[1]) * 0.5f : cy) + g_map_pan[1] * sc;   /* DC: screen y = pos.y - k*z, y down */
     GLint vp[4]; glGetIntegerv(GL_VIEWPORT, vp);
     glEnable(GL_SCISSOR_TEST);
     glScissor((GLint)lo[0], (GLint)(vp[3] - hi[1]), (GLsizei)(hi[0] - lo[0]), (GLsizei)(hi[1] - lo[1]));

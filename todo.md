@@ -81555,3 +81555,11 @@ Punkt 4 (Tod) ist (1858).
   - Jack ist im Port heller: Rücken (49, 52, 59) gegen (19, 20, 22) im Original, Boden fast gleich. Gehört zu (1142)/(1186); der Speichermitschnitt enthält die Lichtwerte.
   - Zielschützen feuern im Port alle 1,22 s statt alle 1,0 s (`docs/gemeinsam.md`).
 - **Regression** 11/15/27: ohne Fehlermeldung.
+
+## (1945) MAP-Reiter: Jack steht in der BILDSCHIRMmitte, nicht in der Fenstermitte (2026-12-28, live)
+
+- **Gemessen:** S22_GS an zwei Orten, (25136, 13310) und (25825, 15535). Zoom 1, Pan 0, Mittelpunkt 0x8c245e68 = Jacks Lage × 0,058. Im Bild steht Jack beide Male an derselben Stelle, (320, 240) in 640×480. Das passt zu `FUN_8c08b85c`: Plan bei (−jx·k + pan, jz·k + pan) ohne Fensterversatz.
+- **Fehler:** Der Port nahm die Mitte von `MAP_frame`, rund 6 Einheiten zu weit links und 20 zu tief. `HH_PM_MAP_MID_OLD=1` = alt.
+- **Gemessen danach:** Lage gleich bis auf den Bildversatz der Flycast-Aufnahme (`docs/tankstelle_karte_20261228.png`, links Original).
+- **Kein Fehler:** Der Laden ist im Original aufgedeckt, im Port nicht. Bank 0x98, Bits 0..5 (`map01`..`map06`), sind im Spielstand schon vor der Einfahrt gesetzt, in Savestate 9 vom 2026-12-11 noch leer. Sie stammen aus einem früheren Besuch.
+- **Werkzeuge** (lokal, `.claude/work/flycast_walk/`): `ramfilm.py` schneidet den ganzen Speicher je Bild mit, `state_ram.py` liest den Speicher aus einem Flycast-Savestate, `gegner_dump.py` druckt die Gegnersätze.

@@ -81588,3 +81588,13 @@ Punkt 4 (Tod) ist (1858).
 - **Neu im Test:** `HH_WALK_TEST=<von>:<bis>:l|r|s` = nur links, nur rechts, nur zurück.
 - **Prüfung:** Zufallstasten in 11/15/27 ohne neue Fehlerart. Drehsprung 54° in 27 beim Spähen ist der bekannte harte Sprung des Originals (0x8c109b7e).
 - **Am Original bestätigt (Nutzer, 2026-12-28):** R + X mit Stick nach links dreht auf der Stelle, mit Stick nach vorn geht Jack vorwärts.
+
+## (1948) Lautloser Angriff: Die Wache stand nach dem Tod wieder; Cliplängen der Gegner in Takten des Videomodus
+
+- **Meldung des Nutzers (2026-12-28):** Nach dem Nahkampf steht die Figur wieder (`todos/port_test_nach_nahkampf.png`, S22_GS, 50 Hz).
+- **Ursache 1:** Der allgemeine Rücksprung „Körperclip zu Ende → Stehclip“ griff auch bei Clip 38 (`*_STEALTH_ATTACKED`). `asb_enemy_die(., 1)` lässt den Clip stehen, der gerade läuft, und das war dann `FAT_STAND`.
+- **Ursache 2:** `asb_enemy_play_index()` gab die Cliplänge immer in 1/30 s zurück, gezählt wird in Takten. Bei 50 Hz wartete der Port 103 statt 86 Takte. Original am 2026-11-21: 89 Takte.
+- **Gebaut:** kein Rücksprung bei laufendem Zustand 0x16 oder Tod; danach `lying` = 1 (Zustand 5). Cliplängen mit `video_tick_rate()`, ebenso der Loslasszeitpunkt der Granate (Bild 54). `HH_CLIP_TICKS30=1` = alte Längen.
+- **Gemessen** (Index 12, `HH_HERO_STEALTH_TEST=350 HH_STEALTH_BEHIND=2:70`): Clip bis zum Tod durchgehend `FAT_STEALTH_ATTACKED`, bei 50 und 60 Hz. Bildfolge mit fester Kamera: fällt, liegt, blinkt, weg.
+- **Regression** 15/27 bei 50 Hz: ohne Fehlermeldung.
+- **Am Original prüfen:** Verschwindet die Wache nach dem Genickgriff wirklich nach rund 2 s? Gelesen ist es so (`FUN_8c0df116` → `FUN_8c0e67e8`).

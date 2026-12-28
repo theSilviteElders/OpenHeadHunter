@@ -11065,6 +11065,7 @@ static void asb_enemy_die(int idx, int variant)
         /* (1574) FUN_8c0df116: Clip 38 ist schon gelaufen; Blinken folgt */
         obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50);
         clip = "Clip 38 (gelaufen), Blinken";
+        e->lying = 1;                                      /* (1948) state 5 */
         hud_radar_set_enemy_alert(e->object, 0);
     } else if (o) {
         const char *model = asb_named_res_ahf_path(e->res_handle);
@@ -14593,7 +14594,8 @@ static int asb_enemy_throw_release(int t)
 {
     static int on = -1;
     if (on < 0) { const char *v = getenv("HH_THROW_FRAME54"); on = !(v && v[0] == '0'); }
-    if (on && t > 54) return t - 54;
+    int f54 = 54 * (int)video_tick_rate() / 30;               /* (1948) t is in ticks */
+    if (on && t > f54) return t - f54;
     return (t * 4) / 10;
 }
 
@@ -14613,7 +14615,13 @@ static int asb_enemy_play_index(AsbEnemySpawn *e, GameObject *o, int index)
     int ticks = 60;
     if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
         const AoaClip *c = &o->anim->clips[o->anim_clip];
-        if (c->frame_count > 0 && c->fps > 0) ticks = (c->frame_count * 30 + c->fps - 1) / c->fps;
+        /* (1948) in TICKS of the running video mode (30 or 25 a second): the clip
+         * lasts its real time at 50 Hz too (live: the throttled man 89 ticks of
+         * 1/25 s for 104 frames).  HH_CLIP_TICKS30=1 = alt. */
+        static int t30 = -1;
+        if (t30 < 0) { const char *v = getenv("HH_CLIP_TICKS30"); t30 = v && v[0] == '1'; }
+        int hz = t30 ? 30 : (int)video_tick_rate();
+        if (c->frame_count > 0 && c->fps > 0) ticks = (c->frame_count * hz + c->fps - 1) / c->fps;
     }
     static int said = 0;
     if (said < 12) { said++;
@@ -17887,7 +17895,7 @@ void asb_enemy_tick(void)
             e->flame_t -= projectile_last_dt();
             if (e->flame_t <= 0.0f) asb_enemy_weapon_flame(e, o, 0);
         }
-        if (e->reacting && !o->anim_playing && !e->lying) {
+        if (e->reacting && !o->anim_playing && !e->lying && !e->dead && e->stealth_wait <= 0) {   /* (1948) the throttled man stays down */
             e->reacting = 0;
             o->anim_once = 0;
             if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);

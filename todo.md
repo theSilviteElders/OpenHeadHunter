@@ -81831,3 +81831,11 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (S14_AP_OUT, 30 Bilder/s, 50 Hz): erster Punkt neu bei 178 km/h, alt bei 165.
 - **Nachgerechnet** an der Originalfahrt des Nutzers (`motorrad_20261228.txt`): erster Punkt nach der ROM-Regel bei 171 km/h. Das Weiterzählen unter 150 km/h ist an den aufgezeichneten Fahrten gerechnet, nicht im Port gemessen.
 - Regression 51/45/15 ohne Fehlermeldung.
+
+## (1971) Punktetafel im Breitbild: Rest blieb am linken Rand stehen
+
+- **Meldung des Nutzers (2026-12-28, `todos/vollbild.png`, 2560×1440):** Im Vollbild wird der Punktezähler am Rand abgeschnitten.
+- **Ursache:** Die Tafel fährt um 220 Einheiten aus dem 4:3-Kern (FUN_8c049420). Im breiten Fenster liegt links davon noch ein Rand; dort blieb das rechte Ende der eingefahrenen Tafel dauerhaft sichtbar.
+- **Gebaut** (PORT-Regel, `skillpoint_hud.c`): Der Fahrweg ist um den Rand länger, bei gleicher Dauer. In 4:3 ist der Rand 0, dort ändert sich nichts. Die Ruhelage bleibt im 4:3-Kern.
+- **Im Bild geprüft** bei 2560×1440 und 960×720: verborgen ist nichts zu sehen, beim Zählen steht die Tafel vollständig.
+- Die Benutzen-Tafel (`use_prompt.c`) blendet beim Einschieben auf Deckkraft 0 aus und hat den Fehler nach dem Code nicht.

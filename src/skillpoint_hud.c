@@ -419,7 +419,10 @@ static void skillpoint_overlay(void)
      * (slide, 157, 1.2) for the panel and (slide, 20, 1.1) for the wheels.
      * The third component is a depth the port has no use for -- everything
      * here is drawn back to front instead. */
-    float ox = DC_SCREEN_W * 0.5f + slide_offset();
+    /* (1971) PORT: beside the 4:3 core a wide window has a margin.  The plate's
+     * own 220 units only carry it out of the core, so its end stayed in the
+     * margin for good; the way out is longer by the margin, in the same time. */
+    float ox = DC_SCREEN_W * 0.5f + slide_offset() * (220.0f + s_hox / sx) / 220.0f;
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glOrtho(0, vw, vh, 0, -1, 1);

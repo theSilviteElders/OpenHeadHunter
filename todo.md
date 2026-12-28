@@ -81587,4 +81587,4 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (Index 11, R und X gehalten, 120 Bilder): links und rechts je 180°/s ohne Ortsänderung; vor 223 u/s ohne Drehung; zurück ebenso rückwärts. Alt, Stick links: 434 Einheiten geradeaus.
 - **Neu im Test:** `HH_WALK_TEST=<von>:<bis>:l|r|s` = nur links, nur rechts, nur zurück.
 - **Prüfung:** Zufallstasten in 11/15/27 ohne neue Fehlerart. Drehsprung 54° in 27 beim Spähen ist der bekannte harte Sprung des Originals (0x8c109b7e).
-- **Am Original gegenprüfen:** Geht Jack mit R + X und Stick nach vorn wirklich vorwärts?
+- **Am Original bestätigt (Nutzer, 2026-12-28):** R + X mit Stick nach links dreht auf der Stelle, mit Stick nach vorn geht Jack vorwärts.

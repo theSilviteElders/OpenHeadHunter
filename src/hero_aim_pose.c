@@ -61,7 +61,7 @@ static float s_fire_t = -1.0f;    /* ctx+0x118 as time; < 0 = at rest */
  * (0x8c106118); erst bei 0 darf ein neuer Druck geparkt werden (0x8c105c3a). */
 static float s_refire = 0.0f;
 static int   s_pending;           /* ctx+0x128 */
-static float s_reload_f = -1.0f;  /* ctx+0x134 in 30-Hz frames; < 0 = none */
+static float s_reload_f = -1.0f;  /* ctx+0x134, clip frames at video_mark_rate(); < 0 = none */
 static int   s_reload_len;        /* the RELOAD clip's frame count (anim+10) */
 static float s_wig_phase;         /* (1119) ctx+0x110 = gait phase ctx+0x2c + 0.25 */
 static float s_wig_fwd, s_wig_side, s_wig_run;   /* ctx+0xe4 / +0xe8 / +0xec */
@@ -578,7 +578,7 @@ static void hero_stack_split(const GameObject *obj, int slot, float *qx, float *
             memcpy(L, base, sizeof L);
         aim_layer(obj, slot, &L[0], &L[1], &L[2], &L[3]);
         float rq[4];
-        if (rw > 0.0f && sample(obj, reload_clip_name(), slot, s_reload_f / 30.0f, rq))
+        if (rw > 0.0f && sample(obj, reload_clip_name(), slot, s_reload_f / video_mark_rate(), rq))
             slerp4(L, L, rq, rw > 1.0f ? 1.0f : rw);
         pose_slerp(buf, base, L, s_aim * s0);
     }
@@ -731,7 +731,7 @@ void hero_aim_pose_bone(const GameObject *obj, int slot,
     }
     float rw = reload_weight();
     float rq[4];
-    if (rw > 0.0f && sample(obj, reload_clip_name(), slot, s_reload_f / 30.0f, rq)) {
+    if (rw > 0.0f && sample(obj, reload_clip_name(), slot, s_reload_f / video_mark_rate(), rq)) {
         float base[4] = { *qx, *qy, *qz, *qw }, out[4];
         slerp4(out, base, rq, rw > 1.0f ? 1.0f : rw);
         *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
@@ -770,7 +770,7 @@ int pose_reload_layer(const GameObject *obj, int slot, const char *clip, float f
     float w = f < 3 ? (float)(f + 1) * 0.25f : f > len - 7 ? (float)(len - f) * 0.14285715f : 1.0f;
     if (w <= 0.0f) return 0;
     float rq[4];
-    if (!sample(obj, clip, slot, frame / 30.0f, rq)) return 0;
+    if (!sample(obj, clip, slot, frame / (float)video_tick_rate(), rq)) return 0;
     float base[4] = { *qx, *qy, *qz, *qw }, out[4];
     slerp4(out, base, rq, w > 1.0f ? 1.0f : w);
     *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];

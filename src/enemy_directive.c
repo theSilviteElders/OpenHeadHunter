@@ -1,6 +1,8 @@
 /* (653) The enemy directive machine -- see enemy_directive.h for the
  * ground truth each function below transcribes. */
 #include "enemy_directive.h"
+#include "video_mode.h"
+#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
@@ -196,7 +198,11 @@ static void run_step(EnemyDirective *d, const EnemyDirectiveOps *ops, void *ctx)
         for (int q = 0; q < ED_QUEUES; q++) d->busy[q] = 0;
         d->goal        = goal;
         d->goal_prio   = prio;
-        d->goal_timeout = tmo;                  /* * DAT_8c147b38 (1.0) */
+        {   /* (1965) 0x8c05baea: (int)(tmo * G), G = 25/30 at 50 Hz.  HH_GOAL_G_OLD=1 = alt. */
+            static int go = -1;
+            if (go < 0) { const char *v = getenv("HH_GOAL_G_OLD"); go = v && v[0] == '1'; }
+            d->goal_timeout = go ? tmo : (int)((float)tmo * video_g());
+        }
         d->goal_done   = 0;
         int cat = enemy_goal_category(goal);
         if (cat >= 0) d->category = cat;

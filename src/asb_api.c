@@ -11720,13 +11720,13 @@ static void asb_enemy_reload_tick(int i, AsbEnemySpawn *e, GameObject *o)
             aob_set_surface_visible_by_name(o->aob_model, "Wp_Spas", 0);
             aob_set_surface_visible_by_name(o->aob_model, "Wp_Spas02", 1);
         }
-        if ((before < 68.0f && e->reload_f >= 68.0f) || e->reload_f >= (float)e->reload_n) {
+        if ((before < (float)video_mark(68) && e->reload_f >= (float)video_mark(68)) || e->reload_f >= (float)e->reload_n) {
             aob_set_surface_visible_by_name(o->aob_model, "Wp_Spas", 1);
             aob_set_surface_visible_by_name(o->aob_model, "Wp_Spas02", 0);
         }
     }
     for (unsigned j = 0; j < sizeof(k) / sizeof(k[0]); j++)
-        if (k[j].w == w && before < (float)k[j].f && e->reload_f >= (float)k[j].f) {
+        if (k[j].w == w && before < (float)video_mark(k[j].f) && e->reload_f >= (float)video_mark(k[j].f)) {
             int h = pos_audio_emitter_start(k[j].n, o->pos[0], o->pos[1] + 100.0f, o->pos[2],
                                             k[j].ref, k[j].reach, k[j].gain, 0, 1);
             if (getenv("HH_ENEMY_RELOAD_TRACE"))
@@ -22735,6 +22735,13 @@ static void api_258(asb_script_t *s)   /* [258] FUN_8c025d1e  hide_hero -- plus 
  *     (0x8c0a7562..0x8c0a758c) -- the picked-up item is gone. */
 static int g_focus_abort;     /* (1397) the no-room exit, 0x8c0a7222 */
 static int g_focus_hold;      /* (1398) 0x8c151888 */
+static int focus_frames_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_FOCUS_FRAMES_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static int focus_mark(int n) { return focus_frames_old() ? n : video_ticks((float)n); }
 static int focus_hold_old(void)
 {
     static int v = -1;
@@ -22838,7 +22845,7 @@ static void asb_focus_step_frame(void)
 
     g_focus_frame++;
 
-    if (g_focus_frame == ASB_FOCUS_CAMERA_FRAME) {
+    if (g_focus_frame == focus_mark(ASB_FOCUS_CAMERA_FRAME)) {
         if (cam > 0) camera_slot_set_active(cam);
         player_control_set(0);
         if (!focus_prompt_old()) {
@@ -22862,11 +22869,11 @@ static void asb_focus_step_frame(void)
             if (g_focus_icon >= 0 && g_focus_icon != icon) use_prompt_hide(g_focus_icon, 0);
             g_focus_icon = icon;
             use_prompt_show(icon, NULL);                 /* 0x8c0a73bc FUN_8c08281a */
-            g_focus_hold = focus_hold_old() ? 0 : 60;    /* (1398) 0x8c0a73d6 */
+            g_focus_hold = focus_hold_old() ? 0 : focus_mark(60);    /* (1398) 0x8c0a73d6 */
         }
         return;
     }
-    if (g_focus_frame != ASB_FOCUS_ITEM_FRAME) return;
+    if (g_focus_frame != focus_mark(ASB_FOCUS_CAMERA_FRAME) + focus_mark(ASB_FOCUS_ITEM_FRAME - ASB_FOCUS_CAMERA_FRAME)) return;
 
     /* 0x8c0a742a..0x8c0a7458, the line this port was missing entirely: the
      * step reads the AGD ITEM record `idx` names and GRANTS it. That is what
@@ -22914,8 +22921,10 @@ void asb_focus_tick(void)
 {
     asb_radio_tick();                  /* (858) */
     asb_placeholder_tick();            /* (859) */
-    if (g_focus_step < 0) return;
-    asb_focus_step_frame();
+    /* (1965) FUN_8c0a711c is the handler in the mode table (0x8c14b564): one call
+     * a game tick, not one a drawn frame.  HH_FOCUS_FRAMES_OLD=1 = alt. */
+    for (int n = focus_frames_old() ? 1 : asb_logic_steps(); n > 0 && g_focus_step >= 0; n--)
+        asb_focus_step_frame();
 }
 
 static void api_259(asb_script_t *s)   /* [259] FUN_8c025448  focus_scene_element (tentative) */

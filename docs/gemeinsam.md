@@ -280,7 +280,7 @@ Im Original mit laufendem C1 noch lesen:
 Frage: Ist die Straße mit Sonnenfarbe A getönt, und wie viel Nebel liegt nah der Kamera?
 
 ## Offen: Aufheben im Port gegenprüfen (todo (1365)) -- Port-Seite ERLEDIGT (1396)
-Kopflos geprüft und nach dem ROM berichtigt: Tafel mit Namen ab dem Kamerabild, Gegenstand danach weg. Bleibt nur der Blick ins Original: Steht die Tafel schon WÄHREND der Nahansicht (Bild `docs/pickup_plate_1396.png`)? Und dauert die Nahansicht ohne Tastendruck ~1,3 s (80 Bilder, (1398)), mit E/A kürzer?
+Kopflos geprüft und nach dem ROM berichtigt: Tafel mit Namen ab dem Kamerabild, Gegenstand danach weg. Bleibt nur der Blick ins Original: Steht die Tafel schon WÄHREND der Nahansicht (Bild `docs/pickup_plate_1396.png`)? Und dauert die Nahansicht ohne Tastendruck etwa 2,6 s (67 Takte bei 50 Hz, berichtigt in (1965)), mit E/A kürzer?
 Im Port in S22_GS eine Granate aufheben: erscheinen Nahansicht (~1 s) und die Tafel unten links mit Name und Symbol wie im Original (`Flycast-2026-11-21 09-19-09.png`)?
 
 ## Ergänzung MAP-Mitte (todo (1368))

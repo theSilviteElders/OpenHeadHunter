@@ -100,7 +100,7 @@ static void loat_select(const float head[3], float body_yaw, int had_input)
         static int rom = -1;
         if (rom < 0) { const char *e = getenv("HH_HEADLOOK_ROM"); rom = !(e && e[0] == '0'); }
         memset(&h, 0, sizeof h);
-        int hidden = rom ? !asb_enemy_sight_line(head, p)
+        int hidden = rom ? !asb_enemy_sight_line_bodies(head, p, -1)
                          : (asb_collision_query_segment(head, p, &h) && h.t < 0.97f);
         float lxz = sqrtf(dx * dx + dz * dz);
         float pitch = atan2f(dy, lxz);

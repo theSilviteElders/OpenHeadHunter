@@ -81840,3 +81840,14 @@ Punkt 4 (Tod) ist (1858).
 - **Im Bild geprüft** bei 2560×1440 und 960×720: verborgen ist nichts zu sehen, beim Zählen steht die Tafel vollständig.
 - Die Benutzen-Tafel (`use_prompt.c`) blendet beim Einschieben auf Deckkraft 0 aus und hat den Fehler nach dem Code nicht.
 - **Vom Nutzer bestätigt (2026-12-28)** zusammen mit (1970): linker Rand im Vollbild frei; über 170 km/h zählt die Tafel, nach dem Bremsen bleibt sie stehen.
+
+## (1972) Nutzermeldung Sewers: Gegner sehen Jack durch Boxen -- Stelle offen; zwei Abweichungen der Sichtlinie behoben
+
+- **ROM:** `FUN_8c01dfe8` ruft `FUN_8c046e96` (Modus 1). Ist der `_dec`-Baum frei, folgen über `FUN_8c11658c` die beweglichen Körper: jedes sichtbare Objekt (obj+3), dessen Hülle Bit 0x400 trägt, außer dem Beobachter. Kisten haben 0x3706; Jack und alle Gegnermodelle nur 0x1000. Der Port fragte nur den Baum.
+- **Höhe, Berichtigung zu (1695):** Beide Enden messen ab dem **Becken**, nicht ab den Füßen. Im Spielstand des Nutzers aus diesen Sewers liegt der Boden bei −31, Jack (0x8c2e1a64) bei 66,2, die Wachen (gegner+0x5c) bei 66..71. Also Auge rund 168, Jack 178, geduckt 101. Von den Füßen aus waren es 70 → 80/60.
+- **Gebaut:** `asb_enemy_sight_line_bodies()` für Sicht auf Jack, liegende Kameraden, Adam1 und Kopfblick; Beckenhöhe an Sichtlinie, Sichtkugel und Kameradensicht. `HH_SIGHT_BODIES_OLD=1`, `HH_SIGHT_HEIGHT_OLD=2` (= (1695)) bzw. `=1` (davor). Spur `HH_SIGHT_BODIES_TRACE=1`; `HH_LOS_PROBE` nimmt mehrere Strecken mit `;`; `HH_SIGHT_DBG=1` ohne Zeilengrenze.
+- **Folge:** Über Hindernisse unter etwa 150 sehen Gegner einen stehenden Jack jetzt öfter als vorher, wie im ROM. Geduckt verdecken sie ihn.
+- **Erklärt die Meldung NICHT:** Die 19 Kisten der Sewers sind im Original (obj+3 = 0) wie im Port unsichtbare Kletterhilfen (1696) und sperren nichts. Die Schaltschränke (x −1880..−2010, z 26560..27210) sperren im Port in alter und neuer Höhe (14 von 15 Strecken, die 15. führt daran vorbei).
+- **Nicht gemessen:** Eine sichtbare Kiste zwischen Gegner und Jack im Spiel (in den Sewers gibt es keine bewegliche).
+- **Geprüft:** Startort 6300 Bilder stehend ohne Alarm; Regression 11/12/15 ohne Fehlermeldung.
+- **Offen:** Ort der Meldung; Vergleich mit dem Original (Vorlage `sicht` in `memrec.py`).

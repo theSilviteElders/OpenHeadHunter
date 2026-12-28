@@ -205,6 +205,7 @@ int           asb_camera_tree_present(void);                                    
 int           asb_line_of_sight(const float a[3], const float b[3]);
 int           asb_shot_line_clear(const float a[3], const float b[3]);   /* (1264) _dec, 0x1000, one-sided */
 int           asb_enemy_sight_line(const float a[3], const float b[3]);   /* (652)/(1253) _dec, 0x400, ROM mode 1 */
+int           asb_enemy_sight_line_bodies(const float a[3], const float b[3], int self);   /* (1972) + moving bodies (FUN_8c11658c) */
 
 /* Trigger zones (registered by API[480]) */
 typedef struct {

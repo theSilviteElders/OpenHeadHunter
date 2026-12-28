@@ -3027,6 +3027,26 @@ int asb_enemy_sight_line(const float a[3], const float b[3])
     return clear;
 }
 
+/* (1972) the same line WITH the moving bodies: FUN_8c046e96 goes on to
+ * FUN_8c11658c when the tree is clear, every visible object whose hull carries
+ * 0x400 (crates 0x3706, door leaves) but the observer himself (rec+0x20).  The
+ * hero and all enemies carry 0x1000 only.  Not for obj_use / the spiders:
+ * their FUN_8c0476e0 asks the tree alone.  HH_SIGHT_BODIES_OLD=1 = alt. */
+int asb_enemy_sight_line_bodies(const float a[3], const float b[3], int self)
+{
+    if (!asb_enemy_sight_line(a, b)) return 0;
+    static int old = -1, trace = -1;
+    if (old < 0) { const char *e = getenv("HH_SIGHT_BODIES_OLD"); old = (e && e[0] == '1'); trace = getenv("HH_SIGHT_BODIES_TRACE") != NULL; }
+    if (old) return 1;
+    int hit = projectile_body_on_segment(a, b, 0x400u, self, g_asb_player_slot);
+    if (hit >= 0 && trace) {
+        ObjectManager *m = objman_get_global();
+        fprintf(stderr, "[sight] Bild %u: Objekt %d sieht nicht an %d '%s' vorbei (%.0f %.0f %.0f)->(%.0f %.0f %.0f)\n", (unsigned)kmyGetFrameCount(),
+                self, hit, m->slots[hit]->name, a[0], a[1], a[2], b[0], b[1], b[2]);
+    }
+    return hit < 0;
+}
+
 /* (656) The `_cam` tree (API[221], DAT_8c148ce4 -- FUN_8c036f40 and the
  * main camera FUN_8c037f24 query it through FUN_8c0470da): the camera's
  * own collision layer.  Returns 0 when no `_cam` is loaded. */
@@ -11316,16 +11336,19 @@ int asb_enemy_hit_ex(int obj_slot, float damage, int variant, const float from[3
 #define ENEMY_FIRE_SPREAD    0.25f   /* port value: about every second shot at 450 units */
 #define ENEMY_EYE_Y        150.0f
 
-/* (1695) the two ends of the enemy -> hero sight line, FUN_8c01dfe8: enemy
- * feet (+0x5c) + 70 (0x8c01e040) to hero feet (0x8c2e1a64) + 80 (0x8c01e0b4),
- * crouched (ctx+0x1fc) + 60 (0x8c01e04c).  150 -> 120 looked over every low
- * wall the ROM line runs into.  HH_SIGHT_HEIGHT_OLD=1 = 150 -> 120. */
+/* (1695)/(1972) the two ends of the enemy -> hero sight line, FUN_8c01dfe8:
+ * enemy+0x5c + 70 (0x8c01e040) to 0x8c2e1a64 + 80 (0x8c01e0b4), crouched
+ * (ctx+0x1fc) + 60 (0x8c01e04c).  Both are the PELVIS ((1856), and read from
+ * the user's save state in these sewers: floor -31, hero 66.2, guards
+ * 66..71), not the feet (1695) took: about 168 -> 178, crouched -> 101.
+ * HH_SIGHT_HEIGHT_OLD=2 = from the feet (1695), =1 = 150 -> 120. */
 static void asb_enemy_sight_ends(const GameObject *o, const GameObject *pl, float eye[3], float chest[3])
 {
     static int old = -1;
-    if (old < 0) { const char *v = getenv("HH_SIGHT_HEIGHT_OLD"); old = (v && v[0] == '1'); }
-    eye[0]   = o->pos[0];  eye[1]   = o->pos[1]  + (old ? ENEMY_EYE_Y : 70.0f); eye[2]   = o->pos[2];
-    chest[0] = pl->pos[0]; chest[1] = pl->pos[1] + (old ? 120.0f : hero_crouch_active() ? 60.0f : 80.0f);
+    if (old < 0) { const char *v = getenv("HH_SIGHT_HEIGHT_OLD"); old = v ? atoi(v) : 0; }
+    float he = old ? 0.0f : obj_hip_height(o), hp = old ? 0.0f : obj_hip_height(pl);
+    eye[0]   = o->pos[0];  eye[1]   = o->pos[1]  + (old == 1 ? ENEMY_EYE_Y : he + 70.0f); eye[2]   = o->pos[2];
+    chest[0] = pl->pos[0]; chest[1] = pl->pos[1] + (old == 1 ? 120.0f : hp + (hero_crouch_active() ? 60.0f : 80.0f));
     chest[2] = pl->pos[2];
 }
 
@@ -11402,8 +11425,11 @@ static int asb_enemy_in_sight_sphere(const GameObject *o, const GameObject *pl, 
     float r = 0.5f * R;
     float fx = -sinf(o->rot[1]), fz = -cosf(o->rot[1]);
     float c[3] = { o->pos[0] + fx * (r + 50.0f), o->pos[1], o->pos[2] + fz * (r + 50.0f) };
-    float dx = pl->pos[0] - c[0], dy = pl->pos[1] - c[1], dz = pl->pos[2] - c[2];
-    if (hud_radar_get_alert() == 0 && fabsf(o->pos[1] - pl->pos[1]) > 250.0f) return 0;
+    static int feet = -1;                       /* (1972) both from the pelvis, as the sight line */
+    if (feet < 0) feet = getenv("HH_SIGHT_HEIGHT_OLD") != NULL;
+    float hy = feet ? 0.0f : obj_hip_height(pl) - obj_hip_height(o);
+    float dx = pl->pos[0] - c[0], dy = pl->pos[1] + hy - c[1], dz = pl->pos[2] - c[2];
+    if (hud_radar_get_alert() == 0 && fabsf(dy) > 250.0f) return 0;
     return r * r > dx*dx + dy*dy + dz*dz;
 }
 
@@ -11446,7 +11472,7 @@ static void asb_enemy_attack_tick(int i, AsbEnemySpawn *e, GameObject *o, GameOb
         float eye[3], chest[3];
         asb_enemy_sight_ends(o, pl, eye, chest);            /* (1695) */
         e->sphere_cached = asb_enemy_in_sight_sphere(o, pl, sight);
-        e->los_cached    = asb_enemy_sight_line(eye, chest);
+        e->los_cached    = asb_enemy_sight_line_bodies(eye, chest, e->object);   /* (1972) */
     }
     int in_cone = e->sphere_cached || hud_radar_get_alert() == 3;
     if (in_cone) sees = e->los_cached;
@@ -13777,7 +13803,7 @@ static int asb_enemy_adam1_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         float eye[3] = { o->pos[0], asb_adam1_floor(pl->pos[1], o->pos) + 20.0f, o->pos[2] };
         float hp_[3] = { pl->pos[0], asb_adam1_floor(pl->pos[1], pl->pos) + 20.0f, pl->pos[2] };
         s_step_abs = 1;
-        if (asb_enemy_sight_line(eye, hp_)) {
+        if (asb_enemy_sight_line_bodies(eye, hp_, e->object)) {
             e->nav_node = -1; e->nav_wp_valid = 0;      /* off the graph: the old node is stale */
             asb_enemy_step_towards(e, o, pl->pos, 100.0f, v, 1, dt);
         }
@@ -14205,7 +14231,7 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
         float eye[3], chest[3];
         asb_enemy_sight_ends(o, pl, eye, chest);            /* (1695) */
         e->sphere_cached = asb_enemy_in_sight_sphere(o, pl, sight);
-        e->los_cached    = asb_enemy_sight_line(eye, chest);
+        e->los_cached    = asb_enemy_sight_line_bodies(eye, chest, e->object);   /* (1972) */
     }
     los = e->los_cached;
     int in_sphere = e->sphere_cached || hud_radar_get_alert() == 3;
@@ -14240,13 +14266,13 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
     if (sees != e->sees_player) {
         e->sees_player = sees;
         static int shown = 0;
-        if (shown < 10) { shown++;
+        if (shown < 10 || getenv("HH_SIGHT_DBG")) { shown++;
             fprintf(stderr, "[asb] enemy %d %s the player (%.0f away)\n", i,
                     sees ? "sees" : "lost", d);
             if (getenv("HH_SIGHT_DBG"))
-                fprintf(stderr, "[sichtdbg] g%d pos (%.0f,%.0f,%.0f) yaw %.3f cos %.3f kugel %d los %d alarm %d held (%.0f,%.0f,%.0f)\n",
-                        i, o->pos[0], o->pos[1], o->pos[2], o->rot[1], cosang, e->sphere_cached, los,
-                        hud_radar_get_alert(), pl->pos[0], pl->pos[1], pl->pos[2]); }
+                fprintf(stderr, "[sichtdbg] Bild %u g%d pos (%.0f,%.0f,%.0f) yaw %.3f cos %.3f kugel %d los %d alarm %d held (%.0f,%.0f,%.0f) hockt %d\n",
+                        (unsigned)kmyGetFrameCount(), i, o->pos[0], o->pos[1], o->pos[2], o->rot[1], cosang, e->sphere_cached, los,
+                        hud_radar_get_alert(), pl->pos[0], pl->pos[1], pl->pos[2], hero_crouch_active()); }
     }
     if (los) { memcpy(e->last_seen, pl->pos, sizeof(e->last_seen)); e->last_seen_valid = 1; }
     if (sees) {
@@ -14327,9 +14353,9 @@ static uint32_t asb_enemy_perceive(int i, AsbEnemySpawn *e, GameObject *o, GameO
                 float dd = sqrtf(ddx*ddx + ddy*ddy + ddz*ddz);
                 GameObject probe = *co; probe.pos[1] += 50.0f;
                 if (!asb_enemy_in_sight_sphere(o, &probe, sight)) continue;
-                float a[3] = { o->pos[0], o->pos[1] + 70.0f, o->pos[2] };
-                float b[3] = { co->pos[0], co->pos[1] + 50.0f, co->pos[2] };
-                if (!asb_enemy_sight_line(a, b)) continue;
+                float a[3] = { o->pos[0], o->pos[1] + obj_hip_height(o) + 70.0f, o->pos[2] };      /* (1972) */
+                float b[3] = { co->pos[0], co->pos[1] + obj_hip_height(co) + 50.0f, co->pos[2] };
+                if (!asb_enemy_sight_line_bodies(a, b, e->object)) continue;
                 best = dd; bj = j; bo = co;
             }
             if (bj >= 0) {
@@ -17686,12 +17712,13 @@ void asb_enemy_tick(void)
         const char *e = getenv("HH_LOS_PROBE");
         if (e && !done && g_enemy_spawn_count > 0) {
             float a[3], b[3];
+            for (; e; e = strchr(e, ';') ? strchr(e, ';') + 1 : NULL)      /* (1972) several, ';' between */
             if (sscanf(e, "%f,%f,%f:%f,%f,%f", &a[0], &a[1], &a[2], &b[0], &b[1], &b[2]) == 6) {
                 done = 1;
                 ActHit h; memset(&h, 0, sizeof h);
                 int col = asb_collision_query_segment(a, b, &h);
-                fprintf(stderr, "[los-probe] (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f): Gegnersicht frei=%d, _col Treffer=%d t=%.3f\n",
-                        a[0], a[1], a[2], b[0], b[1], b[2], asb_enemy_sight_line(a, b), col, col ? h.t : 1.0f);
+                fprintf(stderr, "[los-probe] (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f): Gegnersicht frei=%d, mit Kisten frei=%d, _col Treffer=%d t=%.3f\n",
+                        a[0], a[1], a[2], b[0], b[1], b[2], asb_enemy_sight_line(a, b), asb_enemy_sight_line_bodies(a, b, -1), col, col ? h.t : 1.0f);
             }
         }
     }

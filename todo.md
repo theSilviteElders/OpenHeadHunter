@@ -81563,3 +81563,15 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen danach:** Lage gleich bis auf den Bildversatz der Flycast-Aufnahme (`docs/tankstelle_karte_20261228.png`, links Original).
 - **Kein Fehler:** Der Laden ist im Original aufgedeckt, im Port nicht. Bank 0x98, Bits 0..5 (`map01`..`map06`), sind im Spielstand schon vor der Einfahrt gesetzt, in Savestate 9 vom 2026-12-11 noch leer. Sie stammen aus einem früheren Besuch.
 - **Werkzeuge** (lokal, `.claude/work/flycast_walk/`): `ramfilm.py` schneidet den ganzen Speicher je Bild mit, `state_ram.py` liest den Speicher aus einem Flycast-Savestate, `gegner_dump.py` druckt die Gegnersätze.
+
+## (1946) Dosen und Granaten: Boden- und Rollreibung `FUN_8c0cfe3c` gebaut; ROM-Anstoß ist Vorgabe; Anstoß bei 50 Hz (2026-12-28, live)
+
+- **Messung:** S22_GS, 90 s ganzer Speicher je Bild (`ramfilm.py`), mehrere Pistolenschüsse auf Bodendosen. Körper 0x8cea18d8, Definition: Masse 1, e 0,4, `+0x2c` = 25 / 0,08 / 1,5 (`API[115]`).
+- **Fehlte im Port:** `FUN_8c0cfe3c` läuft in jedem Takt vor dem Löser. Ist der Körper wach, waagrecht schneller als 0,001 und seine Mitte weniger als `+0x2c` über dem Boden (`FUN_8c077d9c`):
+  - Drall um „oben × Richtung“, Stärke |v| · `+0x34`;
+  - v · (1 − `+0x30`), alle drei Komponenten. Live genau 0,92 je Takt.
+- **50 Hz:** `FUN_8c0a4168`/`FUN_8c0a41f4` teilen durch 0x8c147b44 (1,2 bei 25 Takten/s; live 175 statt 210). Der Port gab bei 50 Hz 20 % zu viel. Berichtigt für Schuss, Granatwurf und Deckboss. Granaten: 752..883 und 1569..1700 E/s, live am 2026-11-21 762 und 1650.
+- **`HH_CAN_KICK_ROM` ist jetzt Vorgabe** (`=0` = alt). Damit sind (1359) und (1371)..(1373) geschlossen: Der fehlende Teil war weder Kontaktfindung noch Anstoß, sondern diese Funktion.
+- **Bodenschuss, Original gegen Port** (50 Hz, ähnliche Richtung): Tempo nach dem Anstoß 6,9 / 6,9 Sim/s; Hub 42, 44, 79 und 109 / 63; Ruhe nach etwa 46 / 52 Takten. Vorher rutschte die Dose ohne Ende.
+- `HH_RB_FRICTION_OLD=1` = ohne Reibung. **Regression** 11/15/27: ohne Fehlermeldung.
+- **Testhinweis:** Das Skript stellt die Dosen zurück, solange Jack bei z < 15000 steht. Für Messungen `HH_HERO_GOTO="2900:25562:527:17423:1.5"`.

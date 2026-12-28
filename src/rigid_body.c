@@ -367,7 +367,8 @@ int rb_world_spin(int object_slot, const float axis[3], float strength)
     float l = sqrtf(v_dot(axis, axis));
     if (l > 0.0f && world->n_tor < 10) {   /* FUN_8c0a41f4, body+0x120 / +0x1c4 */
         float *e = world->tor[world->n_tor++];
-        e[0] = axis[0] / l; e[1] = axis[1] / l; e[2] = axis[2] / l; e[3] = strength;
+        e[0] = axis[0] / l; e[1] = axis[1] / l; e[2] = axis[2] / l;
+        e[3] = strength * (float)video_tick_rate() / 30.0f;   /* (1946) / G_8c147b44 (1.0 at 30 ticks/s, 1.2 at 25) */
     }
     world->awake = 1;
     return 1;
@@ -796,6 +797,36 @@ static int dc_sleep_test(const RigidBodyDef *def, const SimWorld *w)
     return (def->k_up > d && d > def->k_side);
 }
 
+/* (1946) FUN_8c0cfe3c, read raw 0x8c0cfe3c..0x8c0d0048: before the solver, for
+ * every awake body that moves (horizontal speed > 0.001) with its centre less
+ * than def+0x2c above the ground under it (FUN_8c077d9c):
+ *   |v| > 0.01: torque (up x v/|v|, |v| * def+0x34) through FUN_8c0a41f4 --
+ *               the rolling;  v *= 1 - def+0x30 -- the ground friction.
+ * The three come from API[115]; S22_GS's cans: 25 / 0.08 / 1.5.  Measured live
+ * 2026-12-28: a can near the ground loses exactly 8 % per tick, in all three
+ * components.  Without it a kicked can slid on without end.
+ * HH_RB_FRICTION_OLD=1 = without. */
+static void dc_ground_friction(SimWorld *world, const RigidBodyDef *def)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_RB_FRICTION_OLD"); old = (e && e[0] == '1'); }
+    if (old || !(world->v[0] * world->v[0] + world->v[2] * world->v[2] > 0.001f * 0.001f)) return;
+    float gy; int surf = 0;
+    if (!asw_ground_probe(world->x[0] * 100.0f, world->x[1] * 100.0f, world->x[2] * 100.0f, &gy, &surf)) return;
+    if (!(def->prop_2c[0] <= world->x[1] * 100.0f - gy)) {
+        float sp = v_len(world->v);
+        if (!(sp > 0.01f)) return;
+        const float axis[3] = { world->v[2], 0.0f, -world->v[0] };   /* (0,1,0) x v */
+        if (world->n_tor < 10) {
+            float *e = world->tor[world->n_tor++];
+            /* the ROM does not normalise again: |up x v^| = the horizontal share */
+            for (int k = 0; k < 3; k++) e[k] = axis[k] / sp;
+            e[3] = sp * def->prop_2c[2] * (float)video_tick_rate() / 30.0f;
+        }
+        for (int k = 0; k < 3; k++) world->v[k] *= 1.0f - def->prop_2c[1];
+    }
+}
+
 static void dc_step_world(SimWorld *world, float T)
 {
     if (!world->used || !world->lead || world->object_slot < 0) return;
@@ -806,6 +837,7 @@ static void dc_step_world(SimWorld *world, float T)
     if (!def || def->vert_count <= 0) return;
     if (!world->awake) { world->dc_init = 0; return; }
     if (!world->dc_init) dc_begin(world, def, obj);
+    dc_ground_friction(world, def);
 
     DcState cur, nxt, tmp;
     dc_load(world, &cur);

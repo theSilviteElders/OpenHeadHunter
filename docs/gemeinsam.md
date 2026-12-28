@@ -42,7 +42,7 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 3 | S14_AP_OUT, Wand | Frontal mit mehr als 40 km/h, schräg mit mehr als 50 km/h, an der Wand entlangschrammen | `bike` | Schleifklang (1300), Hülle (1297); Lenkerschlag-Kurs erledigt (1461) |
 | 4 | S22_GS, Levelstart | ~~Nichts drücken, bis die Szene `E2_Gasstation` endet~~ | `tankstelle` | **erledigt 2026-12-28:** Alarm bleibt 0; Gegner 3–8 sind nicht im Spiel (gegner+0 = 0), Port seit (1719) ebenso |
 | 4 | S22_GS | ~~Pausenmenü, MAP-Reiter, an zwei Orten~~ | `karte` | **erledigt (1945):** Jack in der Bildschirmmitte |
-| 4 | S22_GS | Eine am Boden liegende Dose anschießen | (Löserfelder, Abschnitt „Dosen“) | Dosenflug (1373) |
+| 4 | S22_GS | ~~Eine am Boden liegende Dose anschießen~~ | – | **erledigt (1946):** Bodenreibung fehlte im Port |
 | 5 | LICENCE C1 | Rennen starten, 1 Bild mit Pfeil | `nebel` (einmal reicht) | Bodenfarbe (1362), Pfeil (1318) |
 
 **Wenn noch Zeit ist:**
@@ -289,7 +289,7 @@ Aus den Bildern: Jacks Versatz zur Kartenmitte ändert sich (Nordbezirk +123/+12
 ## Wheelie-Zuordnung (todo (1370)) -- ERLEDIGT ohne Live-Probe, siehe todo (1375)
 Beim nächsten Motorrad-Live-Test bikerec um Satz+0x84..0x98 (beide Radvektoren) erweitern und einen Wheelie aufzeichnen: Welches Rad hat y steigend, welche Luftflagge (+0x16c/+0x170) springt auf 1?
 
-## Dosen: Löserzustand live mitlesen (todo (1373))
+## Dosen: Löserzustand live mitlesen (todo (1373)) -- ERLEDIGT (1946)
 Der Port-Löser deckt sich an jeder gelesenen ROM-Stelle. Trotzdem steigt eine am Boden getroffene Port-Dose nur 15 E (Original 88) und fliegt 685 E/s (Original 100–150). Bitte in S22_GS eine **am Boden liegende** Dose mit der Pistole anschießen und dabei mitlesen:
 - den Weltsatz: Feld 0x8c14b0bc → Satz i (Schritt 0x4d3c), Körperzeiger +0x24, Kraftlisten +0x80 / +0x120 mit Zählern +0x1c0 / +0x1c4;
 - je Takt die beiden Zustandspuffer (+0x1dc + 0xac · Index; v +60, L +72, ω +0x9c);

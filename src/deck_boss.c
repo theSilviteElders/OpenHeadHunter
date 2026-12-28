@@ -175,7 +175,7 @@ static void throw_grenade(void)
         float l = len3(e); if (l > 3000.0f) l = 3000.0f;
         f *= l / 2500.0f;
     }
-    f *= 100.0f / (float)video_tick_rate();              /* as hero_grenade.c's release() */
+    f *= 100.0f / 30.0f;                        /* as hero_grenade.c's release() */
     float v[3] = { d[0] * f, d[1] * f, d[2] * f };
     grenade_pool_throw_spin(s, v, D.boss, 0.0f);         /* (1940) 0x8c0b4d0c: no spin */
 }

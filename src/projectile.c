@@ -792,18 +792,14 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
              *   FUN_8c0a41f4(welt, 0, {1, 1, 1, 10})      -- der Drall
              * Port-Einheit wie grenade_pool/hero_grenade: Vektorlaenge =
              * Staerke * 100 / tick_rate (rb_world_impulse rechnet zurueck).
-             * Live gemessen 2026-11-21: Dose ~190 E/s waagrecht, 50..90 E
-             * hoch, ueberschlaegt sich, liegt nach 100..140 E.  Mit dieser
-             * Formel (Port-Einheit Staerke*100/tick) fliegt die Port-Dose
-             * 660 E/s, +7 hoch, 277 E weit; mit HH_CAN_KICK_STR=60 195 E/s,
-             * aber 497 E weit und ohne Abheben -- dem Loeser fehlt etwas
-             * (Abheben/Reibung), am Anstoss allein liegt es nicht.  Darum
-             * VORERST AUS: HH_CAN_KICK_ROM=1 schaltet den ROM-Weg ein, die
-             * Vorgabe bleibt der alte (400 E/s, +120, kein Drall). */
+             * (1946) Vorgabe seit 2026-12-28: Dem Loeser fehlte die Bodenreibung
+             * (FUN_8c0cfe3c, rigid_body.c).  Bodenschuss live / Port: Tempo
+             * danach 6,9 / 6,9, Hub 42..109 / 63, Ruhe nach 46 / 52 Takten.
+             * HH_CAN_KICK_ROM=0 = alt (400 E/s, +120, kein Drall). */
             int kicked = 0;
             if (!enemy) {
                 static int kold = -1;
-                if (kold < 0) { const char *ke = getenv("HH_CAN_KICK_ROM"); kold = !(ke && ke[0] == '1'); }
+                if (kold < 0) { const char *ke = getenv("HH_CAN_KICK_ROM"); kold = (ke && ke[0] == '0'); }
                 float vl = sqrtf(p->vel[0]*p->vel[0] + p->vel[1]*p->vel[1] + p->vel[2]*p->vel[2]);
                 if (vl > 0.0f && kold) {
                     float v[3] = { p->vel[0]/vl*400.0f, p->vel[1]/vl*400.0f + 120.0f, p->vel[2]/vl*400.0f };
@@ -813,7 +809,7 @@ static void resolve_hit(int slot, Projectile *p, const ProjHit *hit)
                     float dl = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
                     float str = p->damage * (vl / PROJ_DESC_SPEED_SCALE) * 0.1f;
                     { const char *se = getenv("HH_CAN_KICK_STR"); if (se) str = (float)atof(se); }   /* Pruefvariable */
-                    float len = str * 100.0f / (float)video_tick_rate();
+                    float len = str * 100.0f / 30.0f;   /* (1946) FUN_8c0a4168 divides by G_8c147b44: the same speed at 50 Hz */
                     float v[3] = { d[0]/dl*len, d[1]/dl*len, d[2]/dl*len };
                     kicked = rb_world_impulse(hit->object_slot, v);
                     if (kicked) {

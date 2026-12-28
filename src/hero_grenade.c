@@ -99,7 +99,7 @@ static void release(GameObject *jack)
     yaw_vec(jack->rot[1], d, dir);
     float l = sqrtf(dir[0]*dir[0] + dir[1]*dir[1] + dir[2]*dir[2]);
     float st = k_throw[s_kind].base + 40.0f * frand();
-    float sp = st * 100.0f / (float)video_tick_rate();
+    float sp = st * 100.0f / 30.0f;   /* (1946) FUN_8c0a4168 divides by G_8c147b44: 752..883 / 1569..1700 E/s at 50 Hz too (live 762 / 1650) */
     float vel[3] = { dir[0] / l * sp, dir[1] / l * sp, dir[2] / l * sp };
     if (s_weapon == DECOY_WEAPON) {
         /* (1005) state 10: FUN_8c054d00, and then straight to the state's

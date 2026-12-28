@@ -81738,3 +81738,4 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (S22_GS, 50 Hz, 60 Bilder/s): Mine liegt in beiden Armen bei Bild 2901, Jack steht neu bei 2939 statt 2924 wieder. Granate fliegt bei 2871 statt 2870. Nachladegeräusche bei gleichem Zeitpunkt (±1 Bild). Bei 60 Hz unverändert.
 - Regression 11/12/15 ohne Fehlermeldung. Am Original nicht nachgemessen.
 - **Noch offen aus der Liste in (1963):** FUN_8c1022c8 ist damit erledigt; die Marken 0x8c105c94..0x8c106048 (30), 0x8c107bf8..0x8c107ca6 (3, 8), 0x8c108550 (5), 0x8c10956a..0x8c109666 (11, 10, 22) sind nicht zugeordnet.
+- **Vom Nutzer bestätigt (2026-12-28):** Zielkamera auf der Ladenschwelle (1961) ruhig und richtig; Tempo von Nachladen und Granate (1964) passt zu Flycast.

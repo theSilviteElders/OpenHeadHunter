@@ -3,6 +3,7 @@
 #include "acm_play.h"
 #include "enemy_freeze.h"   /* (1553) */
 #include "hero_fall.h"
+#include "hero_roll.h"
 #include "hero_body.h"
 #include "hero_action.h"
 #include "asw_loader.h"
@@ -452,6 +453,7 @@ int obj_update_anim(GameObject *obj, float dt)
             /* (794) the hero's weapon layer, slots 0..14 (FUN_8c10fc30) */
             bike_rider_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (912) */
             hero_gait_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1849) */
+            hero_roll_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1953) */
             hero_aim_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
             asb_enemy_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1101) */
             head_look_bone_rotation(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
@@ -516,6 +518,7 @@ int obj_update_anim(GameObject *obj, float dt)
                     float oh = old_clip->height_track[of] - crate_push_clip_rise(obj, obj->blend_prev_clip);
                     h = oh + obj->blend_alpha * (h - oh);
                 }
+                h = hero_roll_hip(obj, h);                                       /* (1953) over the blend, like the bones */
                 /* (1200) Cutscene clips carry HGT_ as an ABSOLUTE world height:
                  * CUTY_JACK_1 (Angelas_CutY) has 640.5 = villa floor 542 + hip
                  * 98.5, and the hip went to 542 + 640.5 = 1182 -- Jack floated

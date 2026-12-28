@@ -5,6 +5,7 @@
 #include "hero_input.h"
 #include "hero_aim_pose.h"
 #include "hero_roll.h"
+#include "video_mode.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -48,9 +49,46 @@ static int find_clip(const GameObject *o, const char *name)
     return -1;
 }
 
+static float s_fade;                      /* (1953) ctx+0x188 after the roll */
+static float s_fade_t;                    /* clip time of the frame that stands */
+
+static int fade_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_ROLL_FADE_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+
+static int fade_on(const GameObject *o)
+{
+    if (s_fade <= 0.0f || !o || !o->anim || s_clip < 0 || s_clip >= o->anim->clip_count) return 0;
+    int ps = asb_get_player_slot();
+    return ps >= 0 && objman_get(objman_get_global(), ps) == o;
+}
+
+void hero_roll_bone(const GameObject *o, int slot, float *qx, float *qy, float *qz, float *qw)
+{
+    float q[4], out[4], cur[4] = { *qx, *qy, *qz, *qw };
+    if (slot < 0 || !fade_on(o) || !pose_clip_time(o, slot, o->anim->clips[s_clip].name, s_fade_t, q)) return;
+    pose_slerp(out, cur, q, s_fade);
+    *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+}
+
+int hero_roll_keeps_gait(void) { return !fade_old() && (s_busy || s_fade > 0.0f); }
+
+float hero_roll_hip(const GameObject *o, float h)
+{
+    if (!fade_on(o)) return h;
+    const AoaClip *c = &o->anim->clips[s_clip];
+    int f = (int)(s_fade_t * (float)c->fps + 0.5f);
+    if (!c->height_track || c->frame_count < 1) return h;
+    if (f >= c->frame_count) f = c->frame_count - 1;
+    return h + s_fade * (c->height_track[f] - h);
+}
+
 int  hero_roll_active(void) { return s_busy; }
 int  hero_roll_clip(void)   { return s_busy ? s_kind : 0; }
-void hero_roll_reset(void)  { s_busy = 0; s_cool = 0; s_armed = 1; s_booked = 0; s_acc = 0.0f; }
+void hero_roll_reset(void)  { s_busy = 0; s_cool = 0; s_armed = 1; s_booked = 0; s_acc = 0.0f; s_fade = 0.0f; }
 
 void hero_roll_abort(GameObject *jack)
 {
@@ -88,9 +126,19 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
     }
     if (b_down && hero_crouch_busy()) { s_booked = 1; }   /* 0x8c107690: booked in state 1 */
 
-    s_acc += dt * 30.0f;
+    /* (1953) real logic ticks: at 50 Hz the loader has the clips at 25 frames a
+     * second (21 -> 17), and 30 ticks played the roll a fifth too fast */
+    float hz = fade_old() ? 30.0f : (float)video_tick_rate();
+    if (s_fade > 0.0f) { s_fade -= 0.25f * dt * hz; if (s_fade < 0.01f) s_fade = 0.0f; }
+    s_acc += dt * hz;
     int ticks = (int)s_acc;
     s_acc -= (float)ticks;
+    if (getenv("HH_ROLL_SHOT")) {                                /* 16 drawn frames after the roll's end */
+        static int was = 0, n = 99; char tag[8];
+        if (was && !s_busy) n = 0;
+        was = s_busy;
+        if (n < 16) { snprintf(tag, sizeof tag, "a%02d", n++); roll_shot(tag); }
+    }
     for (int t = 0; t < ticks; t++) {
         if (!s_busy) {
             if (!b_down) s_armed = 1;                            /* 0x8c103a02 */
@@ -110,6 +158,7 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             s_clip = find_clip(jack, name);
             if (s_clip < 0) continue;
             obj_blend_to_clip(jack, s_clip);
+            s_fade = 0.0f;
             jack->anim_frozen = 1;
             jack->anim_reverse = (uint8_t)s_mirror;
             s_busy = 1; s_frame = 0;
@@ -152,13 +201,19 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             fprintf(stderr, "[roll] Wasser: %s %s\n", fx, ok ? "gestartet" : "nicht am Modell");
         }
         if (s_frame > c->frame_count - 4) {                      /* 0x8c107dd2 */
-            s_busy = 0; s_cool = 12; s_armed = 0;
+            s_busy = 0; s_cool = 12 * (int)hz / 30; s_armed = 0;       /* 0x8c107e60: 12 / G */
             if (!getenv("HH_ROLL_NEUTRAL_OLD")) hero_crouch_need_neutral();   /* (1871) */
             roll_shot("end");
             jack->anim_frozen = 0; jack->anim_reverse = 0;
             hero_crouch_set(l_held);                             /* ctx+0x1fc = the L trigger */
             int back = l_held ? find_clip(jack, "CROUCH_STAND") : 0;
             obj_blend_to_clip(jack, back < 0 ? 0 : back);
+            if (!fade_old()) {                                   /* (1953) the layer fades, not the clip under it */
+                int f = s_mirror ? c->frame_count - 1 - s_frame : s_frame;
+                s_fade = 1.0f;
+                s_fade_t = c->fps > 0 ? (float)(f < 0 ? 0 : f) / (float)c->fps : 0.0f;
+                jack->blend_alpha = 1.0f;
+            }
             fprintf(stderr, "[roll] Ende bei Bild %d von %d -> %s, bei (%.0f, %.0f, %.0f)\n", s_frame, c->frame_count,
                     l_held ? "Hocke" : "steht", jack->pos[0], jack->pos[1], jack->pos[2]);
         }

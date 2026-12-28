@@ -34,4 +34,12 @@ void hero_roll_abort(struct GameObject *jack);   /* (1877) another action takes 
 int  hero_roll_clip(void);        /* 37 sideways, 38 forward, 0 = no roll (ctx+0x194) */
 void hero_roll_reset(void);
 
+/* (1953) ctx+0x188, the weight of the body clip over the gait:
+ * -0.25 a tick (ctx+0x184, 0x8c107e44) after the roll's end, the clip
+ * standing on its last frame (ctx+0x18c steps in state 3 only) while the
+ * gait runs underneath.  HH_ROLL_FADE_OLD=1 = alt. */
+void  hero_roll_bone(const struct GameObject *o, int slot, float *qx, float *qy, float *qz, float *qw);
+float hero_roll_hip(const struct GameObject *o, float h);
+int   hero_roll_keeps_gait(void);   /* rolling or fading: walk and run weight stay */
+
 #endif

@@ -3012,11 +3012,19 @@ static int level_scene_update(float dt)
                         ((1.5f - 0.5f * f) / 1.5f) * dt;
                 if (hero_gait_on()) {                   /* (1849) hero_gait.h */
                     int cr = hero_crouch_active();
+                    /* (1951) 0x8c104c58..0x8c104cbc, 0x8c104dc2..0x8c104dfe: he may run
+                     * unless S[0x74] (ctx+0xfc > 0.5, 0x8c10376e); "factor == 0" is asked
+                     * with X held only.  The port asked it always: a second of walking
+                     * after every aim.  HH_AIM_RUN_OLD=1 = alt. */
+                    static int ar_old = -1;
+                    if (ar_old < 0) { const char *e = getenv("HH_AIM_RUN_OLD"); ar_old = e && e[0] == '1'; }
+                    float gait_aim = (ar_old || hero_target_x_held() || f > 0.5f) ? f : 0.0f;
                     float x = kb_move ? (shift ? 0.5f : 1.0f) : tempo;
                     if (cr && !crouch_move_old()) x *= 1.0f - f;            /* (1868) */
                     if (!hero_sim || bike_active() || player_death_active() || hero_wall_cover_active() ||
-                        hero_aim_pose_body_busy() || hero_roll_active()) hero_gait_reset();
-                    else hero_gait_tick(x, f, cr, dt * 30.0f);
+                        ((hero_aim_pose_body_busy() || hero_roll_active()) && !hero_roll_keeps_gait())) hero_gait_reset();
+                    else if (hero_roll_active()) ;                          /* (1953) state 3 leaves ctx+0xe4/+0xec alone */
+                    else hero_gait_tick(x, gait_aim, cr, dt * 30.0f);
                     float wl = jack_cycle_len(player, cr ? "CROUCH_WALK" : "WALK"), rl = jack_cycle_len(player, "RUN");
                     if (wl <= 0.0f) wl = 159.9f;
                     if (rl <= 0.0f) rl = 358.5f;
@@ -3024,7 +3032,7 @@ static int level_scene_update(float dt)
                     walking = !hero_gait_wants_run_clip();
                     speed = hero_gait_speed(wl, rl) * dt;
                     port_run = hero_gait_run();
-                    if (dx == 0.0f && dz == 0.0f && f <= 0.0f && hero_gait_walk() > 0.1f)
+                    if (dx == 0.0f && dz == 0.0f && gait_aim <= 0.0f && hero_gait_walk() > 0.1f)
                         obj_forward_from_yaw(player->rot[1], &dx, &dz);      /* he runs out */
                 }
                 /* HH_HERO_INPUT_TRACE=1: tempo, factors and speed every 15th frame while moving */

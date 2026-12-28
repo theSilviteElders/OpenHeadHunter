@@ -28439,14 +28439,16 @@ static void api_422(asb_script_t *s)   /* [422] FUN_8c028050  add_radar_named_ta
      * S22_GS passes -34048 == 0xFFFF7B40, which is opaque orange in the same
      * ARGB form as the radar's own four-entry blip palette (0xFFFFFF /
      * 0xFFFF00 / 0xFFFF00 / 0xFF0000, recovered from FUN_8c0b1434). Two real
-     * point blips were observed at world (15956, 24282) and (17707, 24980),
-     * both plausible level coordinates -- so the two floats are world XZ and
-     * the pop order below is right. */
+     * point blips are at world (24282, 15956) and (24980, 17707) -- (1952); this
+     * comment had them swapped and called the wrong pop order right. */
     int   f422 = asb_pop_int(s);
     (void)asb_pop_ref(s);                 /* the name/label ref */
     int   k422 = asb_pop_int(s);          /* an ARGB colour, see below */
-    float x422 = asb_pop_float(s);
+    /* (1952) z comes off first: the live pool in the original holds (24282, 15956)
+     * and (24980, 17707).  HH_RADAR_POINT_OLD=1 = alt (swapped). */
     float z422 = asb_pop_float(s);
+    float x422 = asb_pop_float(s);
+    if (getenv("HH_RADAR_POINT_OLD")) { float t = x422; x422 = z422; z422 = t; }
     hud_radar_blip_add_point(x422, z422, k422, f422);
 }
 

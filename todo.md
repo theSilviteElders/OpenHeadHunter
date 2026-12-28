@@ -81615,3 +81615,33 @@ Punkt 4 (Tod) ist (1858).
 - **Sonde:** `HH_LOCO_TRACE=1` meldet jetzt jeden Clipwechsel des Helden.
 - **Prüfung:** Zufallstasten 11/15/27.
 - **Feuertakt der Zielschützen** nach (1948) nachgemessen: weiter 1,21 s statt 1,00 s, also eigene Ursache.
+
+## (1951) Nach dem Zielen sofort rennen: „Zielfaktor = 0“ gilt nur mit X
+
+- **Meldung des Nutzers (2026-12-28):** Nach dem Zielen (R) setzt sich Jack im Original in vollem Lauf in Bewegung, im Port schleicht er erst.
+- **ROM** (0x8c104c58..0x8c104cbc, 0x8c104dc2..0x8c104dfe): Bei `ctx+0xb0` ≠ 0 darf er rennen, sobald `S[0x74]` = 0 ist, also `ctx+0xfc` ≤ 0,5 (0x8c10376e). Nur mit X (`ctx+0xb0` = 0) wird `ctx+0xfc` == 0 verlangt.
+- **Vorher:** immer == 0; der Faktor klingt aber exponentiell aus und braucht gut eine Sekunde.
+- **Gebaut:** `gait_aim` in `game_main.c`. `HH_AIM_RUN_OLD=1` = alt.
+- **Gemessen** (Index 11, Zielen bis Bild 400, Stick ab 402): alt 227 Einheiten/s bis zum Schluss, neu 568 noch in derselben Viertelsekunde. Mit X unverändert Gehen.
+
+## (1952) Radar: Zielpunkte aus API[422] lagen mit vertauschtem x und z
+
+- **Meldung des Nutzers (2026-12-28):** Auf der Minikarte stehen Gegner, die noch nicht da sind.
+- **Original** (Mitschnitte S22_GS, Pool 0x8c25ba98): Punkt 0 = (24282, 15956), Punkt 1 = (24980, 17707), beide orange. Gegner 3 bis 8 stehen auch im Pool, sind aber nicht aktiv (+0 = 0) und werden nicht gezeichnet; das machte der Port schon richtig.
+- **Fehler:** `api_422` nahm x vor z vom Stapel. Der alte Kommentar hielt (15956, 24282) für „plausibel“. Betrifft alle Skripte mit API[422].
+- **Gebaut:** Reihenfolge getauscht. `HH_RADAR_POINT_OLD=1` = alt. Die Pfeile sind Ziele, keine Gegner.
+- **Gemessen:** Port jetzt mit denselben Werten wie das Original. Im Bild nicht verglichen.
+
+## (1953) Rolle: Aufstehen über die Hocke, richtige Dauer bei 50 Hz, Schwung bleibt
+
+- **Meldung des Nutzers (2026-12-28):** Der Wechsel von der Rolle zum Stehen sieht unvollständig aus.
+- **ROM:** Am Ende (0x8c107dd2) wird `ctx+0x184` = −0,25. `ctx+0x188` fällt also in 4 Takten auf 0; der Clip bleibt dabei auf seinem letzten Bild (`ctx+0x18c` zählt nur im Zustand 3) und liegt über Gang und Stand. `ctx+0xe4`/`+0xec` fasst Zustand 3 nicht an.
+- **Fehler im Port:** (a) Mit gehaltenem Stick ersetzte der Gangclip die Überblendung: 14 Knochen sprangen in einem Bild um bis zu 134°. (b) Die Rolle lief mit 30 Takten/s, die Clips haben bei 50 Hz aber 25 Bilder/s (21 → 17): ein Fünftel zu schnell. (c) Der Gang wurde auf 0 gesetzt, Jack lief aus dem Stand neu an.
+- **Gebaut:** `hero_roll_bone()`/`hero_roll_hip()` als Schicht über der Überblendung, `video_tick_rate()`, `hero_roll_keeps_gait()`. `HH_ROLL_FADE_OLD=1` = alt.
+- **Gemessen:** größter Sprung am Ende 64° in 3 Knochen, und der steckt im Clip selbst (Knochen 21, Bild 13 → 14). Bildfolge Index 22 aus Lauf und Stand angesehen (`HH_ROLL_SHOT` nimmt jetzt 16 Bilder nach dem Ende auf). 89 Rollen mit Zufallstasten in 11/15/27 unauffällig.
+- **Offen:** Im ROM blendet die Rolle auch 4 Takte lang EIN, noch im Zustand 0 und auf Bild 0 (0x8c106238..0x8c106292: `ctx+0x80` = `ctx+0x198` erst bei Gewicht 1). Der Port beginnt sofort. `hero_crouch.c` zählt ebenfalls fest 30 Takte/s.
+
+## (1954) Testläufe ohne Fenster öffnen das Gamepad nicht mehr
+
+- **Wunsch des Nutzers (2026-12-28):** keine Vibration beim internen Testen.
+- **Gebaut:** `pad_wanted()` in `kamui2.c`: Bei `SDL_VIDEODRIVER=offscreen|dummy` bleibt das Gamepad zu. Damit verfälschen auch Eingaben des Nutzers keine Messung ((172)). `HH_PAD_HEADLESS=1` = öffnen.

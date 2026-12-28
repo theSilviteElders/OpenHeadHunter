@@ -19,6 +19,15 @@
 static SDL_Window *window;
 static SDL_GLContext ctx;
 static SDL_GameController *g_controller = NULL;
+
+/* (1954) A run without a window is a test: it must neither shake the pad the
+ * user is playing with nor take his input.  HH_PAD_HEADLESS=1 = open it. */
+static int pad_wanted(void)
+{
+    const char *vd = getenv("SDL_VIDEODRIVER");
+    if (vd && (!strcmp(vd, "offscreen") || !strcmp(vd, "dummy")) && !getenv("HH_PAD_HEADLESS")) return 0;
+    return g_config.gamepad;
+}
 static int display_w = 1280, display_h = 720;
 static int init_w    = 1280, init_h    = 720;  /* overrideable before kmyInitializeDriver */
 static int g_window_resized = 0;  /* set by input_poll; cleared after CTX_LIST proj rebuild */
@@ -127,7 +136,7 @@ static void input_poll(void)
              * already attached at SDL_Init time, so leaving this ungated
              * re-opened the very controller the startup scan had just been
              * told to skip. */
-            if (!g_controller && g_config.gamepad) {
+            if (!g_controller && pad_wanted()) {
                 g_controller = SDL_GameControllerOpen(ev.cdevice.which);
                 if (g_controller) {
                     g_input.gp_connected = 1;
@@ -801,7 +810,7 @@ int kmyInitializeDriver(void)
      * not enough on its own, but both are gated too so that the intent is
      * readable at each site. */
     Uint32 sdl_subsystems = SDL_INIT_VIDEO | SDL_INIT_AUDIO;
-    if (g_config.gamepad)
+    if (pad_wanted())
         sdl_subsystems |= SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER;
     SDL_Init(sdl_subsystems);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
@@ -835,8 +844,8 @@ int kmyInitializeDriver(void)
      * level scene's bindings during an unattended run. See todo.md (172) --
      * that is what made repeated headless runs of one unchanged build report
      * 26, 5 and 9 level reloads. */
-    if (!g_config.gamepad) {
-        fprintf(stderr, "[kamui2] Gamepad: disabled (--gamepad 0)\n");
+    if (!pad_wanted()) {
+        fprintf(stderr, "[kamui2] Gamepad: disabled (%s)\n", g_config.gamepad ? "no window" : "--gamepad 0");
     } else {
         for (int i = 0; i < SDL_NumJoysticks(); i++) {
             if (SDL_IsGameController(i)) {

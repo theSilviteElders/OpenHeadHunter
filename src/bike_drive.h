@@ -84,6 +84,7 @@
 /* (1967) ticks a second, step factor 30/hz, km/h per unit a tick */
 float bike_tick_hz(void);
 float bike_dt(void);
+int   bike_step_old(void);   /* bike.c */
 float bike_kph(void);
 
 typedef struct {
@@ -118,6 +119,7 @@ typedef struct {
     float pitch;      /* satz+0x110, Nickwinkel (rad, + = Bug hoch), vom Aufrufer (913) */
     float grip;       /* satz+0x128, Haftung je Bodenart (916), Vorgabe 1 */
     float soft;       /* satz+0x12c, Rollwiderstand je Bodenart (916), Vorgabe 0 */
+    float yaw_tick;   /* (1969) Kursaenderung des letzten Takts */
     float yaw_acc;    /* Kursaenderung seit dem letzten Bild (rad, + = zur Lenkseite) */
     float acc;        /* Takt-Akkumulator des Ports */
     float load_f;     /* (1379) satz+0x13c, Lastverlagerung vorn (Federung S[0xec]) */

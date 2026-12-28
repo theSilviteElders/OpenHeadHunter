@@ -203,7 +203,8 @@ int bike_air_rom(void)
  * 0x8c0f77ba); the rider sits on the line between them and the pitch is
  * the line's angle -- the ROM builds the vehicle matrix from the two wheel
  * points (FUN_8c0f8d9c -> FUN_8c098b88).  Per wheel as in (1307). */
-typedef struct { float off, r, tol, y, vy; int air; float k; } BkWheel;   /* k = satz+0x64 / +0x68 (1379) */
+typedef struct { float off, r, tol, y, vy; int air; float k;   /* k = satz+0x64 / +0x68 (1379) */
+                 float y0, k0, ry, rk; } BkWheel;                /* (1969) a tick ago; as drawn between two ticks */
 /* (1379) the suspension, FUN_8c0f2ff4 read raw (todo (1309)/(1375)/(1378)/(1379)):
  *   h = y axis of the Handle node (bone 1, FUN_8c0f9588 mode 1, 0x8c0f66c6),
  *   u = the bike's up axis; front divisor Sf = h.y, rear Sr = (2(h.u)u - h).y;
@@ -334,7 +335,7 @@ static void bike_rescue(GameObject *player, const char *why)
     fprintf(stderr, "[bike] rescue (%s): from (%.0f, %.0f, %.0f) to road point (%.0f, %.0f, %.0f) (FUN_8c0f2e90)\n",
             why, player->pos[0], player->pos[1], player->pos[2], p[0], p[1], p[2]);
     obj_set_pos(player, p[0], p[1], p[2]);
-    for (int w = 0; w < 2; w++) { g_wh[w].y = p[1]; g_wh[w].vy = 0.0f; g_wh[w].air = 0; }
+    for (int w = 0; w < 2; w++) { g_wh[w].y = g_wh[w].y0 = g_wh[w].ry = p[1]; g_wh[w].vy = 0.0f; g_wh[w].air = 0; }
     g_drv.front_air = g_drv.rear_air = 0;
     g_drv.v = 0.0f; g.speed = 0.0f;
 }
@@ -360,19 +361,27 @@ static int bike_bends(const float A[3], const float B[3], float r, int w)
     return air;
 }
 
+int bike_step_old(void)
+{
+    static int o = -1;
+    if (o < 0) { const char *e = getenv("HH_BIKE_STEP_OLD"); o = e && e[0] == '1'; }
+    return o;
+}
+
 static void bike_vertical(GameObject *player, float dt)
 {
     float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);
     float ax[3] = { fx, 0.0f, fz };
     const float t_rear = 74.0f / BIKE_WHEELBASE;              /* the rider between the wheels */
     if (!g_wh_init) {                                         /* first tick: both wheels at the rider */
-        for (int w = 0; w < 2; w++) { g_wh[w].y = player->pos[1]; g_wh[w].vy = 0.0f; g_wh[w].air = 1; }
+        for (int w = 0; w < 2; w++) { g_wh[w].y = g_wh[w].y0 = g_wh[w].ry = player->pos[1]; g_wh[w].vy = 0.0f; g_wh[w].air = 1; }
         g_wh_init = 1;
     }
     /* a placement moved the rider: carry the wheels along */
-    float ycur = g_wh[1].y + (g_wh[0].y - g_wh[1].y) * t_rear;
+    float ycur = g_wh[1].ry + (g_wh[0].ry - g_wh[1].ry) * t_rear;
     if (fabsf(ycur - player->pos[1]) > 0.5f) {
-        float d = player->pos[1] - ycur; g_wh[0].y += d; g_wh[1].y += d;
+        float d = player->pos[1] - ycur;
+        for (int w = 0; w < 2; w++) { g_wh[w].y += d; g_wh[w].y0 += d; g_wh[w].ry += d; }
         g_wh[0].vy = g_wh[1].vy = 0.0f; g_wh[0].air = g_wh[1].air = 1;
     }
     g_vacc += dt * bike_tick_hz();
@@ -380,6 +389,11 @@ static void bike_vertical(GameObject *player, float dt)
     int was_air = g_air;
     while (g_vacc >= 1.0f) {
         g_vacc -= 1.0f;
+        /* (1969) the tick lies g_vacc ticks BEFORE this frame: at 25 ticks and
+         * 30 frames a second the wheels otherwise met the road at uneven steps
+         * and the bike hopped.  HH_BIKE_STEP_OLD=1 = alt. */
+        const float back = bike_step_old() ? 0.0f : g.speed * g_vacc / bike_tick_hz();
+        for (int w = 0; w < 2; w++) { g_wh[w].y0 = g_wh[w].y; g_wh[w].k0 = g_wh[w].k; }
         float vh = g_drv.v / bike_kph();                                   /* units per tick */
         const int wheelie = bike_wheelie_rom();
         int susp = bike_susp_rom();
@@ -400,7 +414,7 @@ static void bike_vertical(GameObject *player, float dt)
                         fprintf(stderr, "[bodenx] x %.0f  r1 %.2f  r1(y-20) %.2f\n", x, asw_wheel_ground(ax, P, 1.0f, &sf), asw_wheel_ground(ax, P2, 1.0f, NULL)); } } }
         for (int w = 0; w < 2; w++) {
             BkWheel *k = &g_wh[w];
-            float px = player->pos[0] + fx * k->off, pz = player->pos[2] + fz * k->off;
+            float px = player->pos[0] + fx * (k->off - back), pz = player->pos[2] + fz * (k->off - back);
             float vy_old = k->vy;
             if (!k->air) {
                 /* (1426) ROM 0x8c0f5dae..0x8c0f5e0e: Sollhoehe = Boden bei
@@ -535,6 +549,11 @@ static void bike_vertical(GameObject *player, float dt)
         }
     }
     g_air = g_wh[0].air && g_wh[1].air;
+    for (int w = 0; w < 2; w++) {                                 /* (1969) */
+        BkWheel *k = &g_wh[w]; const float f = bike_step_old() ? 0.0f : g_vacc;
+        k->ry = k->y + (k->y - k->y0) * f;
+        k->rk = bike_step_old() ? k->k : k->k0 + (k->k - k->k0) * f;
+    }
     {   /* (1431) HH_BIKE_REC=<datei>: dieselben Spalten wie der Flycast-Rekorder
          * .claude/work/flycast_walk/bikerec_voll.py, je Bild */
         static FILE *rf = NULL; static int init = 0; static double t = 0.0;
@@ -552,7 +571,7 @@ static void bike_vertical(GameObject *player, float dt)
             fprintf(stderr, "[susp] k vorn %.3f hinten %.3f, Luft %d/%d, Last %.1f/%.1f, %.0f km/h\n",
                     g_wh[0].k, g_wh[1].k, g_wh[0].air, g_wh[1].air, g_drv.load_f, g_drv.load_r, g_drv.v);
     }
-    player->pos[1] = g_wh[1].y + (g_wh[0].y - g_wh[1].y) * t_rear;
+    player->pos[1] = g_wh[1].ry + (g_wh[0].ry - g_wh[1].ry) * t_rear;
     float vy = g_wh[1].vy + (g_wh[0].vy - g_wh[1].vy) * t_rear;
     player->phys_vel_y = g_air ? -vy * bike_tick_hz() : 0.0f;
     if (getenv("HH_BIKE_AIR_TRACE") && (g_air || was_air))
@@ -567,7 +586,7 @@ int bike_model_susp(const GameObject *obj, float *kf, float *kr);
 static int bike_wheel_pitch(float *p)
 {
     if (!bike_air_rom() || !g_wh_init) return 0;
-    *p = atan2f(g_wh[0].y - g_wh[1].y, BIKE_WHEELBASE);
+    *p = atan2f(g_wh[0].ry - g_wh[1].ry, BIKE_WHEELBASE);
     return 1;
 }
 
@@ -807,7 +826,7 @@ static void bike_spin_tick(const GameObject *player, float dt)
     float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);
     float pf[3] = { player->pos[0] + fx * 75.5f, player->pos[1], player->pos[2] + fz * 75.5f };
     float pr[3] = { player->pos[0] - fx * 74.0f, player->pos[1], player->pos[2] - fz * 74.0f };
-    if (g_wh_init) { pf[1] = g_wh[0].y; pr[1] = g_wh[1].y; }
+    if (g_wh_init) { pf[1] = g_wh[0].ry; pr[1] = g_wh[1].ry; }
     if (g_spin.have) {
         float df = 0.0f, dr = 0.0f;
         for (int i = 0; i < 3; i++) { df += (pf[i] - g_spin.pf[i]) * (pf[i] - g_spin.pf[i]); dr += (pr[i] - g_spin.pr[i]) * (pr[i] - g_spin.pr[i]); }
@@ -830,7 +849,7 @@ static void bike_spin_tick(const GameObject *player, float dt)
 int bike_model_susp(const GameObject *obj, float *kf, float *kr)
 {
     if (!bike_susp_rom() || !bike_susp_vis() || !bike_rom() || g.vehicle < 0 || obj != bike_obj(g.vehicle)) return 0;
-    *kf = g_wh[0].k; *kr = g_wh[1].k;
+    *kf = g_wh[0].rk; *kr = g_wh[1].rk;
     return 1;
 }
 
@@ -2092,7 +2111,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
                 bike_axles(bike, kf, kr, &ayf, &adf, &ayr, &adr)) {
                 float sp = atan2f((ayf - 27.26f) - (ayr - 30.65f), adf - adr);
                 p -= sp;
-                bike->pos[1] = g_wh[0].y + 27.26f - (ayf * cosf(p) + adf * sinf(p));
+                bike->pos[1] = g_wh[0].ry + 27.26f - (ayf * cosf(p) + adf * sinf(p));
                 if (tr2 && (n2++ % 15) == 0)
                     fprintf(stderr, "[nick] Achsen vorn (%.2f, %.2f) hinten (%.2f, %.2f), Feder %.3f/%.3f -> %.2f Grad, Nick %.2f, Koerper %+.2f\n",
                             ayf, adf, ayr, adr, kf, kr, -sp * 57.29578f, p * 57.29578f, bike->pos[1] - player->pos[1]);
@@ -2201,7 +2220,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
         if (acc >= 1.0f) {
             acc -= 1.0f; if (acc > 1.0f) acc = 0.0f;
             float fx, fz; obj_forward_from_yaw(player->rot[1], &fx, &fz);
-            float P[3] = { player->pos[0] - fx * 74.0f, g_wh_init ? g_wh[1].y : player->pos[1], player->pos[2] - fz * 74.0f };
+            float P[3] = { player->pos[0] - fx * 74.0f, g_wh_init ? g_wh[1].ry : player->pos[1], player->pos[2] - fz * 74.0f };
             float fwd[2] = { fx, fz };
             skidmark_add(P, fwd, (g_wh_init ? g_wh[1].air : g_air) ? 0.0f : 0.5f * g_skid_in);
         }

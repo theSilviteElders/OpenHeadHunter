@@ -81803,3 +81803,20 @@ Punkt 4 (Tod) ist (1858).
 - Bilder neu gegen alt angesehen: Stand, Wheelie, Kurve, Bremsen; beim Wheelie sitzt Jack auf der Bank, vorher klaffte eine Lücke.
 - Regression 51/52/45 (50 Hz), 45/15 (60 Hz) ohne Fehlermeldung. Der Nick wirkt auch bei 60 Hz.
 - **Offen:** Anteil „nur Vorderrad oben“ mit der nächsten Portfahrt neu zählen (vorher 37 % gegen 24 %).
+
+## (1969) Motorrad hüpfte bei 30 Bildern/s und 25 Takten/s: Höhe je Bild fortgeführt
+
+- **Meldung des Nutzers (2026-12-28):** „das motorrad hüpft stark“ (50 Hz, `max_fps=30`). **Eigener Fehler aus (1967):** Seitdem läuft der Höhentakt 25-mal je Sekunde, die Lage vorwärts aber je Bild. In jedem sechsten Bild blieb die Höhe stehen (673 → 673 → 707), und der nächste Takt sah einen doppelten Weg, das Vorderrad galt kurz als abgehoben.
+- **Gebaut:** Der Radtakt nimmt die Lage zum Taktzeitpunkt (`g_vacc` Takte vor dem Bild). Gezeichnet werden zwischen zwei Takten fortgeführte Radhöhen, Federwege und Drehung (`BkWheel.ry/rk`, `yaw_tick`). `HH_BIKE_STEP_OLD=1` = alt. PORT-Regel: Das Original zeichnet und rechnet im selben Takt.
+- **Gemessen** (S14_AP_OUT, Gerade ab (14557, 55163), über 80 km/h, 50 Hz):
+
+| | Höhensprung Bild zu Bild, Mittel / 90 % | Stehenbleiber | Abheber über 120 km/h |
+|---|---|---|---|
+| 30 Bilder/s, neu | 0,70 / 1 | 0 | 0 |
+| 30 Bilder/s, alt | 2,18 / 7 | 4 | 5 |
+| 60 Bilder/s, neu | 0,77 / 1 | 0 | 0 |
+| 60 Bilder/s, alt | 2,10 / 6 | 10 | 2 |
+
+- Danach (30 Bilder/s): 0–100 km/h 1,47 s (Original 1,51/1,53), längster Wheelie beim Anfahren 1,70 s (Original 1,76).
+- **Zweite Portfahrt des Nutzers, noch mit dem Hüpfen:** Nickwinkel nach Tempo nah am Original; nur Vorderrad oben 29 % (Original 24 %).
+- Regression 51/45/52 bei 50 Hz, 45 bei 60 Hz ohne Fehlermeldung.

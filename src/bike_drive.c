@@ -291,7 +291,7 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
         if (!aso && d->front_air) dyaw = 0.0f;
     }
     dyaw *= 1.0f + 1.5f * d->slip;                                      /* 0x8c0f8fb4 */
-    d->yaw_acc += dyaw;
+    d->yaw_acc += dyaw; d->yaw_tick = dyaw;
 
     v += (drive * carry - air - grade) / T_MASS * bike_dt();   /* 0x8c0f7a6c */
     if (v > T_VMAX) v = T_VMAX;
@@ -301,10 +301,13 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
 
 float bike_drive_frame(BikeDrive *d, float gas, float bremse, float rueck, float lenk, float dt)
 {
-    d->yaw_acc = 0.0f;
+    /* (1969) between two ticks the turn goes on: the frame gets the ticks'
+     * turns plus the change of the part already shown */
+    d->yaw_acc = bike_step_old() ? 0.0f : -d->yaw_tick * d->acc;
     d->acc += dt * HZ_HALF;
     if (d->acc > 4.0f) d->acc = 4.0f;
     while (d->acc >= 1.0f) { tick(d, gas, bremse, rueck, clampf(lenk, -1.0f, 1.0f)); d->acc -= 1.0f; }
+    if (!bike_step_old()) d->yaw_acc += d->yaw_tick * d->acc;
     return d->yaw_acc;
 }
 

@@ -81684,3 +81684,12 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (Original / Port alt / Port neu): Wand 44,21,24 / 56,32,33 / 45,21,25; Sockel 12,13,15 / 27,25,25 / 13,13,16; ferne Rückwand 198,161,122 / 197,160,120 / 197,160,120. Regression 14/17/27 ohne Fehlermeldung. Betrifft alle Levels mit Nebel, dort nicht einzeln angesehen.
 - **Radar, kein Fehler:** Bank 0x98 (Bits 0..5) steht im Original schon in Spielständen anderer Levels. Platz 9 (11.12.) = 0, ab Platz 2 (14.12.) 0x3f. Mit denselben Flaggen (`HH_CONDFLAG=152:1,...,152:5`) zeichnet der Port die Innenräume deckungsgleich. War in dieser Datei schon einmal so festgehalten. Wer die Bits zwischen dem 11. und 14.12. gesetzt hat, ist nicht beobachtet; im ROM deckt der Bereichstakt je Bild den Bereich auf, in dem der Held steht.
 - **Vom Nutzer bestätigt (2026-12-28):** Der Laden deckt sich beim Betreten Raum für Raum auf; der Nebel auf langen Wänden und Böden sieht aus wie in Flycast.
+
+## (1959) Solange ein Text offen ist, steht Jack: die Tastenbelegung des Modus
+
+- **Nutzer:** Nach dem Benutzen (Tür, Spind) kann man sich im Original erst bewegen, wenn der Text weggedrückt ist. Im Port lief Jack mit offenem Text weiter.
+- **ROM:** `FUN_8c073870` meldet bei jedem Moduswechsel die Tasten neu an (`FUN_8c08e704` → `FUN_8c08dce8`). Modus 10 (Textkasten) bekommt nur Taste 2 und 3 (A, B), Modus 0xf nur Taste 2, Modus 0x11 keine. Stick (7..10) und Auslöser fehlen. Der Heldentakt läuft weiter (`(809)` stimmt), bekommt aber keine Eingabe. Rolle und Benutzen fragen zusätzlich Modus 5 ab (0x8c1039f6, 0x8c105688). Flanken kommen aus dem Hardware-Wort (+0x10): eine gehaltene Taste zählt nach dem Wechsel nicht neu.
+- **Gebaut:** `mode_pad_filter()` in `game_main.c` um den ganzen Leveltakt, für die Modi 10, 0xf, 0x11. Tasten, die beim Freigeben noch unten sind, wirken erst nach dem Loslassen. Der Textkasten nimmt am Pad nur noch A (vorher auch B); auf der Tastatur zusätzlich E, weil E im Port das A ist und den Text öffnet. `HH_MODE_PAD_OLD=1` = alt, `HH_MODE_PAD_TRACE=1` = Spur.
+- **Gemessen** (S22_GS, Taste vorwärts gehalten, `HH_MSGBOX_TEST`): neu steht Jack bei (24813, 14208) bis zum Schließen und läuft dann weiter; alt lief er durch (24673, 14583).
+- **Unterwegs gefunden:** Der Druck, der den Text schließt, kam zwischen Leveltakt und Textkasten an und löste danach die Benutzungsgeste aus. Behoben, mit Zufallstasten Saat 4 bildgenau geprüft.
+- Zufallstasten 11/15/27 ohne Fehlermeldung. An einer echten Tür nur vom Nutzer prüfbar, hier mit Testtext gemessen.

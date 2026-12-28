@@ -2449,7 +2449,79 @@ static float locomotion_clip_speed(const char *name)
     return 0.0f;
 }
 
+/* (1959) THE PAD LAYOUT OF THE MODE.  Every mode change re-registers the pad
+ * keys (FUN_8c073870 -> FUN_8c08e704 -> FUN_8c08dce8): mode 10, the text box,
+ * gets keys 2 and 3 (A, B) only, mode 0xf key 2, mode 0x11 nothing.  The hero
+ * tick goes on in all three but the stick (keys 7..10), the triggers and the
+ * rest read 0: Jack stands until the text is dismissed.  Rolling and using ask
+ * for mode 5 on top (0x8c1039f6, 0x8c105688).
+ * A key still down when the layout returns is no new press -- the DC takes the
+ * edge from the hardware word (+0x10) -- so it stays hidden until released.
+ * HH_MODE_PAD_OLD=1 = alt. */
+static int s_mode_pad_off;               /* this tick runs without the hero's pad */
+
+static void mode_pad_filter(void)
+{
+    static const int gone[] = { SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D,
+        SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT,
+        SDL_SCANCODE_LSHIFT, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL, SDL_SCANCODE_RCTRL,
+        SDL_SCANCODE_LALT, SDL_SCANCODE_RALT, SDL_SCANCODE_X };
+    static const int edge[] = { SDL_SCANCODE_E, SDL_SCANCODE_Q, SDL_SCANCODE_Z, SDL_SCANCODE_G,
+        SDL_SCANCODE_V, SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3 };
+    enum { N_GONE = sizeof gone / sizeof gone[0], N_EDGE = sizeof edge / sizeof edge[0] };
+    static int old = -1, last = 0;
+    static unsigned char wait_key[N_EDGE];
+    static uint32_t wait_btn;
+    if (old < 0) { const char *e = getenv("HH_MODE_PAD_OLD"); old = e && e[0] == '1'; }
+    int m = game_mode_get();
+    s_mode_pad_off = !old && asb_get_player_slot() >= 0 && (m == 10 || m == 0xf || m == 0x11);
+    int back = last && !s_mode_pad_off;
+    if (s_mode_pad_off != last) {
+        static int tr = -1;
+        if (tr < 0) tr = getenv("HH_MODE_PAD_TRACE") != NULL;
+        if (tr) fprintf(stderr, "[modepad] Modus %d: Heldeneingabe %s (Bild %u, Tasten %x)\n", m,
+                        s_mode_pad_off ? "ab" : "an", (unsigned)kmyGetFrameCount(), (unsigned)g_input.gp_buttons);
+        last = s_mode_pad_off;
+    }
+    const uint32_t a = 1u << SDL_CONTROLLER_BUTTON_A, start = 1u << SDL_CONTROLLER_BUTTON_START;
+    const uint32_t y = 1u << SDL_CONTROLLER_BUTTON_Y;
+    if (s_mode_pad_off) {
+        wait_btn = g_input.gp_buttons & ~(start | y);
+        for (int i = 0; i < N_EDGE; i++) wait_key[i] = g_input.keys[edge[i]] != 0;
+        g_input.gp_left_x = g_input.gp_left_y = 0.0f;
+        g_input.gp_trigger_l = g_input.gp_trigger_r = 0.0f;
+        g_input.gp_buttons &= start | (m == 0xf ? a : 0u);      /* 0xf: A cuts the close-up short */
+        for (int i = 0; i < N_GONE; i++) g_input.keys[gone[i]] = 0;
+        for (int i = 0; i < N_EDGE; i++) if (!(m == 0xf && edge[i] == SDL_SCANCODE_E)) g_input.keys[edge[i]] = 0;
+        return;
+    }
+    if (back) {     /* the press that closed the box came in after the last masked tick */
+        wait_btn = g_input.gp_buttons & ~(start | y);
+        for (int i = 0; i < N_EDGE; i++) wait_key[i] = g_input.keys[edge[i]] != 0;
+    }
+    wait_btn &= g_input.gp_buttons;                             /* released = armed again */
+    g_input.gp_buttons &= ~wait_btn;
+    for (int i = 0; i < N_EDGE; i++) {
+        if (!g_input.keys[edge[i]]) wait_key[i] = 0;
+        else if (wait_key[i]) g_input.keys[edge[i]] = 0;
+    }
+}
+
+static int level_scene_tick(float dt);
+
 static int level_scene_update(float dt)
+{
+    const InputState real = g_input;
+    mode_pad_filter();
+    int rc = level_scene_tick(dt);
+    memcpy(g_input.keys, real.keys, sizeof g_input.keys);
+    g_input.gp_buttons   = real.gp_buttons;
+    g_input.gp_left_x    = real.gp_left_x;    g_input.gp_left_y    = real.gp_left_y;
+    g_input.gp_trigger_l = real.gp_trigger_l; g_input.gp_trigger_r = real.gp_trigger_r;
+    return rc;
+}
+
+static int level_scene_tick(float dt)
 {
     /* (706) FUN_8c04d830, the level simulation, runs only with bit 0x2 of
      * the mode's tick flags: objects freeze and the hero takes no
@@ -2904,7 +2976,7 @@ static int level_scene_update(float dt)
                  * walk round a corner, a held strafe key */
                 if (e && strchr(e, ':')) { char sd[2] = {0, 0}; sscanf(e, "%d:%d:%1s", &walk_from, &walk_to, sd); walk_side = sd[0]; }
             }
-            int test_w = walk_test && (++walk_frames >= walk_from && walk_frames < walk_to);
+            int test_w = walk_test && (++walk_frames >= walk_from && walk_frames < walk_to) && !s_mode_pad_off;
             int test_only = test_w ? walk_side : 0;      /* (1947) l / r / s = only left, right, back */
             if (test_only != 'l' && test_only != 'r' && test_only != 's') test_only = 0;
             if (test_only) {

@@ -780,17 +780,19 @@ void ui_text_dismiss_message_box(void) { msgbox_close(); }
 int  ui_text_message_box_active(void)  { return g_msgbox_active; }
 
 /* Whether the player is asking the box to move on.  The DC reads one specific
- * pad entry (`FUN_8c08d890(pad, 2)`); which physical button that index is was
- * not resolved, so every conventional confirm binding is accepted here.  SPACE
- * is deliberately NOT one of them -- it is the archive-cycle key in both
- * scenes, and on the DC normal input is suspended while the box is up, which
- * this port cannot do. */
+ * pad entry (`FUN_8c08d890(pad, 2)`), the A button; on the keyboard RETURN and
+ * E stand for it.  The hero's own input rests meanwhile, see mode_pad_filter()
+ * in game_main.c. */
 static int msgbox_confirm_down(void)
 {
     if (g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_KP_ENTER])
         return 1;
-    /* SDL_CONTROLLER_BUTTON_A / _B */
-    if (g_input.gp_buttons & ((1u << 0) | (1u << 1))) return 1;
+    if (g_input.keys[SDL_SCANCODE_E]) return 1;      /* (1959) E is the port's A: it opened the box */
+    /* (1959) key 2 is A: FUN_8c08dce8 binds it to 0x65, pad bit 4.  B is
+     * registered in mode 10 too (key 3) but FUN_8c0a8740 never asks for it. */
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_MODE_PAD_OLD"); old = e && e[0] == '1'; }
+    if (g_input.gp_buttons & ((1u << 0) | (old ? 1u << 1 : 0u))) return 1;
     return 0;
 }
 

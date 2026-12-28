@@ -75729,7 +75729,7 @@ Mitschnitte in `.claude/work/flycast_walk/` (memrec.py, Flycast PAL, 25 Bilder/s
 - **Fire-Ausführer** = FUN_8c0ddda4 (FUN_8c05a510 Fall 5). Wenn Pegel +0xb0 und Zielhaltung +0xbc 1,0 sind, kein Nachladen läuft (+0xd8 = 0) und kein Wunsch steht (+0x328 = 0):
   - Zustand gegner+0x0d == 10 (Schuss gelaufen) → 11 (fertig), Rückgabe 1.
   - **Nur wenn gegner+0x7c == 0:** +0x328 = 1 (Wunsch), +0x0d = 10, dann neue Verzögerung (0x8c0ddf46..0x8c0ddfa6):
-    `+0x7c = (int)( 20·(1 − ai+0xcc) + 20·(1 − profil+0x1c) + rand(−3..3)·G + 0,5 )`, G = G_8c147b38 = 1,0; mindestens 0. Konstanten 20,0 (0x8c0ddfcc) und 0,5 (0x8c0ddfd8), rand = FUN_8c0b6cc4(−3, 3).
+    `+0x7c = (int)( 20·(1 − ai+0xcc) + 20·(1 − profil+0x1c) + rand(−3..3)·G + 0,5 )`, G = G_8c147b38 = 1,0; mindestens 0. **Berichtigt in (1963): G gilt für die Summe der beiden 20er-Glieder und ist bei 50 Hz 0,833.** Konstanten 20,0 (0x8c0ddfcc) und 0,5 (0x8c0ddfd8), rand = FUN_8c0b6cc4(−3, 3).
   - Bei gegner+0x4d20 ≠ 0 oder MP5-Profil (typ+0x22 == 3) wird +0x7c = 0, also keine Verzögerung; die MP5-Salve regelt FUN_8c01f97a.
 - **Heruntergezählt** wird +0x7c um 1 in FUN_8c058dcc (0x8c059100..0e), gerufen aus dem Gegnertakt FUN_8c0582f4 (0x8c05842e). Eine zweite Stelle liegt bei 0x8c05abd8..de im Teilziel-Verteiler; ob sie zusätzlich zählt, ist ungelesen.
 - **Abgleich mit der Live-Messung (1523):**
@@ -81714,3 +81714,18 @@ Punkt 4 (Tod) ist (1858).
 - Betrifft jeden Zonenwechsel mit Skriptkamera: bisher war dabei ein Bild falsch.
 - **Widerlegt unterwegs:** falsche Trefferpunkte der Kamerakollision (6 Mio. Strecken, 0 falsch), Aufschaltkamera, hängender Schwenk. Die Spur `[cam] render pos` hätte es sofort gezeigt: bei Kamerafehlern zuerst gezeichneten gegen berechneten Ort vergleichen.
 - Neue Spur `HH_CAMSCRIPT_LIST=1`: alle CAMS-Kameras des Levels.
+
+## (1962) Hocke zählt je Spieltakt (25/s bei 50 Hz)
+
+- `hero_crouch.c` zählte Clipschritt, Kopfhöhe und Aufsteh-Wartezeit fest mit 30/s; jetzt `video_tick_rate()`. `HH_CROUCH_TICKS30=1` = alt.
+- **Gemessen** (S22_GS, X gehalten, 60 Bilder/s): hinunter und hoch je 7 Bilder (3 Takte zu 1/25 s), alt 6.
+
+## (1963) Der 50-Hz-Faktor G (0x8c147b38) ist nicht immer 1: Feuertakt der Zielschützen jetzt 1,00 s wie im Original
+
+- **Live gelesen** (`feuer_20261228.film`, S22_GS, 50 Hz): G = 0,833 = 25/30. Bisher galt im ganzen Port G = 1,0; das stimmt nur bei 60 Hz. Das ROM macht damit aus einer 60-Hz-Länge n die Taktzahl `trunc(0,5 + n·G)`.
+- **Feuerverzögerung, Berichtigung zu (1524):** 0x8c0ddf88 rechnet `rand(−3..3) + (20·(1−acc) + 20·(1−profil))·G + 0,5`. G steht an der Summe, nicht am Zufall. Mit acc 0 und Profil 0,5 (beides im Original nachgelesen): 25 statt 30 Takte.
+- **Gebaut:** `video_g()` und `video_ticks(n)` in `video_mode.h`. Eingesetzt in: Feuerverzögerung (`HH_FIRE_G_OLD=1` = alt), Dauer der Türaktionen API[248]/[249]/[250] (12 → 10), Leiter API[251] (19 → 16), Meldebilder der Heldenaktionen Modus 0/1/5 (29, 11, 59). Berichtigt damit auch die Blendenlänge aus (1960).
+- **Gemessen** (50 Hz, Zielschießen, 34 s): Schussabstand neu 1,00 s (0,88–1,13), alt 1,22 s (1,08–1,33); Original 1,0 s (22–28 Takte = 0,88–1,12). Bei 60 Hz ist G = 1, dort ändert sich nichts.
+- **Magazinwechsel:** neu 3,72–3,77 s, Original etwa 99 Takte = 3,96 s, alt 4,00–4,08 s. Rund 5 Takte zu kurz, Ursache offen.
+- **Widerlegt:** New-Game-Plus-Zähler als Ursache (0x8c238738 = 0 im Spielstand des Nutzers).
+- **Offen, eigene Durchsicht nötig:** 118 Literale auf G in 63 Funktionen. Nur Zähler, die je Takt laufen, brauchen `video_ticks()`; wer im Port in 1/30 s zählt, ist schon richtig. Noch nicht geprüft u. a.: FUN_8c103034 (17 Stellen, Bildmarken des Helden), FUN_8c1022c8 (11), FUN_8c060018 und FUN_8c03149c (je 5), FUN_8c06877c und FUN_8c081af6 (je 4), Haltezeit der Nahansicht FUN_8c0a711c (60·G).

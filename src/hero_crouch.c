@@ -10,6 +10,7 @@
 #include "hero_roll.h"
 #include "hero_aim_pose.h"
 #include "footsteps.h"
+#include "video_mode.h"
 
 #define CROUCH_CLIP "CROUCH"          /* JACK.AAD 24 */
 
@@ -17,7 +18,16 @@ static int   s_crouched;              /* ctx+0x1fc */
 static int   s_busy;                  /* state 1 */
 static float s_frame;                 /* ctx+0x18c */
 static float s_head = 80.0f;          /* ctx+0x60 - feet */
-static float s_acc;                   /* ticks owed (30 Hz) */
+static float s_acc;                   /* ticks owed */
+
+/* (1962) one step a game tick: 30 a second at 60 Hz, 25 at 50 Hz.
+ * HH_CROUCH_TICKS30=1 = alt. */
+static float tick_rate(void)
+{
+    static int t30 = -1;
+    if (t30 < 0) { const char *e = getenv("HH_CROUCH_TICKS30"); t30 = e && e[0] == '1'; }
+    return t30 ? 30.0f : (float)video_tick_rate();
+}
 
 static int enabled(void)
 {
@@ -74,7 +84,7 @@ int hero_crouch_key(int held, float mag, float side, float aim, float wall, int 
     else if (push && wall_side < 0) push = side > 0.95f;
     if (push && wall_side) left = 0.0f;                  /* 0x8c103ca4: at the wall's end at once */
     if (!push) { left = 2.0f; }
-    else if (left > 0.0f) left -= dt * 30.0f;
+    else if (left > 0.0f) left -= dt * tick_rate();
     int now = push && left <= 0.0f;
     if (now != up) { up = now; fprintf(stderr, "[crouch] Stick %s\n", up ? "voll: aufstehen trotz gehaltener Taste" : "zurueck: wieder in die Hocke"); }
     return !now;
@@ -87,7 +97,7 @@ int hero_crouch_tick(GameObject *jack, int held, float dt)
     if (clip < 0) return 0;
     int last = jack->anim->clips[clip].frame_count - 1;
 
-    s_acc += dt * 30.0f;
+    s_acc += dt * tick_rate();
     int ticks = (int)s_acc;
     s_acc -= (float)ticks;
 

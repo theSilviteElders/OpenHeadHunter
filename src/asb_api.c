@@ -11621,7 +11621,11 @@ static void asb_enemy_fire_delay_arm(AsbEnemySpawn *e)
     float p = 0.5f;
     if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count && g_asb_enemy_profiles[e->profile].ppf_loaded)
         p = g_asb_enemy_profiles[e->profile].ppf.cover_bias;
-    float d = 20.0f * (1.0f - e->aim_acc) + 20.0f * (1.0f - p) + (float)dc_rand_range(-3, 3) + 0.5f;
+    /* (1963) 0x8c0ddf88: rand + (both terms) * G -- G scales the SUM, (1524) had
+     * it on the random part.  HH_FIRE_G_OLD=1 = alt. */
+    static int go = -1;
+    if (go < 0) { const char *v = getenv("HH_FIRE_G_OLD"); go = v && v[0] == '1'; }
+    float d = (20.0f * (1.0f - e->aim_acc) + 20.0f * (1.0f - p)) * (go ? 1.0f : video_g()) + (float)dc_rand_range(-3, 3) + 0.5f;
     int di = (int)d;
     e->fire_delay = di < 0 ? 0.0f : (float)di;
     if (getenv("HH_ENEMY_SHOT_TRACE"))
@@ -22324,7 +22328,7 @@ static void api_248(asb_script_t *s)   /* [248] FUN_8c02559c  hero_move_to_objec
             b[k] += hero->pos[k] > a[k] ? 45.0f : -45.0f;
             fprintf(stderr, "[asb] API[248] Tuer %d (Slot %d, Achse %d, Winkel %.0f) -- bleibt diesseits\n",
                     obj, slot, axis, ang);
-            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? 12 : 0) || asb_action_turned_down()) return;
+            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? video_ticks(12.0f) : 0) || asb_action_turned_down()) return;
         }
         asb_hero_action_begin(s, slot >= 0 ? slot : obj, 1);   /* (1045) arg0 = the object */
         return;
@@ -22357,7 +22361,7 @@ static void api_249(asb_script_t *s)   /* [249] FUN_8c02573c  hero_move_to_point
             float a[3] = { px, py, pz };
             fprintf(stderr, "[asb] API[249] Tuer %d (Slot %d) am Punkt (%.0f, %.0f, %.0f), Winkel %.0f\n",
                     obj, slot, px, py, pz, ang);
-            if (hero_action_start(hero, a, NULL, slot, ang, s, 5, m + 2, timed ? 12 : 0) || asb_action_turned_down()) return;
+            if (hero_action_start(hero, a, NULL, slot, ang, s, 5, m + 2, timed ? video_ticks(12.0f) : 0) || asb_action_turned_down()) return;
         }
     }
     asb_hero_action_begin(s, slot >= 0 ? slot : obj, 1);
@@ -22447,7 +22451,7 @@ static void api_250(asb_script_t *s)   /* [250] FUN_8c025850  hero_move_beside_o
                     obj, slot, axis, dist, ang, timed ? "Blende 12" : "ohne Blende");
             /* (1045) r7 = rec+0xc: the event carries the door OBJECT, which
              * the handlers turn back into the id with API[344] */
-            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? 12 : 0) || asb_action_turned_down()) return;
+            if (hero_action_start(hero, a, b, slot, ang, s, 5, m + 2, timed ? video_ticks(12.0f) : 0) || asb_action_turned_down()) return;
         } else if (hero_action_enabled()) {
             fprintf(stderr, "[asb] API[250] Tuer %d: %s -- nur das Ereignis\n", obj,
                     !hero ? "kein Held" : !door ? "kein Tuerobjekt" : "Achse unbekannt");
@@ -22489,7 +22493,7 @@ static void api_251(asb_script_t *s)   /* [251] FUN_8c025a56  hero_use_ladder(la
         if (hero_action_enabled() && hero && lad) {
             fprintf(stderr, "[asb] API[251] Leiter Objekt %d bei (%.0f, %.0f, %.0f), Winkel %.0f\n",
                     obj, lad->pos[0], lad->pos[1], lad->pos[2], ang);
-            int ok = hero_action_start(hero, lad->pos, NULL, obj, ang, s, 5, 5, 19);
+            int ok = hero_action_start(hero, lad->pos, NULL, obj, ang, s, 5, 5, video_ticks(19.0f));
             if (ok) { asb_push_int(s, 1); return; }
             asb_push_int(s, 0);          /* refused: FUN_8c10b000's 0, no event follows */
             return;

@@ -15,6 +15,7 @@
 #include "hero_aim_pose.h"
 #include "object.h"
 #include "screen_fade.h"
+#include "video_mode.h"
 
 static struct {
     int   active;
@@ -142,7 +143,7 @@ int hero_action_start(GameObject *hero, const float pos_a[3], const float *pos_b
     case 0:   /* 0x8c10b1a4 */
         g.clip = 51; a = 4.661f; b = 79.114f;
         g.duration = duration;
-        g.report = 29 + g.duration; g.follow = 20;
+        g.report = video_ticks(29.0f) + g.duration; g.follow = 20;
         break;
     case 1: { /* 0x8c10b258: the hand height picks the clip */
         float dy = pos_a[1] - hero->pos[1];
@@ -150,7 +151,7 @@ int hero_action_start(GameObject *hero, const float pos_a[3], const float *pos_b
         g.clip = 50; a = 4.754f; b = 74.426f;
         if (fabsf(best) > dy - 18.33f) { best = dy - 18.33f; g.clip = 51; a = 4.661f; b = 69.114f; }
         if (fabsf(best) > dy + 99.0f)  { g.clip = 52; a = 4.7f; b = 72.0f; }
-        g.report = 11; g.follow = 11;
+        g.report = video_ticks(11.0f); g.follow = 11;        /* 0x8c10b312: 11 * G */
         break;
     }
     case 2: case 3:   /* 0x8c10b39c, after FUN_8c10bf4c (the hero stopped) */
@@ -165,7 +166,7 @@ int hero_action_start(GameObject *hero, const float pos_a[3], const float *pos_b
     case 5:   /* 0x8c10b4d4 */
         g.clip = 49; a = 0.0f; b = 42.14f;
         g.duration = duration;
-        g.report = 59; g.approach = 10; g.no_coll = 1;
+        g.report = video_ticks(59.0f); g.approach = 10; g.no_coll = 1;
         break;
     default:
         return 0;

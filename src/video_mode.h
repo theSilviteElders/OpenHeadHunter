@@ -57,6 +57,13 @@ void video_set_60hz(int on);
  * Genau diese Rechnung steht im ROM an jeder Zeitgeberstelle. */
 static inline int video_tick_rate(void) { return video_60hz() ? 30 : 25; }
 
+/* (1963) G_8c147b38: 1.0 at 60 Hz, 25/30 at 50 Hz (0.833 read live, S22_GS).
+ * The ROM turns a length n written for 60 Hz into ticks with trunc(0.5 + n * G),
+ * so that it lasts as long at 50 Hz.  Only for counters that step once a tick
+ * (video_tick_rate()); a counter in 1/30 s takes n itself. */
+static inline float video_g(void) { return video_60hz() ? 1.0f : 25.0f / 30.0f; }
+static inline int video_ticks(float n) { return (int)(0.5f + n * video_g()); }
+
 /* ---- DAT_8c147b28, die Sekundenuhr (todo.md 529) -------------------
  *
  * `FUN_8c016df8` schreibt sie so:

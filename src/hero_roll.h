@@ -40,6 +40,7 @@ void hero_roll_reset(void);
  * gait runs underneath.  HH_ROLL_FADE_OLD=1 = alt. */
 void  hero_roll_bone(const struct GameObject *o, int slot, float *qx, float *qy, float *qz, float *qw);
 float hero_roll_hip(const struct GameObject *o, float h);
+float hero_roll_way(void);         /* (1955) the share the gait's way keeps, 1 - weight */
 int   hero_roll_keeps_gait(void);   /* rolling or fading: walk and run weight stay */
 
 #endif

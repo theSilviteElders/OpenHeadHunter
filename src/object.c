@@ -453,7 +453,6 @@ int obj_update_anim(GameObject *obj, float dt)
             /* (794) the hero's weapon layer, slots 0..14 (FUN_8c10fc30) */
             bike_rider_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (912) */
             hero_gait_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1849) */
-            hero_roll_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1953) */
             hero_aim_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
             asb_enemy_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1101) */
             head_look_bone_rotation(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);

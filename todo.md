@@ -81639,9 +81639,20 @@ Punkt 4 (Tod) ist (1858).
 - **Fehler im Port:** (a) Mit gehaltenem Stick ersetzte der Gangclip die Überblendung: 14 Knochen sprangen in einem Bild um bis zu 134°. (b) Die Rolle lief mit 30 Takten/s, die Clips haben bei 50 Hz aber 25 Bilder/s (21 → 17): ein Fünftel zu schnell. (c) Der Gang wurde auf 0 gesetzt, Jack lief aus dem Stand neu an.
 - **Gebaut:** `hero_roll_bone()`/`hero_roll_hip()` als Schicht über der Überblendung, `video_tick_rate()`, `hero_roll_keeps_gait()`. `HH_ROLL_FADE_OLD=1` = alt.
 - **Gemessen:** größter Sprung am Ende 64° in 3 Knochen, und der steckt im Clip selbst (Knochen 21, Bild 13 → 14). Bildfolge Index 22 aus Lauf und Stand angesehen (`HH_ROLL_SHOT` nimmt jetzt 16 Bilder nach dem Ende auf). 89 Rollen mit Zufallstasten in 11/15/27 unauffällig.
-- **Offen:** Im ROM blendet die Rolle auch 4 Takte lang EIN, noch im Zustand 0 und auf Bild 0 (0x8c106238..0x8c106292: `ctx+0x80` = `ctx+0x198` erst bei Gewicht 1). Der Port beginnt sofort. `hero_crouch.c` zählt ebenfalls fest 30 Takte/s.
+- **Offen:** `hero_crouch.c` zählt ebenfalls fest 30 Takte/s. (Einblendung am Anfang: siehe (1955).)
 
 ## (1954) Testläufe ohne Fenster öffnen das Gamepad nicht mehr
 
 - **Wunsch des Nutzers (2026-12-28):** keine Vibration beim internen Testen.
 - **Gebaut:** `pad_wanted()` in `kamui2.c`: Bei `SDL_VIDEODRIVER=offscreen|dummy` bleibt das Gamepad zu. Damit verfälschen auch Eingaben des Nutzers keine Messung ((172)). `HH_PAD_HEADLESS=1` = öffnen.
+
+## (1955) Rolle: ein Bild lang im Boden versunken; Einblendung am Anfang
+
+- **Meldung des Nutzers (2026-12-28):** `todos/rolle.webm`, Flycast und Port nebeneinander mit derselben Eingabe.
+- **Fehler 1:** Bei der ersten von zehn Rollen steht Jack am Ende ein Bild lang bis zur Hüfte im Boden (5,09 s). Hat er sich nach der Rolle noch zu drehen, liegt der Drehschritt (1131) (`STAND` + `WALK`) über allen Knochen, gemessen mit Gewicht 0,94 bis 1,00. Er kam NACH der Rollenschicht aus (1953), die Hüfthöhe blieb die der Rolle.
+- **ROM:** Drehschritt 0x8c10d86a, danach erst die Körperschicht `ctx+0x188` 0x8c10d95c. **Gebaut:** `hero_roll_bone()` jetzt in `hero_aim_pose_bone()` hinter dem Drehschritt; kein Drehschritt während der Rolle.
+- **Weg:** `FUN_8c07f286` mischt ihn mit demselben Gewicht. `hero_roll_way()`: beim Ausblenden zählt der Gang mit 1 − Gewicht.
+- **Anfang:** Einblendung in 4 Takten (`ctx+0x184` = 0,25) statt 0,25 s, der Clip läuft dabei schon.
+- **Widerlegt:** Aus 0x8c106278..92 und 0x8c103f00 hatte ich gelesen, der Clip stehe 4 Takte auf Bild 0. Gebaut und verworfen: Bild 0 ist eine tiefe Hocke (Hüfte 43), das Original geht nicht in die Knie. Der spätere Beginn im Video ist Anzeigeverzug: Flycast liegt schon beim Loslaufen rund 0,2 s zurück.
+- **Gemessen** (Index 22, 25 Bilder/s, Stick rechts während der Rolle, und aus dem Lauf): Bildfolgen wie im Original. 92 Rollen mit Zufallstasten in 11/15/27 unauffällig.
+- **Sonde:** `HH_ROLL_SHOT` nimmt auch die ersten 12 Bilder auf (`s00`..).

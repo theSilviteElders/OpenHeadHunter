@@ -622,7 +622,7 @@ static void hero_turn_step_bone(const GameObject *obj, int slot, float *qx, floa
     static int on = -1;
     if (on < 0) { const char *v = getenv("HH_HERO_TURN_STEP"); on = !(v && v[0] == '0'); }
     float e0 = hero_turn_steer();
-    if (!on || e0 == 0.0f || fabsf(s_wig_fwd) >= 0.9f) return;
+    if (!on || e0 == 0.0f || fabsf(s_wig_fwd) >= 0.9f || hero_roll_active()) return;   /* (1955) the roll's weight is 1 */
     int cr = hero_crouch_active();
     char b0[32], b1[32];
     const char *n0 = weapon_clip_variant(cr ? "CROUCH_STAND" : "STAND", AIM_WEAPON, b0, sizeof b0);
@@ -664,6 +664,7 @@ void hero_aim_pose_bone(const GameObject *obj, int slot,
     int ps = asb_get_player_slot();
     if (ps < 0 || objman_get(objman_get_global(), ps) != obj) return;
     hero_turn_step_bone(obj, slot, qx, qy, qz, qw);      /* (1131) every slot, under the weapon layer */
+    hero_roll_bone(obj, slot, qx, qy, qz, qw);           /* (1955) 0x8c10d95c: pushed after the turning step (0x8c10d86a) */
     if (slot > AIM_BONE_LAST) return;
     if (hero_stack_on()) { hero_stack_split(obj, slot, qx, qy, qz, qw); return; }   /* (1124) */
     {   /* (1119) WIGGLE under the aim layer, the stack by ctx+0xfc */

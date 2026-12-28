@@ -74,6 +74,9 @@ void hero_roll_bone(const GameObject *o, int slot, float *qx, float *qy, float *
     *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
 }
 
+/* FUN_8c07f286 lerps the way (+0x418) by the layer's weight like the pose */
+float hero_roll_way(void)  { return s_busy || s_fade <= 0.0f ? 1.0f : 1.0f - s_fade; }
+
 int hero_roll_keeps_gait(void) { return !fade_old() && (s_busy || s_fade > 0.0f); }
 
 float hero_roll_hip(const GameObject *o, float h)
@@ -137,6 +140,11 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
         static int was = 0, n = 99; char tag[8];
         if (was && !s_busy) n = 0;
         was = s_busy;
+        {   static int m = 99, had = 0;                           /* and 12 from the press on */
+            if (s_busy && !had) m = 0;
+            had = s_busy;
+            if (m < 12) { snprintf(tag, sizeof tag, "s%02d", m++); roll_shot(tag); }
+        }
         if (n < 16) { snprintf(tag, sizeof tag, "a%02d", n++); roll_shot(tag); }
     }
     for (int t = 0; t < ticks; t++) {
@@ -158,6 +166,11 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
             s_clip = find_clip(jack, name);
             if (s_clip < 0) continue;
             obj_blend_to_clip(jack, s_clip);
+            /* (1955) ctx+0x184 = 0.25 (0x8c1058a0): in over 4 ticks, the clip running
+             * meanwhile.  0x8c106278..92 / 0x8c103f00 read as if it stood on frame 0
+             * until the weight is 1; the original side by side (2026-12-28) shows it
+             * bent forward 4 ticks after the press, so it does not. */
+            if (!fade_old()) jack->blend_dur = 4.0f / hz;
             s_fade = 0.0f;
             jack->anim_frozen = 1;
             jack->anim_reverse = (uint8_t)s_mirror;

@@ -3030,7 +3030,7 @@ static int level_scene_update(float dt)
                     if (rl <= 0.0f) rl = 358.5f;
                     hero_gait_set_clips(jack_clip_index(player, "WALK"), jack_clip_index(player, "STAND"));
                     walking = !hero_gait_wants_run_clip();
-                    speed = hero_gait_speed(wl, rl) * dt;
+                    speed = hero_gait_speed(wl, rl) * hero_roll_way() * dt;   /* (1955) */
                     port_run = hero_gait_run();
                     if (dx == 0.0f && dz == 0.0f && gait_aim <= 0.0f && hero_gait_walk() > 0.1f)
                         obj_forward_from_yaw(player->rot[1], &dx, &dz);      /* he runs out */

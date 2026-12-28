@@ -81742,12 +81742,12 @@ Punkt 4 (Tod) ist (1858).
 
 ## (1965) 50-Hz-Durchsicht, Teil 2: Nahansicht beim Aufheben, Gegner-Nachladen, Zeitlimit der Gegnerziele; Fehler aus (1964) behoben
 
-- **Eigener Fehler aus (1964):** Der Nachladezähler des Helden lief seitdem in Clipbildern, die Pose wurde aber weiter mit `s_reload_f / 30` geholt. Bei 50 Hz endete die Armbewegung bei etwa 83 % des Clips. Jetzt `/ video_mark_rate()`. Bei den Gegnern (`pose_reload_layer`) stand derselbe Fehler schon länger, jetzt `/ video_tick_rate()`. Am Code belegt, nicht im Bild verglichen.
+- **Eigener Fehler aus (1964):** Der Nachladezähler des Helden lief seitdem in Clipbildern, die Pose wurde aber weiter mit `s_reload_f / 30` geholt. Bei 50 Hz endete die Armbewegung bei etwa 83 % des Clips. Jetzt `/ video_mark_rate()`. Bei den Gegnern (`pose_reload_layer`) stand derselbe Fehler schon länger, jetzt `/ video_tick_rate()`. Am Code belegt; Nachladen des Helden vom Nutzer bestätigt (2026-12-28).
 - **Gegner-Nachladen:** Geräusch- und Waffenmarken (FUN_8c06877c) jetzt `trunc(0,5 + n·G)`. Gemessen, S22_GS 50 Hz: RemoveClip nach 20 Bildern zu 1/60 s (8 Takte), InsertClip nach 49 (20 Takte).
 - **Zeitlimit aus dem Gegnerprofil:** 0x8c05baea rechnet `(int)(tmo · G)`; `HH_GOAL_G_OLD=1` = alt. Die festen Limits 120 (0x8c064322) und 200 (FUN_8c0638fc) haben im ROM keinen Faktor und bleiben. Wirkung nicht einzeln gemessen.
 - **Nahansicht beim Aufheben, Berichtigung zu (1398):** FUN_8c0a711c steht in der Modustabelle (0x8c14b564), läuft also je Spieltakt; der Port zählte gezeichnete Bilder. Marken 11, 10, 60 mal G. `HH_FOCUS_FRAMES_OLD=1` = alt.
   - Gemessen (`HH_USE_GOTO=2820:426:100`, 50 Hz): Tastendruck bis Ende neu 158 Bilder = 2,63 s (67 Takte), alt 80 = 1,33 s.
-  - Das „~1 s“ in `docs/gemeinsam.md` ist ein Eindruck, bei dem die Benutzen-Taste nicht festgehalten wurde; `hero_pickup.txt` entscheidet es nicht. **Dauer im Original noch zu stoppen.**
+  - Das „~1 s“ in `docs/gemeinsam.md` ist ein Eindruck, bei dem die Benutzen-Taste nicht festgehalten wurde; `hero_pickup.txt` entscheidet es nicht. **Vom Nutzer gegen Flycast bestätigt (2026-12-28).**
 - **Schon richtig (zählt in echter Zeit):** Jacks Todesgeräusche (11/10/22), Sturz ins Leere (15).
 - Der Standplatz aus (1396) (`HH_HERO_GOTO=2700:26106:560:14600:0`) trifft seit (1411) nicht mehr (Sichtlinie ab Beckenhöhe, mit `HH_USE_PELVIS_OLD=1` geht er); `HH_USE_GOTO` nehmen.
 - Regression 11/12/15/27 ohne Fehlermeldung.

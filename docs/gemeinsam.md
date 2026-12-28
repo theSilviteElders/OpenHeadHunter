@@ -35,8 +35,8 @@ Motorrad-Satz: Basis 0x8c2e156c, also satz+X = 0x8c2e156c + X.
 | 2 | ANGELA_F1, Wohnzimmer (Stelle von `stern_mansion_same_spot.png`) | Jack ruhig stehen lassen, 1 Bild | – | Schattenrichtung auf dem Teppich (1462) |
 | 2 | ANGELA_F1, Kamin | ~~Stehen, Kamera drehen, gehen~~ | – | **erledigt (1523):** Kamin im Original aus. Port-Flackern ist ein Fehler; kopflos nicht nachstellbar (1526). Bitte im **Port** zeigen, wann es flackert |
 | 3 | S14_AP_OUT, nach dem Aufzug | Gleich nach dem Einblenden stehen bleiben | `bike` (erste Bilder: x, y, z) | Wo steht das Motorrad? (1417) |
-| 3 | S14_AP_OUT, gerade ebene Straße | Aus dem Stand Vollgas, nicht lenken | `wheelie` | Wheelie-Dauer, Antrieb bei 30–50 km/h (1376)/(1381) |
-| 3 | S14_AP_OUT | Schnelle Links- und Rechtskurven, dann langsames Lenken | `bikerec_voll.py` | Fahrerhaltung, Hände am Lenker (1436) |
+| 3 | S14_AP_OUT, gerade ebene Straße | ~~Aus dem Stand Vollgas, nicht lenken~~ (erledigt (1967)–(1969)) | `wheelie` | Wheelie-Dauer, Antrieb bei 30–50 km/h (1376)/(1381) |
+| 3 | S14_AP_OUT | ~~Schnelle Links- und Rechtskurven, dann langsames Lenken~~ (gefahren 2026-12-28, (1967)–(1969); Hände am Lenker nicht eigens bestätigt) | `bikerec_voll.py` | Fahrerhaltung, Hände am Lenker (1436) |
 | 3 | S14_AP_OUT, Straße runter und wieder hinauf | ~~120–150 km/h bergauf~~ | `bike` | **erledigt (1659):** Original hüpft auch |
 | 3 | S14_AP_OUT, freie Fahrt über 150 km/h | ~~Normal fahren~~ | `punkte` | **erledigt (1660):** Zähler schon am Ziel |
 | 3 | S14_AP_OUT, Wand | Frontal mit mehr als 40 km/h, schräg mit mehr als 50 km/h, an der Wand entlangschrammen | `bike` | Schleifklang (1300), Hülle (1297); Lenkerschlag-Kurs erledigt (1461) |

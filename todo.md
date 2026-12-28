@@ -81820,3 +81820,4 @@ Punkt 4 (Tod) ist (1858).
 - Danach (30 Bilder/s): 0–100 km/h 1,47 s (Original 1,51/1,53), längster Wheelie beim Anfahren 1,70 s (Original 1,76).
 - **Zweite Portfahrt des Nutzers, noch mit dem Hüpfen:** Nickwinkel nach Tempo nah am Original; nur Vorderrad oben 29 % (Original 24 %).
 - Regression 51/45/52 bei 50 Hz, 45 bei 60 Hz ohne Fehlermeldung.
+- **Vom Nutzer bestätigt (2026-12-28):** Motorrad liegt bergauf und bergab ruhig, Kamera in Kurven und beim Bremsen „viel besser“, Wandschrammen klingt wie in Flycast ((1967)–(1969)).

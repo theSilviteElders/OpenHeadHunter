@@ -519,6 +519,6 @@ Beim Spielen auf Wände, Häuser oder Gegenstände achten, die plötzlich fehlen
 
 Gegen Flycast anhören: Jacks Kommentare (Sicherungskasten, verschlossene Türen), Tropfen in der Kanalisation, Türen, Armschwung beim Nahkampf, Angelas Schritte; Klang beim Verschwinden der Gegenstandsbox.
 
-## „Die dritte war da, aber unsichtbar“ (Kanalisation, 2026-12-29) -- behoben in (2012), Bestätigung offen
+## „Die dritte war da, aber unsichtbar“ (Kanalisation, 2026-12-29) -- behoben in (2012), vom Nutzer bestätigt
 
-Gemeint war die dritte Wache, nicht die Mine. Ursache und Messung in `todo.md` (2012). Im Spiel prüfen: Nachrückende Wache ist sichtbar, alle Getöteten verschwinden.
+Gemeint war die dritte Wache, nicht die Mine. Ursache und Messung in `todo.md` (2012). Bestätigt: Nachrückende Wache sichtbar, alle Getöteten verschwinden, auch durch die Mine.

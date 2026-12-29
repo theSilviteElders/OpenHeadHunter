@@ -3869,7 +3869,11 @@ static const float *aob_sprite_matrix(const float *node_m, const float *ps)
     static int ps_on = -1, m0_on = -1;
     if (ps_on < 0) {
         const char *v = getenv("HH_SPRITE_2DPS"); ps_on = !(v && v[0] == '0');
-        v = getenv("HH_SPRITE_M0"); m0_on = !(v && v[0] == '0');
+        /* (2000) the M[0] size counts only under G_8c24000c (0x8c0c415a), which
+         * the two particle drawers set around their call (0x8c0cb682,
+         * 0x8c0cba44); a sprite of a figure or object is laid out raw,
+         * upright and full size.  HH_SPRITE_M0=1 = (1757). */
+        v = getenv("HH_SPRITE_M0"); m0_on = v && v[0] == '1';
     }
     float at[3] = { 0.0f, 0.0f, 0.0f };
     if (node_m) {

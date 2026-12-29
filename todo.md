@@ -79601,6 +79601,8 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
 
 ## (1757) Leucht-Sprites saßen am Gelenk: `2DPS` ist der Drehpunkt, M[0] die Größe (FUN_8c0c3fa4)
 
+> **Berichtigt in (2000):** Der Faktor M[0] gilt nur für Partikel, nicht für Sprites an Figuren und Objekten.
+
 - **Befund:** Die weißen Dreiecke auf Adam1 waren seine 19 Leuchtflächen `Glow_01` bis `Glow_19`. Der Port übersprang `2DPS` und zeichnete sie alle am Gelenk, wo sie den Körper schnitten.
 - **ROM** (0x8c0c4088..0x8c0c41b2, M = Knochenmatrix im Kameraraum):
   - Mitte = M · `2DPS` (FUN_8c0cd2d2), nur wenn der Tag da ist
@@ -82127,3 +82129,11 @@ Punkt 4 (Tod) ist (1858).
 - **ROM:** `FUN_8c0a16b0` (setzt 0x1020 an allen Flächen eines Modelltyps) wird außer von `API[51]` und dem Lader der Schattenwerfer auch beim Übernehmen einer Figur (0x8c0caa98) und beim Setzen des Fahrzeugs (0x8c0caaf6) gerufen. `JackOnBike` wirft selbst keinen Schatten und fiel im Port durch.
 - **Gebaut:** `shadow_volume_receives()` nimmt Spielfigur und Fahrzeug aus. `HH_SHADOW_RIDER_OLD=1` = alt. **Danach:** (25; 26; 27), gleich dem Original.
 - **Falle:** Mein Baufilter suchte nur nach „error“, die Meldungen sind deutsch; ein fehlgeschlagener Bau blieb unbemerkt. Jetzt `.claude/work/bau.sh` (prüft den Rückgabewert).
+
+## (2000) Leuchtflächen an Figuren und Fahrzeugen: volle Größe, aufrecht
+
+- **Gefunden** am Motorradstand: Der Schein des Bremslichts stand im Port auf dem Kopf (Rotschwerpunkt y 475,0 statt 481,1).
+- **ROM** `FUN_8c0c3fa4`: Der Größenfaktor M[0] aus (1757) wirkt nur bei `G_8c24000c != 0` (0x8c0c415a). Gesetzt wird das Kennzeichen allein von den zwei Partikelzeichnern (0x8c0cb682, 0x8c0cba44) um ihren Aufruf herum; in allen acht Spielständen steht es auf 0. Sonst gilt Ecke = Mitte + (x, y).
+- **Gebaut:** `aob_sprite_matrix()`, `HH_SPRITE_M0=1` = alt. **Danach:** Schwerpunkt 480,2, Verteilung wie im Original.
+- **Folge für Adam1 bis Adam3 und den Gladiator:** Ihre Leuchtflächen schrumpften je nach Knochenlage (Faktor oft unter 0,3) und waren kaum zu sehen; jetzt umgibt sie ein gleichmäßiger Schimmer. Im Bild geprüft an Adam1 (Disc 2, Index 59, `HH_FMV=0`), nicht mit dem Original verglichen.
+- **Referenzbilder:** villa, lab, gs_fog gleich; tunnel nur am Rücklicht verschieden. Regression 12, 20, 51, Disc 2 63 ohne Fehler.

@@ -494,3 +494,7 @@ Zu Fuß: Jack ist in jedem Level gleich warm und hell beleuchtet. Auf dem Motorr
 ## Horizont in den Freiluftleveln (todo (1998)) -- offen
 
 Motorradlevel (51, 54) und Tankstelle (12): Das Bild am Horizont war um 180° verdreht. Mit Flycast in dieselbe Richtung schauen und vergleichen, auch beim Drehen.
+
+## Schimmer um Adam (todo (2000)) -- offen
+
+Disc 2, Index 59: Adam1 hat jetzt einen hellen Schimmer um den Körper. Stärke und Größe mit Flycast vergleichen.

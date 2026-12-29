@@ -730,7 +730,7 @@ static void pm_ring_slide_start(int col, int down)
 static void pm_ring_slide_tick(void)
 {
     static float acc = 0.0f;             /* je DC-Bild (30 Hz), wie pm_item_draw */
-    acc += kmyGetDeltaTime() * 30.0f;
+    acc += kmyGetDeltaTime() * video_step_rate();   /* (1997) */
     int st = (int)acc; if (st > 6) st = 6;
     acc -= (float)(int)acc;
     for (; st > 0; st--)
@@ -2555,7 +2555,7 @@ static void pm_item_preview_draw(float a)
     if (!g_prev_model) return;
     {   /* the moves are per DC frame (30 Hz) */
         static float acc = 0.0f;
-        acc += kmyGetDeltaTime() * 30.0f;
+        acc += kmyGetDeltaTime() * video_step_rate();   /* (1997) */
         int st = (int)acc; if (st > 4) st = 4;
         acc -= (float)(int)acc;
         for (int k = 0; k < st; k++) {
@@ -3111,7 +3111,7 @@ static void pm_item_draw(float a)
     }
     {   /* +1 per DC frame (30 Hz), not per drawn frame */
         static float acc = 0.0f;
-        acc += kmyGetDeltaTime() * 30.0f;
+        acc += kmyGetDeltaTime() * video_step_rate();   /* (1997) */
         int st = (int)acc; if (st > 4) st = 4;
         acc -= (float)(int)acc;
         g_item_reveal += st;

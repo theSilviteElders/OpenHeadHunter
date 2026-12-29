@@ -3484,17 +3484,22 @@ static void asw_report_walk(const uint8_t *data, int file_size)
  *     f >= 0:  f                          (absolut, Dateiwert schon x100)
  *     f <  0:  -f * bezug * 0.01          (Bruchteil der Bezugsentfernung)
  *
- * `bezug` ist auf der DC 8000 (20000 in `S69_DN`, siehe FUN_8c04d58c). Die
+ * `bezug` ist auf der DC 20000 (8000 nur in `S69_DN`, siehe FUN_8c04d58c;
+ * (1998): hier stand es vertauscht). Die
  * Schleife nimmt die erste Stufe, deren Schwelle groesser als die Tiefe ist.
  *
  * Der Port hat keine Bild-fuer-Bild-Auswahl; diese Funktion ist der fertige
  * Kern dafuer und wird bisher nur von `scene_preview` benutzt. Rueckgabe:
  * Zahl der ausgeblendeten Objekte, oder -1 wenn es keine LOD-Gruppen gibt. */
+static int g_docks_night;     /* E4_DOCKS_NIGHT.ASW is loaded: the level S69_DN */
+/* (1998) G_8c23fcc0, FUN_8c04d58c: 8000 in S69_DN, else 20000 (five savestates) */
+static float asw_draw_distance(void) { return g_docks_night ? 8000.0f : 20000.0f; }
+
 int asw_lod_select_by_depth(const float eye[3], const float fwd[3], float reference)
 {
     ObjectManager *mgr = objman_get_global();
     if (!mgr || g_lodm_count == 0) return -1;
-    if (!(reference > 0.0f)) reference = 8000.0f;
+    if (!(reference > 0.0f)) reference = asw_draw_distance();
 
     int hidden = 0;
     int pick[8] = {0};
@@ -3721,6 +3726,7 @@ int asw_load(const char *path, ObjectManager *mgr)
     }
 
     asw_clear_lights();
+    g_docks_night = strstr(path, "DOCKS_NIGHT") || strstr(path, "Docks_Night") || strstr(path, "docks_night");
 
     int offset = 0;
     int objects_created = 0;
@@ -5643,7 +5649,7 @@ static void render_backdrop_geometry(void)
     const float REF_W  = 512.0f;   /* 0x8c02e658 */
     const float REF_H  = 384.0f;   /* 0x8c02e65c */
     const float SCREENS_PER_TURN = 6.0f;  /* 0x8c02e648 */
-    const float BACKDROP_W = 8000.0f;     /* 0x8c04d5f8 */
+    const float BACKDROP_W = getenv("HH_BACKDROP_8000") ? 8000.0f : asw_draw_distance();     /* (1998) */
 
     /* The ROM reads the three camera-instance rotation floats at +0x90/94/98
      * directly. The port's Camera keeps yaw/pitch as separate state that not
@@ -5681,9 +5687,21 @@ static void render_backdrop_geometry(void)
      * Panorama 100 px nach links.  HH_BACKDROP_DIR_OLD=1 = alt. */
     static int bdo = -1;
     if (bdo < 0) { const char *e = getenv("HH_BACKDROP_DIR_OLD"); bdo = (e && e[0] == '1'); }
-    int ioff   = bdo ? (int)(ppr * (TWO_PI - yaw)) : (int)(ppr * (TWO_PI + yaw));
+    /* (1998) cam+0x94 is atan2(x, z), and the offset ppr * (2pi - that); with
+     * the yaw taken here from -z that is pi + yaw.  Two savestates: strip at
+     * 2890 for cam+0x94 = 1.5532, at 3173 for 1.0898, both to the pixel.
+     * (1422) had the sense right but stood half a turn off.
+     * HH_BACKDROP_HALF_OLD=1 = that. */
+    static int half = -1;
+    if (half < 0) { const char *e = getenv("HH_BACKDROP_HALF_OLD"); half = (e && e[0] == '1'); }
+    int ioff   = bdo ? (int)(ppr * (TWO_PI - yaw)) : (int)(ppr * ((half ? TWO_PI : PI) + yaw));
     if (istrip <= 0) return;
     float hoff = (float)(ioff % istrip);
+    if (getenv("HH_BACKDROP_TRACE")) {
+        static int n = 0;
+        if (n++ % 50 == 0) fprintf(stderr, "[backdrop] Gier %.4f Neigung %.4f Rolle %.3f Versatz %.0f von %.0f (Blick %.3f %.3f %.3f)\n",
+                                   yaw, pitch, roll, hoff, strip_w, fx, fy, fz);
+    }
 
     float focal = ((float)win_h * 0.5f) * cam->proj[5];   /* (1697) = 1/tan(fov_y/2), auch unter einer Szenenbrennweite */
     float voff  = sinf(pitch) * (BACKDROP_W * focal) / (BACKDROP_W + focal);

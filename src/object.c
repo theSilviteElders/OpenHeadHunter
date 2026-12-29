@@ -456,7 +456,14 @@ int obj_update_anim(GameObject *obj, float dt)
             hero_gait_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1849) */
             hero_aim_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
             asb_enemy_pose_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (1101) */
-            head_look_bone_rotation(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
+            {   /* (1997) riding, slot 6 is the bike pose and nothing else: equal to
+                 * the .AIA to 0.000 in the savestate, the bike tick
+                 * 0x8c0f8a74 writes every slot. HH_BIKE_HEAD_LOOK=1 = alt. */
+                static int bh = -1;
+                if (bh < 0) { const char *e = getenv("HH_BIKE_HEAD_LOOK"); bh = e && e[0] == '1'; }
+                if (bh || !bike_ridden_by(obj))
+                    head_look_bone_rotation(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);
+            }
             {   /* HH_HERO_BONE_TRACE=<deg>: hero bones that turn more than that between two drawn frames */
                 static float lim = -1.0f, lq[32][4]; static unsigned lf[32];
                 if (lim < 0.0f) { const char *e = getenv("HH_HERO_BONE_TRACE"); lim = e ? (float)atof(e) : 0.0f; }

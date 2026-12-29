@@ -490,3 +490,7 @@ Tankstelle (12), brennendes Auto: Er sitzt jetzt am Steuer.
 ## Statusseite im Pausenmenü (todo (1995), (1996)) -- offen
 
 Zu Fuß: Jack ist in jedem Level gleich warm und hell beleuchtet. Auf dem Motorrad: Sitzhaltung in der Vorschau ansehen.
+
+## Horizont in den Freiluftleveln (todo (1998)) -- offen
+
+Motorradlevel (51, 54) und Tankstelle (12): Das Bild am Horizont war um 180° verdreht. Mit Flycast in dieselbe Richtung schauen und vergleichen, auch beim Drehen.

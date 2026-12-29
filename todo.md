@@ -74236,6 +74236,8 @@ Regression 11/15/27: err=0.
 
 ## (1422) Hintergrundpanorama (.ABD) lief gegen die Welt
 
+> **Ergänzt in (1998):** Die Drehrichtung stimmte danach, das Panorama stand aber noch um 180° verdreht.
+
 **Live gemeldet:** „Das Hintergrundbild rotiert mit.“
 
 **Gemessen** (`HH_CAM_AT` mit festem Auge, Blick um 10° gedreht, S14_AP_OUT): Die Palme (Welt) wanderte 70 px nach rechts, die Häuser im Panorama 100 px nach links. Der Waagrechtversatz `ppr * (2π − yaw)` stammt aus der Zeit vor der Entspiegelung (661).
@@ -82091,7 +82093,7 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen:** Hüfte im Stand (23223; 607) in beiden, Kopfhöhe im Bild gleich. In der Kurve wandert das Becken 18 Einheiten nach innen, die Hände bleiben an den Griffen; vorher blieb das Becken mittig und die Hände griffen daneben.
 - **Schalter:** `HH_BIKE_SEAT_NODE=1` = Stand (1421), `HH_BIKE_SEAT_OLD=1` = ganz ohne Versatz.
 - **Regression:** 51, 45 (60 Hz), 12, Disc 2 63 mit `HH_FUZZ`.
-- **Bildwinkel:** In vier Szenen mit der normalen Verfolgerkamera (Tankstelle zweimal, Garage, Stadt) liegen Original und Port mit 51,28° waagrecht deckungsgleich.
+- **Bildwinkel:** In vier Szenen mit der normalen Verfolgerkamera (Tankstelle zweimal, Garage, Stadt) liegen Original und Port mit 51,28° **senkrecht** deckungsgleich. Das ist Brennweite 500 bei 640×480; sie steht in allen Spielständen mit normaler Kamera (`Kamera+0x124`, 0x8c23fcb0).
 
 ### Kein Portfehler, sondern Flycast
 
@@ -82106,3 +82108,15 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (Hauttöne im Rahmen, Sewers): Original (103; 62; 46), alt (52; 32; 25), neu (136; 85; 64). Heller als das Original wegen des Outfits: `Normal_Body` streut 1,5, das `HalfAction_Body` des Spielstands 0,5 (siehe (1994)); Drehung nicht gleich.
 - **Vorschau auf dem Motorrad** nach (1995) aufgenommen (Level 52, `HH_BIKE_TEST=1 HH_BIKE_HOLD=1`): Beide Hände umfassen die Griffe, vorher schwebten sie darüber.
 - **Testschalter:** `HH_PAUSEMENU_FORCE=<Bild>` öffnet erst ab diesem Bild (1 = sofort) und zeigt jetzt auch das Motorrad.
+
+## (1997) Motorrad: Kopf folgt der Fahrpose; Anzeigen zählen bei 50 Hz im Takt des Originals
+
+- **Kopf:** Auf dem Motorrad lief der Blick des Fußgängers weiter, Jack sah im Stand zur Seite. Im Spielstand ist Platz 6 auf 0,000 gleich der Fahrpose, der Motorradtakt 0x8c0f8a74 schreibt alle Plätze. `HH_BIKE_HEAD_LOOK=1` = alt.
+- **Takte ohne Zeitkorrektur** im ROM, also 25 statt 30 je Sekunde bei 50 Hz: Radarstrahl (0,05 je Bild, 0x8c0b3296), Pulsieren der Kontakte, Störung und deren Textur (±0,01, 0x8c0b358a), im Pausenmenü Aufdecken der Gegenstände, Gegenstandsvorschau und Ringschieben. Die drehende Jack-Vorschau trägt die Korrektur (0x8c087604) und bleibt bei 30. `HH_STEP30_OLD=1` = alt.
+
+## (1998) Hintergrundpanorama stand in allen Freiluftleveln um 180° verdreht
+
+- **Gefunden** am Motorradstand (S21_FA): Original mit Skyline und Masten, Port an derselben Stelle Strand mit Palmen.
+- **ROM** `FUN_8c02eaac`: Versatz = ppr · (2π − Kamera+0x94), und Kamera+0x94 = atan2(x, z). Der Port nimmt die Gier von −z und rechnete 2π + Gier; richtig ist π + Gier. Nachgerechnet an zwei Ständen: 2890 bei 1,5532 und 3174 bei 1,0898, beide auf den Bildpunkt. `HH_BACKDROP_HALF_OLD=1` = alt.
+- **Höhe:** Der Tiefenwert 0x8c23fcc0 ist 20000 und nur in S69_DN 8000 (`FUN_8c04d58c`); der Port hatte es vertauscht (auch in der Notiz zu (433)). Folge: Horizont bei geneigter Kamera einige Bildpunkte zu tief. `HH_BACKDROP_8000=1` = alt.
+- **Regression:** 12, 51, Disc 2 63 mit `HH_FUZZ`.

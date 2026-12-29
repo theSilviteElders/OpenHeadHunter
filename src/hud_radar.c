@@ -1,5 +1,6 @@
 /* hud_radar.c — see hud_radar.h. */
 
+#include "video_mode.h"
 #include "hud_radar.h"
 #include "hud_space.h"
 #include "config.h"
@@ -1056,8 +1057,10 @@ void hud_radar_draw(void)
      *
      * Scaled by dt so the rate survives a changed max_fps: the DC ran at 30,
      * which is also this port's default cap, so `dt * 30` is 1.0 in the
-     * matching case and the constant transfers unchanged. */
-    g_sweep += 0.05f * (kmyGetDeltaTime() * 30.0f);
+     * matching case and the constant transfers unchanged.
+     * (1997) added raw once a drawn DC frame, so 25 a second at 50 Hz; same
+     * for the contact pulse, the jam fade and its texture steps. */
+    g_sweep += 0.05f * (kmyGetDeltaTime() * video_step_rate());
     while (g_sweep > 6.283185482f) g_sweep -= 6.283185482f;
 
     /* (1160) The DC's radar is CAMERA-up, not hero-up: the floor plan and
@@ -1173,7 +1176,7 @@ void hud_radar_draw(void)
         static int ra = -1;
         if (ra < 0) { const char *e = getenv("HH_RADAR_BLIP_ALPHA_OLD"); ra = !(e && e[0] == '1'); }
         s_rom_alpha = ra;
-        s_pulse_c += kmyGetDeltaTime() * 30.0f;
+        s_pulse_c += kmyGetDeltaTime() * video_step_rate();
         while (s_pulse_c > 21.0f) s_pulse_c -= 21.0f;
         float c = floorf(s_pulse_c);
         s_pulse = c < 10.0f ? c / 10.0f : 1.0f - (c - 10.0f) / 10.0f;
@@ -1416,7 +1419,7 @@ void hud_radar_draw(void)
             if (glob < 0) { const char *e = getenv("HH_RADAR_PULSE_GLOBAL"); glob = (e && e[0] == '1'); }
             if (use_pool && !glob && g_blips[i].handle >= 0) {
                 RadarBlip *wb = &g_blips[i];
-                wb->pulse_acc += kmyGetDeltaTime() * 30.0f;
+                wb->pulse_acc += kmyGetDeltaTime() * video_step_rate();
                 while (wb->pulse_acc >= 1.0f) { wb->pulse_acc -= 1.0f; if (++wb->pulse > 20) wb->pulse = 0; }
                 float c = (float)wb->pulse;
                 pf = c < 10.0f ? c / 10.0f : 1.0f - (c - 10.0f) / 10.0f;
@@ -1570,7 +1573,7 @@ void hud_radar_draw(void)
      * (0x8c0b3644), then the text overlay (0x8c0b3692) -- so the text
      * draws over the static, not under it. See g_jam's header for the
      * ground truth; the arithmetic below is that condition verbatim. */
-    float dcf = kmyGetDeltaTime() * 30.0f;   /* elapsed DC frames, see g_sweep */
+    float dcf = kmyGetDeltaTime() * video_step_rate();   /* elapsed DC frames, see g_sweep */
     if (g_alert == 3 && !g_jam_suppress) g_jam -= 0.01f * dcf;
     else                                 g_jam += 0.01f * dcf;
     if (g_jam < 0.0f) g_jam = 0.0f;

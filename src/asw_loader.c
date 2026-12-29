@@ -5664,7 +5664,7 @@ static void render_backdrop_geometry(void)
 
     float yaw   = atan2f(fx, -fz);
     float pitch = asinf(fy < -1.0f ? -1.0f : (fy > 1.0f ? 1.0f : fy));
-    float roll  = cam->roll;
+    float roll  = -cam->roll;                /* cam->roll = cam+0x98 since (2001) */
 
     /* The ROM's gimbal fix-up, verbatim. */
     if (pitch >  PI * 0.5f) { pitch =  PI - pitch; roll += PI; }

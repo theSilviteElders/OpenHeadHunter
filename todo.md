@@ -82137,3 +82137,12 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `aob_sprite_matrix()`, `HH_SPRITE_M0=1` = alt. **Danach:** Schwerpunkt 480,2, Verteilung wie im Original.
 - **Folge für Adam1 bis Adam3 und den Gladiator:** Ihre Leuchtflächen schrumpften je nach Knochenlage (Faktor oft unter 0,3) und waren kaum zu sehen; jetzt umgibt sie ein gleichmäßiger Schimmer. Im Bild geprüft an Adam1 (Disc 2, Index 59, `HH_FMV=0`), nicht mit dem Original verglichen.
 - **Referenzbilder:** villa, lab, gs_fog gleich; tunnel nur am Rücklicht verschieden. Regression 12, 20, 51, Disc 2 63 ohne Fehler.
+
+## (2001) Kameras standen gerade: der Rollwinkel fehlte beim Zeichnen
+
+- **Gefunden** am Ladenstand (S22_GS, Kamera 13): Bild 2,6° verdreht. `camera_script.c` führte den Winkel richtig mit, `game_main.c` setzte ihn aber auf einen Blickpunkt um und ließ ihn fallen. In `cani_loader.c` war er bewusst weggelassen („überall fast null“).
+- **Umfang:** 435 von 737 `CAMS`-Einträgen haben mehr als 0,3°, meist 1 bis 9°, einzelne 20 bis 180° (E2_HQ_4, E4_LAB_ZWEIGBERS_OFFICE, BOMB_SEWER_5). Dazu 10 von 64 Kamerafahrten, bis 7,2° in CAM_102_SHOP.
+- **ROM:** `Kamera+0x98` = −f3 aus der AGD (0x8c033244), bei Fahrten −rot[0] (0x8c037bee). Matrixzeile „oben“ = oben₀ · cos r − rechts₀ · sin r. Verfolgende Kameras (Typ 2, 7) setzen ihn auf 0 (0x8c035800), wie im Port.
+- **Gebaut:** `camera_set_roll()` in `sdk/impl/camera.c`, gerufen aus Spielschleife und Kamerafahrt. Panorama nimmt −`cam->roll` (`FUN_8c02eaac`). `HH_CAM_ROLL=0` = alt.
+- **Gemessen:** Laden mit der eigenen Kamera des Ports deckungsgleich mit dem Original, Bildwinkel 74° bestätigt.
+- **Regression:** 12, 15, 27, 51, Disc 2 59 und 63 ohne Fehler.

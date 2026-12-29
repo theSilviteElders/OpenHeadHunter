@@ -72,6 +72,25 @@ int camera_set_type(Camera *cam, int type)
     return 0;
 }
 
+/* (2001) The camera matrix in a savestate (S22_GS shop, cam+0x98 = -0.0451)
+ * has the up row up0 * cos r - right0 * sin r, with right0 = (cos yaw, 0,
+ * -sin yaw) and up0 = dir x right0. */
+void camera_set_roll(Camera *cam, float roll, const float dir[3])
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("HH_CAM_ROLL"); on = !(e && e[0] == '0'); }
+    float h = sqrtf(dir[0] * dir[0] + dir[2] * dir[2]), l = sqrtf(h * h + dir[1] * dir[1]);
+    cam->up[0] = 0.0f; cam->up[1] = 1.0f; cam->up[2] = 0.0f;
+    if (!on) return;
+    cam->roll = roll;
+    if (roll == 0.0f || h < 1e-5f || l < 1e-5f) return;
+    float f[3] = { dir[0] / l, dir[1] / l, dir[2] / l };
+    float r[3] = { dir[2] / h, 0.0f, -dir[0] / h };
+    float u[3] = { f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0] };
+    float c = cosf(roll), s = sinf(roll);
+    for (int i = 0; i < 3; i++) cam->up[i] = u[i] * c - r[i] * s;
+}
+
 void camera_look_at(Camera *cam, const float pos[3], const float target[3], const float up[3])
 {
     memcpy(cam->pos,    pos,    3 * sizeof(float));

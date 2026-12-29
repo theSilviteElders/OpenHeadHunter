@@ -3784,6 +3784,7 @@ static int level_scene_tick(float dt)
                     g_cam.distance = D;
                     g_cam.yaw = rot[1] + 3.14159265f;
                     g_cam.pitch = rot[0];
+                    camera_set_roll(&g_cam, rot[2], d);      /* (2001) */
                     if (fov_y_saved < 0.0f) fov_y_saved = g_cam.fov_y;
                     /* (1706) as in the cutscenes (1699): the angle is for the middle
                      * 4:3 area, a wider window sees more at the sides.
@@ -3798,6 +3799,8 @@ static int level_scene_tick(float dt)
                         camera_set_perspective(&g_cam, fy, g_cam.aspect, g_cam.near_clip, g_cam.far_clip);
                     }
                 } else {
+                    static const float fwd[3] = { 0.0f, 0.0f, 1.0f };
+                    camera_set_roll(&g_cam, 0.0f, fwd);
                     camera_script_note_eye(g_cam.pos);       /* the chase eye: a glide starts here */
                 }
                 if (!sv && !camera_script_active() && fov_y_saved > 0.0f) {

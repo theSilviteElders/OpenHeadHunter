@@ -498,3 +498,7 @@ Motorradlevel (51, 54) und Tankstelle (12): Das Bild am Horizont war um 180° ve
 ## Schimmer um Adam (todo (2000)) -- offen
 
 Disc 2, Index 59: Adam1 hat jetzt einen hellen Schimmer um den Körper. Stärke und Größe mit Flycast vergleichen.
+
+## Geneigte Kameras (todo (2001)) -- offen
+
+Über die Hälfte der festen Kameras war leicht schief gestellt gemeint und stand im Port gerade. Beim Spielen auf Stellen achten, die jetzt unerwartet schräg wirken, besonders HQ (15, 27) und Labor (Disc 2).

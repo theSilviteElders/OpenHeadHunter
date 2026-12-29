@@ -81953,6 +81953,12 @@ Punkt 4 (Tod) ist (1858).
 - **Dazu Adam 3:** Sein Treffer liegt bei Bild 13·G (0x8c0dffe2), bei 50 Hz also 11. In (1975) übersehen. Nicht einzeln gemessen.
 - **Gemessen** (Index 29): Halt 3,00 s (alt 3,60), Reaktion 0,32 s (alt 0,40). 60 Hz unverändert 3,00 s.
 - **Am Original bestätigt** (`.claude/work/wartezeit.py`, Flycast-Stände des Nutzers): `Do_Nothing` steht in vier 50-Hz-Ständen mit 75 Takten im Speicher, also 90·G.
-- **Offen:**
-  - In der Deckung zählt der Port vor dem Warten noch 30 Takte „Reload“. Nach (1534) ist Reload im ROM sofort fertig; nicht untersucht.
-  - Die Laufgrenzen von Go_To, Get_To, Go_Dir und Take_Step (0x8c0e0380..0x8c0e065c) tragen im ROM ebenfalls G, im Port nicht geprüft.
+- Zwei offene Punkte daraus stehen erledigt in (1983).
+
+## (1983) Deckung: Nachladen sofort und mit vollem Magazin; Laufgrenze mal G
+
+- **ROM:** Die Deckungsabläufe legen `Wait` und danach `Reload` auf den Stapel (0x8c064094/0x8c06409e, 0x8c063d26/0x8c063d30). `Reload` läuft also zuerst, füllt das Magazin und ist sofort fertig (`FUN_8c0ddfdc`, (1534)).
+- **Port vorher:** 30 Takte Pause vor dem Warten, das Magazin blieb wie es war. `HH_AP_RELOAD_OLD=1` = alt.
+- **Laufgrenze** von `Go_To`/`Get_To` aus dem Profil (0x8c0e0380, 0x8c0e0494): jetzt mal G, über `asb_sub_ticks()`.
+- **Gemessen** (Index 29, `HH_AP_ALWAYS=2`): Nach dem Hocken Magazin 8, dann 42/43 Takte Warten. Vom ersten zum zweiten Hocken 175 Takte, alt 205. Die Laufgrenze ist nicht einzeln gemessen.
+- Regression 15/28 ohne Fehlermeldung.

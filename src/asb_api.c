@@ -15006,7 +15006,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
                               na >= 6 ? (float)a[5] : 0.0f, na >= 4 ? (float)a[3] : 0.0f);
             /* (962) Satz +0x30 = Arg 4: ueber der Grenze ist das Teilziel
              * ERLEDIGT (0x8c05a636 / 0x8c05a6d4) -- 999/9999/99999999 */
-            e->walk_limit = (na >= 5 && a[4] > 0) ? a[4] : 0;
+            e->walk_limit = (na >= 5 && a[4] > 0) ? asb_sub_ticks((float)a[4]) : 0;   /* (1983) 0x8c0e0380, 0x8c0e0494 */
         }
         return -1;
     case 0x02:                                 /* Turn Towards (x, y, z) */
@@ -16152,6 +16152,20 @@ static void asb_enemy_ap_decide(int i, AsbEnemySpawn *e, GameObject *o, GameObje
  * 5 Takte); die 20 hier stammten aus der alten Dauer von Fall 0x05.  Der
  * Anlauf FUN_8c063aac reiht FIRE_FOREVER ein (kein eigenes Fire) -- also
  * dessen Takt statt ENEMY_FIRE_PERIOD.  HH_AP_FIRE_OLD=1 = alt. */
+/* (1983) The cover behaviours push Wait, then Reload (0x8c064094, 0x8c06409e;
+ * 0x8c063d26, 0x8c063d30): last in, first out, so the Reload runs first, and it
+ * fills the magazine at once ((1534), FUN_8c0ddfdc).  The port waited 30 ticks
+ * for it and filled nothing.  HH_AP_RELOAD_OLD=1 = alt. */
+static int asb_ap_reload(AsbEnemySpawn *e)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_AP_RELOAD_OLD"); old = v && v[0] == '1'; }
+    if (old) return 30;
+    e->ammo = asb_enemy_magazine(e); e->mag_drawn = 1;
+    if (getenv("HH_AP_TRACE")) fprintf(stderr, "[ap] Reload in der Deckung: Magazin %d (Takt %u)\n", e->ammo, s_tick30);
+    return 0;
+}
+
 static int asb_ap_fire_old(void)
 {
     static int old = -1;
@@ -16331,7 +16345,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         if (--e->ap_shots > 0) return;
         if (e->ap_step == 11) {
             if (e->ap_kind == 1) asb_enemy_ap_crouch(e, o, 1);
-            e->ap_ticks = 30 + asb_sub_ticks((float)(40 + dc_rand_range(0, 30)));             /* Reload, Wait(40..70) */
+            e->ap_ticks = asb_ap_reload(e) + asb_sub_ticks((float)(40 + dc_rand_range(0, 30)));             /* Reload, Wait(40..70) */
             e->ap_step = 12;
         } else e->ap_step = 22;
         return;
@@ -16348,7 +16362,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
             e->ap_step = 21; e->ap_fire_cd = 0;
             if (asb_enemy_ap_try_throw(i, e, o, pl, 2)) { e->ap_ticks = 0; e->ap_next = 22; e->ap_step = 50; }
         }
-        else { e->ap_ticks = 30 + asb_sub_ticks((float)(20 + dc_rand_range(0, 50))); e->ap_step = 23; }   /* Reload, Wait(20..70) */
+        else { e->ap_ticks = asb_ap_reload(e) + asb_sub_ticks((float)(20 + dc_rand_range(0, 50))); e->ap_step = 23; }   /* Reload, Wait(20..70) */
         return;
     }
     /* (957) Verhalten 4/8/16/32 = FUN_8c063cbc(e, a, b), LIFO eingereiht:
@@ -16389,7 +16403,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         } else {
             int a = (e->ap_kind == 4 || e->ap_kind == 8);
             asb_enemy_ap_crouch(e, o, !a);
-            e->ap_ticks = 30 + asb_sub_ticks(e->ap_next == 42 ? 50 + dc_rand_range(0, 20)     /* nach dem Wurf Wait(50..70) */
+            e->ap_ticks = asb_ap_reload(e) + asb_sub_ticks(e->ap_next == 42 ? 50 + dc_rand_range(0, 20)     /* nach dem Wurf Wait(50..70) */
                                                  : 40 + dc_rand_range(0, 30));   /* Reload, Wait(40..70) */
             e->ap_step = 12;
         }
@@ -16413,7 +16427,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         if (e->ap_ticks > 0) return;
         if (e->ap_next == 51) {                              /* Typ 1: senken, hocken, Reload, Wait 50..70 */
             if (e->ap_kind == 1) asb_enemy_ap_crouch(e, o, 1);
-            e->ap_ticks = 30 + asb_sub_ticks((float)(50 + dc_rand_range(0, 20)));
+            e->ap_ticks = asb_ap_reload(e) + asb_sub_ticks((float)(50 + dc_rand_range(0, 20)));
             e->ap_step = 12;
         } else e->ap_step = e->ap_next;
         return;

@@ -467,6 +467,24 @@ void hh_light_set_cell(const float p[3])
     s_cell_on = 1;
 }
 
+#define HH_OWN_SUN (-3)              /* its place in s_cand and s_sun_pick: no level light has it */
+void hh_light_bind_own_sun(const float dir[3], const float colour[3])
+{
+    if (s_cand_count < 0) return;
+    if (!s_cand_count || s_cand[0] != HH_OWN_SUN) {
+        if (s_cand_count >= HH_MAX_CANDIDATES) s_cand_count = HH_MAX_CANDIDATES - 1;
+        memmove(s_cand + 1, s_cand, (size_t)s_cand_count * sizeof(s_cand[0]));
+        memmove(s_cand_light + 1, s_cand_light, (size_t)s_cand_count * sizeof(s_cand_light[0]));
+        s_cand_count++;
+    }
+    AswLight *l = &s_cand_light[0];
+    memset(l, 0, sizeof *l);
+    l->type = ASW_LIGHT_SUN; l->intensity = 1.0f; l->reg = -1;
+    memcpy(l->dir, dir, sizeof l->dir); memcpy(l->colour, colour, sizeof l->colour);
+    s_cand[0] = HH_OWN_SUN;
+    s_sun_pick = HH_OWN_SUN; s_sun_current = 1.0f; s_sun_current_on = 1;
+}
+
 void hh_light_begin_object(const float bounds[4])
 {
     s_cell_on = 0;

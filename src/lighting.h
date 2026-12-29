@@ -91,6 +91,9 @@ void hh_light_set_origin(const float origin[3]);
 /* (1994) offer only the lights of the room cell at p (obj+0x1ac), after
  * hh_light_begin_object. p = the object's origin in the world. */
 void hh_light_set_cell(const float p[3]);
+/* (1996) the model now being drawn is bound to this sun instead of a level
+ * sun; call after hh_light_begin_model, it lasts until the next one. */
+void hh_light_bind_own_sun(const float dir[3], const float colour[3]);
 void hh_light_end_object(void);
 void hh_light_print_active(const float at[3]);   /* HH_LIGHT_ORIGIN_TRACE */
 void hh_light_candidate_stats(long *objects, long *offered, long *total);

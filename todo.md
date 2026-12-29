@@ -78165,6 +78165,8 @@ FUN_8c08529c überschreibt bei jedem Aufruf unbedingt, direkt nach der Nullprüf
 
 ## (1658) STAT-Vorschau in Wolfpack HQ F1: Original und Port hell; die schwarze Vorschau aus (1645) war S48_HQ_2
 
+> **Berichtigt in (1996):** 0x8c2444b4 ist kein Levellicht, sondern das feste Licht des Pausenmenüs; die Bindung wechselt mit dem Öffnen des Menüs, nicht mit dem Ort.
+
 Gemeinsame Flycast-Sitzung 2026-12-11.
 - **Original** (Bild `Flycast-2026-12-11 18-06-12.png`, Ortsname „Wolfpack HQ F1“): Jack in der STAT-Vorschau hell beleuchtet. Der Nutzer hat sich zusätzlich in den Schatten gestellt; die Vorschau blieb hell.
 - **Speicher des Originals:** DAT_8c151cb4 = 2 benannte Lichter, beide Typ 3 (Sonne).
@@ -82095,3 +82097,11 @@ Punkt 4 (Tod) ist (1858).
 
 - Schatten auf **durchscheinenden** Flächen (gelber Fahrbahnstreifen) fehlen in Flycast mit Renderer 4 (Vulkan ohne Pixelsortierung). Das ROM verlangt sie über `UA_OPMOD_AS_TRMOD` ((1455)).
 - **Mipmaps:** Flycast nimmt eine feinere Stufe (Lüftungsgitter der Garage). Laut Hardware-Doku wird der D-Wert mit der Einstellung multipliziert, 1,0 ändert also nichts; so rechnet der Port.
+
+## (1996) Pausenmenü: Jack in der Statusseite steht im eigenen Licht des Menüs
+
+- **Gefunden** am Flycast-Stand `_4` (Sewers, Statusseite): Jack im Original warm und hell, im Port fast schwarz.
+- **ROM:** Der Menüaufbau schreibt einen festen Lichtsatz nach 0x8c2444b4 (0x8c0849fc..0x8c084a56: Sonne, Richtung (−0,439; −0,862; 0,253), Farbe (1; 0,988; 0,922)). Beim Öffnen wird `obj+0x1b0` des Helden darauf gesetzt (0x8c08a7c4), der alte Satz vorher gesichert. Das Motorrad behält seine Sonne. In allen vier Menüständen (Tankstelle zweimal, Sewers, Fortune Hill) steht dieser Zeiger, in den Spielständen nicht.
+- **Gebaut:** `hh_light_bind_own_sun()` in `lighting.c`, Aufruf in der Heldenvorschau. `HH_PM_MENU_SUN_OLD=1` = Levelsonne.
+- **Gemessen** (Hauttöne im Rahmen, Sewers): Original (103; 62; 46), alt (52; 32; 25), neu (136; 85; 64). Heller als das Original wegen des Outfits: `Normal_Body` streut 1,5, das `HalfAction_Body` des Spielstands 0,5 (siehe (1994)); Drehung nicht gleich.
+- **Offen:** Vorschau auf dem Motorrad nach (1995) nicht neu aufgenommen; `HH_PAUSEMENU_FORCE` öffnet das Menü schon vor dem Aufsitzen.

@@ -486,3 +486,7 @@ Mall-Garage (19), Kanalisation (20): Figuren nehmen keine Farbe mehr von Lampen 
 ## Toter Informant im Auto (todo (1992)) -- offen
 
 Tankstelle (12), brennendes Auto: Er sitzt jetzt am Steuer.
+
+## Statusseite im Pausenmenü (todo (1995), (1996)) -- offen
+
+Zu Fuß: Jack ist in jedem Level gleich warm und hell beleuchtet. Auf dem Motorrad: Sitzhaltung in der Vorschau ansehen.

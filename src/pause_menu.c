@@ -2988,7 +2988,16 @@ static void pm_hero_preview_draw(float a)
             float at[3] = { hero->pos[0], hero->pos[1] + hero_hip_height(), hero->pos[2] };
             hh_light_set_cell(at);
         }
-        hh_light_begin_model(hero->aob_model); }
+        hh_light_begin_model(hero->aob_model);
+        /* (1996) opening the menu binds the hero -- not the bike -- to the
+         * menu's own light 0x8c2444b4 (0x8c0849fc..0x8c084a56, 0x8c08a7c4),
+         * the same warm white in every level.  HH_PM_MENU_SUN_OLD=1 = the
+         * level's sun. */
+        static int lvl = -1;
+        if (lvl < 0) { const char *e = getenv("HH_PM_MENU_SUN_OLD"); lvl = e && e[0] == '1'; }
+        static const float dir[3] = { -0.439f, -0.862f, 0.253f }, col[3] = { 1.0f, 0.988f, 0.922f };
+        if (!lvl) hh_light_bind_own_sun(dir, col);
+    }
     pm_hero_model(hero->aob_model, 1, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
     if (bk) {
         if (!pm_light_old()) hh_light_begin_model(bk->aob_model);

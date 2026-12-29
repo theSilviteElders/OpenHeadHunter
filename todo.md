@@ -82145,6 +82145,7 @@ Punkt 4 (Tod) ist (1858).
 - **ROM:** `Kamera+0x98` = −f3 aus der AGD (0x8c033244), bei Fahrten −rot[0] (0x8c037bee). Matrixzeile „oben“ = oben₀ · cos r − rechts₀ · sin r. Verfolgende Kameras (Typ 2, 7) setzen ihn auf 0 (0x8c035800), wie im Port.
 - **Gebaut:** `camera_set_roll()` in `sdk/impl/camera.c`, gerufen aus Spielschleife und Kamerafahrt. Gerechnet aus Neigung und Gier, nicht aus der Blickrichtung: E2_HQ_1, Kamera 122, blickt genau senkrecht nach unten und ist um 165° gerollt. Panorama nimmt −`cam->roll` (`FUN_8c02eaac`). `HH_CAM_ROLL=0` = alt.
 - **Gemessen:** Laden mit der eigenen Kamera des Ports deckungsgleich mit dem Original, Bildwinkel 74° bestätigt.
+- **E2_HQ_1, Kamera 122** (`HH_CAMSCRIPT_FORCE=200:122`): alt nur Himmel, weil Blick und „oben“ zusammenfielen; neu ist der Raum zu sehen.
 - **Regression:** 12, 15, 27, 51, Disc 2 59 und 63 ohne Fehler.
 
 ## (2002) Pausenmenü: Hintergrund, Leuchten und Zeichenfolge nach dem Original

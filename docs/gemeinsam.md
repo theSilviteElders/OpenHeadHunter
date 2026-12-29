@@ -509,6 +509,8 @@ Disc 2, Index 59: Adam1 hat jetzt einen hellen Schimmer um den Körper. Stärke 
 
 STAT ist mit dem Original abgeglichen. Für MAP, CASIO VM und ITEM je einen Spielstand mit geöffnetem Reiter in Flycast anlegen, dann lassen sich auch diese Seiten vergleichen. Außerdem Sonnenbrille oder Nachtsichtgerät aufsetzen: Feld „Objekt“ zeigt das Bild.
 
-## Portalsichtbarkeit (todo (2008)) -- offen
+## Portalsichtbarkeit (todo (2008)) -- in der Stadt (54) vom Nutzer bestätigt (2026-12-29)
 
 Beim Spielen auf Wände, Häuser oder Gegenstände achten, die plötzlich fehlen oder erst spät auftauchen, besonders an Türen und Straßenecken. Gegenprobe mit `HH_PORTAL_OLD=1`.
+
+## Motorrad streift Autos (todo (2009)) -- vom Nutzer bestätigt (2026-12-29)

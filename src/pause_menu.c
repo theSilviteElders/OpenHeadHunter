@@ -1571,11 +1571,10 @@ static void pause_menu_draw(void)
          * ammunition, or 94 the infinity sign when that is item 79.  All
          * four had no picture. */
         if (!pm_equip_old() && (i == 65 || i == 88 || i == 93 || i == 94)) {
-            int w = hero_weapon_current(), id = w > 0 ? hero_weapon_item(w) : 0;
+            int w = player_hp_shown_weapon(), id = w > 0 ? hero_weapon_item(w) : 0;
             if (id < 0) id = 0;
             if (i == 88)      id = hero_gear_goggles_set() ? 50 : hero_gear_shades() ? 90 : 0;
             else if (i != 65) id = id > 0 ? player_hp_ammo_item(id) : 0;
-            { static int n; if (getenv("HH_PM_WIDGET_DUMP") && n++ < 4) fprintf(stderr, "[pmequip] %d Waffe %d Gegenstand %d -> Bild %d\n", i, w, w > 0 ? hero_weapon_item(w) : 0, id); }
             if (id <= 0 || (i == 93 && id == 79) || (i == 94 && id != 79)) continue;
             if (i != 94) item_texa = id;
         }

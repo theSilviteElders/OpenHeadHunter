@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <GL/gl.h>
+#include "bike.h"
 #include "deck_boss.h"
 #include "player_hp.h"
 #include "hud_gauge.h"
@@ -215,6 +216,15 @@ static void rom_label(float ga)
  *   `IndicatorItem`, TEXA frame = the weapon's item, at (x-285, y-208).
  * All white at the gauge alpha. */
 static int ammo_item_of(int item);
+/* (2004) On the motorcycle ctx+0x1ac is 0 (both savestates), so neither the
+ * gauge nor the menu's column shows a weapon.  Only the display is masked,
+ * the port keeps the weapon for the next level.  HH_BIKE_WEAPON_HUD=1 = alt. */
+int player_hp_shown_weapon(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BIKE_WEAPON_HUD"); old = e && e[0] == '1'; }
+    return !old && bike_vehicle_handle() >= 0 ? 0 : hero_weapon_current();   /* bike_active() is 0 in the menu (mode 2) */
+}
 static const int k_ammo_of[][2] = { {2,79},{3,79},{4,80},{9,82},{8,81},{5,83},{12,79} };   /* 0x8c150dac */
 int player_hp_ammo_item(int item) { return ammo_item_of(item); }
 static int ammo_item_of(int item)
@@ -240,7 +250,7 @@ static void rom_ammo(float ga, float sx, float sy)
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     AT(sp_ah, x - 315.0f, y - 233.0f);
-    int w = hero_weapon_current();
+    int w = player_hp_shown_weapon();
     if (w <= 0) return;
     int item = hero_weapon_item(w);
     int size = hero_weapon_magazine_size(w);

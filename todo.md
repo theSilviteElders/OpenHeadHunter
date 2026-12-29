@@ -82247,3 +82247,11 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Port:** behält die Waffe für das nächste Level. RT ist Gas **und** Zieltaste, also schoss A bei jedem Druck während der Fahrt; auch Nachladen ging.
 - **Gebaut:** `rider_unarmed()` in `game_main.c` sperrt Zielen, Schießen und Nachladen, solange ein Fahrzeug gesetzt ist. `HH_BIKE_FIRE=1` = alt.
 - **Gemessen** (`HH_STICK=300:700:0:0:1 HH_FIRE_MASH=8`): 54 alt 44 Schüsse, neu 0; Kanalisation 20 zu Fuß 44 wie vorher; nach dem Wechsel 54 → SXX_MALL_SEWER schießt Jack wieder. 51 mit Zufallstasten ohne Schuss und ohne Fehler.
+
+## (2014) Jacks voller Granatenwurf: Granate flog 10 Bilder zu früh los
+
+- **Gemeldet** (Tankstelle, 12): Bei voller Stärke verlässt die Granate die Hand zu früh.
+- **ROM:** Ein Zähler `ctx+0x18c` für beide Wurfclips. Bei Bild 10 wechselt nur die Clipnummer 40 → 41 (0x8c107f68), 0x8c107f1c zeigt den neuen Clip ab demselben Bild. Loslassen bei 26·G.
+- **Port:** begann `THROW_LONG` bei Bild 0, der Loslasszähler lief weiter.
+- **Gebaut:** `hero_grenade.c` setzt den Clip auf den Zählerstand, ohne Überblendung. `HH_THROW_LONG_OLD=1` = alt.
+- **Gemessen** (27, `HH_KEYS=600:E:80`): Zähler 22 bei 50 Hz, Clip dabei alt Bild 14,2, neu 22,2; bei 60 Hz 26 und 26,0. Köder ebenso. Kurzer Wurf 17 und 17,5, unverändert.

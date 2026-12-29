@@ -463,7 +463,9 @@ Tankstelle in Flycast, die Zielschützen etwa 20 s ungestört schießen lassen (
 
 Die Granate verlässt die Hand jetzt später (kurz vor Ende der Wurfbewegung). Mit Flycast vergleichen, falls ein Gegner wirft.
 
-## Jacks Hände (todo (1989)) -- offen
+Jacks eigener voller Wurf (2014, 2026-12-29): Granate flog zu früh los, behoben; Bestätigung offen.
+
+## Jacks Hände (todo (1989)) -- an der Tankstelle (12) vom Nutzer bestätigt (2026-12-29)
 
 Die Hand umschließt jetzt die Waffe. Ansehen: mit gewechselten Waffen (MP5, Schrotflinte), ohne Waffe und beim Faustschlag.
 
@@ -483,7 +485,7 @@ Mit Kopfhörern: Eine Klangquelle im Bild suchen (Getränkeautomat an der Tankst
 
 Mall-Garage (19), Kanalisation (20): Figuren nehmen keine Farbe mehr von Lampen anderer Stockwerke oder Räume an. Achten auf plötzliche Helligkeitssprünge beim Gehen, und ob sie im Original an derselben Stelle sind.
 
-## Toter Informant im Auto (todo (1992)) -- offen
+## Toter Informant im Auto (todo (1992)) -- vom Nutzer bestätigt (2026-12-29)
 
 Tankstelle (12), brennendes Auto: Er sitzt jetzt am Steuer.
 

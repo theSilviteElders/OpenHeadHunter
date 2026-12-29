@@ -150,9 +150,17 @@ int hero_grenade_tick(GameObject *jack, int pressed, float dt)
         int t = frame;
         start_clip(jack, 2);
         s_t = (float)t / video_mark_rate();
+        /* (2014) one counter ctx+0x18c for both rows: 0x8c107f68 changes only the
+         * row, 0x8c107f1c goes on at the same frame, without a blend.  Started at
+         * 0 the arm was 10 frames late and the grenade left him while he still
+         * swung back.  HH_THROW_LONG_OLD=1 = alt. */
+        if (!getenv("HH_THROW_LONG_OLD") && s_kind == 2) { jack->anim_time = s_t; jack->blend_alpha = 1.0f; }
         fprintf(stderr, "[hgren] A gehalten bei Bild 10 -> THROW_LONG\n");
     }
-    if (!s_thrown && frame >= video_mark(k_throw[s_kind].release)) { s_thrown = 1; release(jack); }
+    if (!s_thrown && frame >= video_mark(k_throw[s_kind].release)) { s_thrown = 1;
+        fprintf(stderr, "[hgren] los: Zaehler %d, Clip %s bei Bild %.1f\n", frame, k_throw[s_kind].clip,
+                jack->anim_time * video_mark_rate());
+        release(jack); }
     int clip = find_clip(jack, k_throw[s_kind].clip);
     int frames = (clip >= 0) ? jack->anim->clips[clip].frame_count : 40;
     if (frame > frames - 4 || (clip >= 0 && jack->anim_clip != clip && s_thrown)) {   /* 0x8c108352 */

@@ -457,5 +457,4 @@ Tankstelle in Flycast, die Zielschützen etwa 20 s ungestört schießen lassen (
 
 ## Motorradkamera: neuer Abstand (todo (1986)) -- offen
 
-`./headhunter --ahf-index 51 --video-hz 50`: Bei hohem Tempo bleibt die Kamera weiter zurück als bisher. Mit Flycast vergleichen, auch Kurven, Bremsen und Losfahren.
-
+`./headhunter --ahf-index 51 --video-hz 50`: Bei hohem Tempo bleibt die Kamera weiter zurück als bisher. Mit Flycast vergleichen, auch Kurven, Bremsen und Losfahren. Danach dasselbe mit `HH_CAM_FOV=51.28` davor (Bildwinkel des Originals) und entscheiden, ob das die Vorgabe werden soll.

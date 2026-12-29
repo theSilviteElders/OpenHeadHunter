@@ -81994,3 +81994,5 @@ Punkt 4 (Tod) ist (1858).
 - **Offen:**
   - Im Stand am Levelanfang ist das Original näher dran (121 gegen 82 im Port bei 7 km/h). Vermutlich steht die Kamera dort noch von der Einstellung davor; nicht untersucht.
   - Zu Fuß nutzt der Port dieselbe Annahme (`CHASE_TARGET_LAG`, 0,05 je 60-Hz-Bild, 0x8c03807c). Dort fehlt eine Messung am Original, nicht geändert.
+- **Bildwinkel, zu (1437):** Mit `HH_CAM_FOV=51.28` (Brennweite 500 wie im ROM) deckt sich der Port bei 170 km/h fast mit dem Original bei 150 km/h. Die Vorgabe `fov_degrees = 60` zeigt Jack und Motorrad etwa 17 % kleiner. Das erklärt auch einen Teil des Unterschieds im Stand. Nicht geändert, weil es eine Nutzereinstellung ist; Entscheidung liegt beim Nutzer.
+- **Restliche ROM-Funktionen mit dt gesichtet** (19 noch nicht eingeordnete): keine weitere Abweichung gefunden. Heldenvorschau im Pausenmenü 1° mal dt je Takt, Mündungslicht `FUN_8c0ffeec` 1/n mal dt.

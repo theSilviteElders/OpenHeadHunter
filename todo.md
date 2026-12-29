@@ -81862,3 +81862,30 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (Index 19, `HH_KILL_ENEMY=600:0,700:1`): alt sieht Gegner 1 Jack sofort nach dem Erscheinen (Bild 2301..2308), neu nicht. Der übrige Ablauf ist gleich.
 - **Sichtmeldungen des Nutzers in der Garage:** sechs freie Strecken nachgerechnet, keine kreuzt eine Wand in `_dec` oder `_col`; zwei verdeckte sind auch in der Rechnung verdeckt.
 - Regression 11/20/27 ohne Fehlermeldung.
+
+## (1974) Alle Spielfunktionen des ROM sind zugeordnet (324 → 0 unbenannte)
+
+- **Auftrag des Nutzers (2026-12-29):** offene Funktionen prüfen, die noch nicht benannt bzw. zugeordnet sind.
+- **Ergebnis:** `docs/funktionen_zuordnung.md` nennt zu allen 324 Funktionen unter 0x8c120000, die `count_functions.py --unknown` noch führte, die Aufgabe. Rund 25 mit (?) sind aus Rumpf und Rufer erschlossen. Offen bleiben 644 SDK-/Bibliotheksfunktionen.
+- **Art:** überwiegend Rechenhilfen (10-mal dieselbe Winkelfaltung, 11-mal dieselbe Klemmung), Behälter, VMU, Sofdec; 30 ohne jeden Aufrufer.
+- **Unterziele der Gegner:** Der Verteiler `FUN_8c05a510` trägt die Namen als Text; damit sind Synchronize, Stand_up, Sleep, Feel_Door, Wait_Other_Anim u. a. sicher benannt.
+- **Geprüft und kein Fehler im Port:** Nachtsicht-Hintergrund (`FUN_8c071ac6`, per Farbmaske gelöst), Clipsatz von Adam 2 (`FUN_8c061584`).
+- **Tot im ROM:** `FUN_8c057fea` (blendet Gegner mit Feld +4 aus): kein Setzer gefunden, in 103 Gegnersätzen aus 9 Spielständen (58 liegend) immer 0. Das Durchladegeräusch in `FUN_8c067c94` (0x8c068246) verlangt Waffe 5; Gegner tragen nur 1 bis 3. Beides nicht gebaut.
+
+## (1975) 50-Hz-Durchsicht, Teil 4: Bombenrätsel, Greywolfs Kanone, Spinnensprung, Adam 2
+
+- **ROM:** Bildmarken mal G (0x8c147b38 = 0,833 bei 50 Hz). Der Port zählte an diesen Stellen Spieltakte (25/s), ließ die Marke aber auf dem 60-Hz-Wert.
+- **Bombenrätsel** (`seq_puzzle.c`, FUN_8c031254/031324/03149c/031894): 2/10/20/50 mal G, **abgeschnitten** ohne Rundung = 1/8/16/41. `HH_BOMB_G_OLD=1` = alt.
+  - Gemessen (Index 30): Reihe geschafft 0,68 s, zeigen 0,48 s, DISARMED 1,60 s; bei 60 Hz 0,70/0,53/1,63; alt bei 50 Hz 0,84/0,64/1,96.
+- **Greywolf** (0x8c06b502): Laden 22 statt 26 Takte. Gemessen (Index 16): laden Bild 123, Schuss 150 zu 1/30 s = 0,90 s; bei 60 Hz 26/30 = 0,87 s.
+- **Spinne** (0x8c0b5e64): Lenken beim Sprung nur bis Bild 10 statt 12. Nicht einzeln gemessen.
+- **Adam 2** (`FUN_8c060018`, `FUN_8c0df6a0`, `FUN_8c0dfa24`): alle Marken über `ad2_mark()`. `HH_ADAM2_G_OLD=1` = alt. Sein Kanonenclip hat bei 50 Hz nur 73 Bilder, Marken über 72 lagen also außerhalb. Gemessen (Disc 2, Index 63): Kanone schießt bei Bild 50.
+- **Schon richtig (zählen in echter Zeit):** Betäuber laden (30/6), Durchladen der Spas des Helden (20), Stoß (5), Todesklänge (11/10/22).
+- Die Marken der Leiter (15/24/45/54) standen nur in (1042), gebaut waren sie nicht, siehe (1976).
+
+## (1976) Leiter und Kiste: fehlende Geräusche des Helden
+
+- **ROM:** Leiter (Clip 49): Stoffgeräusch beim Beginn (0x8c10b564), Metalltritte bei Bild 15 und 45 (0x8c108966, 0x8c1089de, eine zufällige Probe der Metallbank 0x8c2400c0), Stoff bei 24 und 54. Kiste: `JackConcreteCrouchDown` beim Greifen (0x8c10bee2), `JackConcreteStandUp` beim Loslassen (0x8c10925e). Stoff immer aus Gruppe 0x19 = Beton, 0,2, Reichweite 1000.
+- **Gebaut:** `hero_cloth()`, `hero_ladder_step()` in `footsteps.c`; Aufrufe in `hero_action.c` und `crate_push.c`. `HH_BODY_SOUNDS_OLD=1` = alt (stumm).
+- **Gemessen:** Index 26 (`HH_USE_TEST=600:-8:96:35`): fünf Klänge, danach Levelwechsel wie zuvor. Index 12 (`HH_CRATE_TEST="9:0:-z"`): Greifen und Loslassen. Alle melden „spielt“, gehört hat sie noch niemand.
+- Regression (1974)–(1976): 11/13/20/27 ohne Fehlermeldung.

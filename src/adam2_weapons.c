@@ -154,6 +154,15 @@ void ad2_stop(int owner)
     asb_emitter_named(owner, "Laser_P", 0);
 }
 
+/* (1975) FUN_8c060018's frame marks are trunc(0.5 + n * G); the frame runs
+ * once a tick through the 25-fps take at 50 Hz.  HH_ADAM2_G_OLD=1 = alt. */
+int ad2_mark(int n)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ADAM2_G_OLD"); old = e && e[0] == '1'; }
+    return old ? n : video_ticks((float)n);
+}
+
 void ad2_frame(int owner, int weapon, int f, const float S[3], const float F[3])
 {
     if (!ad2_init(owner)) return;
@@ -161,49 +170,49 @@ void ad2_frame(int owner, int weapon, int f, const float S[3], const float F[3])
     float at[3], len;
     if (weapon == 2) {
         if (f == 0) {
-            light(weapon, S, 300.0f, 0.002f, 60, 0.0f, 64.0f / 60.0f);
+            light(weapon, S, 300.0f, 0.002f, 60, 0.0f, 64.0f / (float)ad2_mark(60));
             part(owner, "Laser_2_Flame", 1);
         }
-        if (f == 23) snd("Weapons\\charge", S);
-        if (f == 56) snd("Weapons\\fire", S);
-        if (f == 58) { asb_event_to_level_script(0x1e, 99, 1); asb_event_to_level_script(0x1e, 99, 2); }
-        if (f == 61) asb_emitter_named(owner, "Laser_P", 1);
-        if (f >= 60 && f < 140) {
+        if (f == ad2_mark(23)) snd("Weapons\\charge", S);
+        if (f == ad2_mark(56)) snd("Weapons\\fire", S);
+        if (f == ad2_mark(58)) { asb_event_to_level_script(0x1e, 99, 1); asb_event_to_level_script(0x1e, 99, 2); }
+        if (f == ad2_mark(61)) asb_emitter_named(owner, "Laser_P", 1);
+        if (f >= ad2_mark(60) && f < ad2_mark(140)) {
             len = reach(S, F, at);
             GameObject *h = obj_of(A.obj[HIT]);
             if (h) { obj_set_pos(h, at[0], at[1], at[2]); h->flags |= OBJ_FLAG_VISIBLE; }
             beam(L2, S, F, len);
             shoot(owner, S, F, 20.0f, 4, 0.0f, 0.0f);
             light(weapon, S, 500.0f, 0.001f, 1, 128.0f, 0.0f);
-            if (f == 60) fprintf(stderr, "[adam2] Laser an (Bild %u): (%.0f, %.0f, %.0f) laengs (%.2f, %.2f, %.2f), %.0f lang\n",
+            if (f == ad2_mark(60)) fprintf(stderr, "[adam2] Laser an (Bild %u): (%.0f, %.0f, %.0f) laengs (%.2f, %.2f, %.2f), %.0f lang\n",
                                  (unsigned)kmyGetFrameCount(), S[0], S[1], S[2], F[0], F[1], F[2], len);
         }
-        if (f == 135) asb_event_to_level_script(0x1e, 99, (uint32_t)-1);
-        if (f == 140) {
+        if (f == ad2_mark(135)) asb_event_to_level_script(0x1e, 99, (uint32_t)-1);
+        if (f == ad2_mark(140)) {
             asb_event_to_level_script(0x1e, 99, (uint32_t)-2);
             ad2_stop(owner);
             light(weapon, S, 500.0f, 0.001f, 5, 128.0f, -25.6f);
         }
         return;
     }
-    if (f == 34) snd("Weapons\\Adamcannon_charge", S);
-    if (f == 35) { light(weapon, S, 300.0f, 0.002f, 30, 0.0f, 64.0f / 35.0f); part(owner, "Laser_1_Charge", 1); }
-    if (f == 53) snd("Weapons\\JCANON", S);
-    if (f == 56) {
+    if (f == ad2_mark(34)) snd("Weapons\\Adamcannon_charge", S);
+    if (f == ad2_mark(60) - 25) { light(weapon, S, 300.0f, 0.002f, ad2_mark(60) - 30, 0.0f, 64.0f / (float)(ad2_mark(60) - 25)); part(owner, "Laser_1_Charge", 1); }
+    if (f == ad2_mark(53)) snd("Weapons\\JCANON", S);
+    if (f == ad2_mark(56)) {
         len = reach(S, F, at);
         beam(L1, S, F, len);
         asw_cola_broadcast(7, 10);                       /* FUN_8c114abc(7) */
         part(owner, "Laser_1_Flame", 1);
     }
-    if (f == 57) { snd("Explosions\\ExplosionMineFull", S); snd("Explosions\\kablam1", S); }
-    if (f == 60) {
+    if (f == ad2_mark(57)) { snd("Explosions\\ExplosionMineFull", S); snd("Explosions\\kablam1", S); }
+    if (f == ad2_mark(60)) {
         part(owner, "Laser_1_Flame", 0); part(owner, "Laser_1_Charge", 0);
         A.proj = shoot(owner, S, F, 40.0f, 5, 100.0f, 200.0f);
         light(weapon, S, 500.0f, 0.001f, 1, 128.0f, 0.0f);
         fprintf(stderr, "[adam2] Kanone (Bild %u): Schuss %d von (%.0f, %.0f, %.0f) laengs (%.2f, %.2f, %.2f)\n",
                 (unsigned)kmyGetFrameCount(), A.proj, S[0], S[1], S[2], F[0], F[1], F[2]);
     }
-    if (f == 86) show(L1, 0);
+    if (f == ad2_mark(86)) show(L1, 0);
 }
 
 /* FUN_8c11d028(point): at the floor below the hit */

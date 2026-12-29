@@ -48,6 +48,8 @@ unsigned hero_ground_material(const struct GameObject *o, unsigned col_material)
 /* (1769) the cloth bank S[0x58] (keys 0x19..0x1c, by the ground under the
  * hero): slot 0 Jack<Material>CrouchDown, slot 1 ...StandUp; reach 1000. */
 void hero_rustle(const struct GameObject *o, int stand_up, float gain);
+void hero_cloth(const struct GameObject *o, int stand_up);     /* (1976) group 0x19: crate, ladder */
+void hero_ladder_step(const struct GameObject *o);             /* (1976) one of the metal walk bank */
 /* (1066) FUN_8c0fb6f0's steps for enemy `slot` (one phase per slot). */
 void footsteps_tick_enemy(int slot, const struct GameObject *o, int behaviour);   /* (1691) Klasse aiobj+0x28 */
 

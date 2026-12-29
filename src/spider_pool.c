@@ -563,7 +563,7 @@ static void leap(int i, const float hero[3])
     const AoaClip *cl = (b && b->anim && b->anim_clip >= 0 && b->anim_clip < b->anim->clip_count)
                         ? &b->anim->clips[b->anim_clip] : NULL;
     int frame = cl ? (int)(b->anim_time * (float)cl->fps) : 0;
-    if (frame < 12) {
+    if (frame < video_ticks(12)) {                      /* (1975) the 25-fps take at 50 Hz */
         s->facing = wrap_angle(s->facing);
         float d = wrap_angle(atan2f(hero[0] - s->pos[0], hero[2] - s->pos[2]) - s->facing);
         /* FUN_8c0b5174: clamp(&d, -0.2, +0.2). Als Klemmung geschrieben gleicht

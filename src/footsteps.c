@@ -247,6 +247,45 @@ void hero_rustle(const GameObject *o, int stand_up, float gain)
     if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] %s gain %.2f -> %s\n", name, gain, h >= 0 ? "spielt" : "kein Klang");
 }
 
+/* (1976) Group 0x19 (0x8c2400e8) is ALWAYS the concrete pair, whatever the
+ * ground (docs/formats.md): slot 0 CrouchDown at the crate grab (0x8c10bee2),
+ * slot 1 StandUp when he lets go (0x8c10925e) and on the ladder (0x8c10b564,
+ * 0x8c1089a4, 0x8c108a4e); all 0.2, hip + 0, ref 0, reach 1000.  The two ladder
+ * steps (0x8c108966, 0x8c1089de) roll one of the METAL walk bank (0x8c2400c0,
+ * FUN_8c0d6228), gain 1.  HH_BODY_SOUNDS_OLD=1 = alt (silent). */
+static int body_sounds_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BODY_SOUNDS_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+void hero_cloth(const GameObject *o, int stand_up)
+{
+    if (!o || body_sounds_old()) return;
+    const char *n = stand_up ? "WalkSounds\\Jack\\JackConcreteStandUp" : "WalkSounds\\Jack\\JackConcreteCrouchDown";
+    int h = pos_audio_emitter_start(n, o->pos[0], o->pos[1] + 80.0f, o->pos[2], 0.0f, 1000.0f, 0.2f, 0, 1);
+    if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] %s gain 0.20 -> %s\n", n, h >= 0 ? "spielt" : "kein Klang");
+}
+void hero_ladder_step(const GameObject *o)
+{
+    if (!o || body_sounds_old()) return;
+    static const int full[7] = { 1, 2, 3, 5, 6, 7, 8 };
+    const char *who = walker(7u);
+    int all = s_tier[7] == 1;
+    if (s_tier_set && s_tier[7] == 0) return;                   /* no metal bank registered: group -1 */
+    if (!s_tier_set) {
+        char probe[96];
+        snprintf(probe, sizeof probe, "HEADHUNTER\\SAMPLES\\WALKSOUNDS\\%s\\%sFOOTSWALKMETAL3.ADP", who, who);
+        for (char *p = probe; *p; p++) if (*p >= 'a' && *p <= 'z') *p = (char)(*p - 32);
+        all = game_ahf_find_entry(probe) != 0;
+    }
+    int k = dc_rand_range(0, all ? 6 : 1);
+    char name[96];
+    snprintf(name, sizeof name, "Hero\\%sFootsWalkMetal%d", who, all ? full[k] : 1 + k);
+    int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1] + 80.0f, o->pos[2], 0.0f, 1000.0f, 1.0f, 0, 1);
+    if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] Leiter %s -> %s\n", name, h >= 0 ? "spielt" : "kein Klang");
+}
+
 /* (1874) the step code (0x8c1068a2..0x8c106b24) does not ask for the crouch:
  * CROUCH_WALK / CROUCH_WALL step at the same phases, as loud as their pace
  * makes them.  The port fell back to the stride with a fixed 0.8, louder than

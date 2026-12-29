@@ -13083,7 +13083,7 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
         gw_cannon_charge(e->object, cS);
         static const float rgb[3] = { 0.2f, 0.0f, 1.0f };   /* (1751) 0x8c06b406: row 0x8c14b39c, 26 up, 1 hold, 3 down */
         muzzle_light(e->object, cS, rgb, 1.0f, GW_CANNON_CHARGE_TICKS, 1, 3);
-        e->gw_charge = (float)GW_CANNON_CHARGE_TICKS;
+        e->gw_charge = (float)video_ticks(GW_CANNON_CHARGE_TICKS);   /* (1975) 0x8c06b502: trunc(0.5 + 26 * G) */
         return;
     }
 
@@ -13695,8 +13695,8 @@ static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             if (++e->ad_frame >= e->ad_n - 1) { e->ad_state = 3; ad2_stop(e->object); continue; }
             if (ok) ad2_frame(e->object, e->ad_weapon, e->ad_frame, S, F);
             if (e->ad_weapon == 2) {
-                if (e->ad_frame == 57) e->ad_sweep = asb_wrap_pi(to_hero - o->rot[1]) < 0.0f ? -0.033f : 0.033f;
-                if (e->ad_frame > 60) e->ad_yaw = asb_wrap_pi(e->ad_yaw + e->ad_sweep);
+                if (e->ad_frame == ad2_mark(57)) e->ad_sweep = asb_wrap_pi(to_hero - o->rot[1]) < 0.0f ? -0.033f : 0.033f;
+                if (e->ad_frame > ad2_mark(60)) e->ad_yaw = asb_wrap_pi(e->ad_yaw + e->ad_sweep);
             }
         } else if (e->ad_state == 3) {
             e->ad_w -= 0.2f; if (e->ad_w < 0.001f) e->ad_w = 0.0f;
@@ -13704,7 +13704,7 @@ static int asb_enemy_adam2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             if (e->ad_b == 0.0f && e->ad_w == 0.0f) { e->ad_state = 9; enemy_directive_goal_completed(&e->dir); break; }
         }
     }
-    if (e->ad_weapon == 1 && goal != 53 && e->ad_state <= 2 && e->ad_frame < 42) {
+    if (e->ad_weapon == 1 && goal != 53 && e->ad_state <= 2 && e->ad_frame < ad2_mark(42)) {
         /* FUN_8c0df6a0: yaw to Jack + (himself - muzzle) (FUN_8c0a7a48 negates),
          * so that the BARREL points at Jack, not the body */
         e->ad_yaw = ok && pl ? obj_yaw_for_direction(pl->pos[0] - S[0], pl->pos[2] - S[2]) : to_hero;

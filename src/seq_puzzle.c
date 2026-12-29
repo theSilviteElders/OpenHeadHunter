@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "video_mode.h"
 #include "seq_puzzle.h"
 #include "asb_level.h"
 #include "game_mode.h"
@@ -645,10 +646,20 @@ static void board_seq_new(void)                         /* FUN_8c032016 */
     }
 }
 
+/* (1975) the board's lengths: (int)(n * G) without a rounding half (0x8c0318e0,
+ * 0x8c0314d0, 0x8c0317f4, 0x8c0312d0), counted once a logic tick: 2/10/20/50 at
+ * 60 Hz, 1/8/16/41 at 50.  HH_BOMB_G_OLD=1 = alt (unscaled, 20 % too long at 50). */
+static int bd_g(int n)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BOMB_G_OLD"); old = e && e[0] == '1'; }
+    return old ? n : (int)((float)n * video_g());
+}
+
 static void board_input(void)                           /* FUN_8c03149c */
 {
     int k = board_key();
-    if (k >= 0) g_bd.t = 10;                            /* +0x35 = 10 * G */
+    if (k >= 0) g_bd.t = bd_g(10);                      /* +0x35 = 10 * G */
     int prev = g_bd.held;
     if (k < 0) g_bd.held = -1;
     else if (g_bd.held == -1) g_bd.held = k;
@@ -658,11 +669,11 @@ static void board_input(void)                           /* FUN_8c03149c */
         button_frame(g_bd.row, g_bd.i, 1);
         if (++g_bd.i == row_len()) {
             bd_event(0x404);
-            g_bd.row++; g_bd.i = 0; g_bd.sub = 3; g_bd.t = 20;
+            g_bd.row++; g_bd.i = 0; g_bd.sub = 3; g_bd.t = bd_g(20);
         }
     } else {
         bd_sound(3); bd_event(0x405);
-        g_bd.i = 0; g_bd.sub = 4; g_bd.t = 20;
+        g_bd.i = 0; g_bd.sub = 4; g_bd.t = bd_g(20);
     }
 }
 
@@ -674,7 +685,7 @@ static void board_timer(void)                           /* FUN_8c031b3c */
     bd_event(0x403);
     char n[16]; snprintf(n, sizeof n, "D_timer%02d", 5 - g_bd.lamps); 
     if (g_bd.lamps >= 0 && g_bd.lamps <= 4) bd_vis(n, 0);
-    if (g_bd.lamps == 0) { bd_event(0x405); g_bd.i = 0; g_bd.sub = 4; g_bd.t = 20; }
+    if (g_bd.lamps == 0) { bd_event(0x405); g_bd.i = 0; g_bd.sub = 4; g_bd.t = bd_g(20); }
 }
 
 static void board_tick(void)                            /* FUN_8c0311b8 */
@@ -688,7 +699,7 @@ static void board_tick(void)                            /* FUN_8c0311b8 */
     case 1:                                             /* FUN_8c031894: show */
         if (--g_bd.t < 0) {
             g_bd.i++;
-            g_bd.t = 2;
+            g_bd.t = bd_g(2);
             butt_name(b, g_bd.row, g_bd.i); bd_vis(b, 1);
             button_frame(g_bd.row, g_bd.i - 1, 0);
             if (g_bd.i == row_len()) { bd_event(0x402); g_bd.sub = 2; g_bd.held = -1; g_bd.i = 0; }
@@ -696,18 +707,18 @@ static void board_tick(void)                            /* FUN_8c0311b8 */
         break;
     case 2: board_timer(); if (g_bd.sub == 2) board_input(); break;
     case 3:                                             /* FUN_8c031254: row cleared */
-        if (g_bd.t == 20) { snprintf(b, sizeof b, "D_cleared%02d", g_bd.row); bd_vis(b, 1); lamps(0); }
+        if (g_bd.t == bd_g(20)) { snprintf(b, sizeof b, "D_cleared%02d", g_bd.row); bd_vis(b, 1); lamps(0); }
         else if (g_bd.t < 1) {
-            if (g_bd.row == 3) { g_bd.sub = 5; g_bd.t = 50; }
-            else { g_bd.sub = 1; g_bd.t = 10; bd_lamp_reset(); }
+            if (g_bd.row == 3) { g_bd.sub = 5; g_bd.t = bd_g(50); }
+            else { g_bd.sub = 1; g_bd.t = bd_g(10); bd_lamp_reset(); }
         }
         g_bd.t--;
         break;
     case 4:                                             /* FUN_8c031324: error */
-        if (g_bd.t == 20) { snprintf(b, sizeof b, "D_error%02d", g_bd.row + 1); bd_vis(b, 1); lamps(0); }
+        if (g_bd.t == bd_g(20)) { snprintf(b, sizeof b, "D_error%02d", g_bd.row + 1); bd_vis(b, 1); lamps(0); }
         else if (g_bd.t < 1) {
             hide_marks(); hide_rows(g_bd.row + 1);
-            g_bd.row = 0; g_bd.sub = 1; g_bd.t = 10; bd_lamp_reset();
+            g_bd.row = 0; g_bd.sub = 1; g_bd.t = bd_g(10); bd_lamp_reset();
         }
         g_bd.t--;
         break;

@@ -56,17 +56,17 @@ That means:
 
 ### ROM functions
 
-Counted on 2026-12-16 with `tools/count_functions.py` from the Ghidra export of `1ST_READ.BIN` (disc 1; both discs carry the same program).
+Counted on 2026-12-29 with `tools/count_functions.py` from the Ghidra export of `1ST_READ.BIN` (disc 1; both discs carry the same program).
 
 | | Total | Known | of which in the port | Unknown |
 |---|---:|---:|---:|---:|
-| Game code (below `0x8c120000`) | 3219 | 2857 | 2273 | 362 |
-| SDK and runtime library (from `0x8c120000`) | 1545 | 899 | n/a | 646 |
-| **All** | **4764** | **3756 (79 %)** | | **1008 (21 %)** |
+| Game code (below `0x8c120000`) | 3219 | 3219 | 2370 | 0 |
+| SDK and runtime library (from `0x8c120000`) | 1545 | 901 | n/a | 644 |
+| **All** | **4764** | **4120 (86 %)** | | **644 (14 %)** |
 
 - **Known:** the function has a real name, or its address is discussed in the source or the documentation. That is not the same as fully understood.
-- **In the port:** the port's source cites the function; script API handlers count only if they have an effect (451 of 606). This is an upper limit: in a random sample of 40 cited functions (API handlers excluded), about 36 were really rebuilt, so roughly 2100 is realistic.
-- **Known but not in the port:** 584 game functions, 155 of them script API handlers without effect.
+- **In the port:** the port's source cites the function; script API handlers count only if they have an effect (469 of 603). This is an upper limit: in a random sample of 40 cited functions (API handlers excluded), about 36 were really rebuilt, so roughly 2100 is realistic.
+- **Known but not in the port:** 849 game functions, 134 of them script API handlers without effect; many are math, memory and memory-card helpers (`docs/funktionen_zuordnung.md`).
 - **SDK:** not rebuilt function by function; SDL2, OpenGL, OpenAL and the C library take its place.
 - The total is a lower limit: Ghidra does not find every function.
 

@@ -1,5 +1,6 @@
 /* crate_push.c -- player state 8: grab, push and pull a crate (693).
  * The ROM sources are listed in crate_push.h. */
+#include "footsteps.h"
 #include "crate_push.h"
 #include "push_grid.h"
 #include "positional_audio.h"
@@ -235,6 +236,7 @@ static int scan(GameObject *hero, int action, float mx, float mz)
             hero->rot[1] = yaw;                     /* +0x368, the target yaw */
             g.state = ST_GRAB;
             play_once(hero, "CRATE_GRAB");          /* clip 43 */
+            hero_cloth(hero, 0);                    /* (1976) 0x8c10bee2 */
             fprintf(stderr, "[crate] grab: grid %d entry %d axis (%d,%d) push=%d pull=%d\n",
                     gi, e, dx, dz, can_push, can_pull);
             return 1;
@@ -370,7 +372,7 @@ int crate_push_tick(GameObject *hero, float dt, float mx, float mz, int action)
         hero->pos[0] = g.grab_from[0] + (tx - g.grab_from[0]) * p;
         hero->pos[2] = g.grab_from[2] + (tz - g.grab_from[2]) * p;
         if (hero->anim_playing) break;                       /* still walking in */
-        if (action) { let_go(hero); fprintf(stderr, "[crate] let go\n"); break; }
+        if (action) { let_go(hero); hero_cloth(hero, 1); /* (1976) 0x8c10925e */ fprintf(stderr, "[crate] let go\n"); break; }
         if (stick > CP_STICK && g.can_push) {
             g.state = ST_PUSH_IN; play_once(hero, "CRATE_GRAB_PUSH");    /* clip 44 */
         } else if (stick < -CP_STICK && g.can_pull) {

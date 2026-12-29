@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "footsteps.h"
 #include "hero_action.h"
 #include "hero_input.h"
 #include "asw_loader.h"
@@ -167,6 +168,7 @@ int hero_action_start(GameObject *hero, const float pos_a[3], const float *pos_b
         g.clip = 49; a = 0.0f; b = 42.14f;
         g.duration = duration;
         g.report = video_ticks(59.0f); g.approach = 10; g.no_coll = 1;
+        hero_cloth(hero, 1);                                 /* (1976) 0x8c10b564 */
         break;
     default:
         return 0;
@@ -263,6 +265,10 @@ int hero_action_tick(GameObject *hero, float dt)
     for (int k = g.last_frame + 1; k <= f; k++) {
         if (g.duration && k == g.fade_from)
             screen_fade_start(0, g.duration, 1);             /* FUN_8c070114(0, 1, d) */
+        if (g.mode == 5) {                                   /* (1976) 0x8c108930..0x8c108a4e */
+            if (k == video_ticks(15.0f) || k == video_ticks(45.0f)) hero_ladder_step(hero);
+            if (k == video_ticks(24.0f) || k == video_ticks(54.0f)) hero_cloth(hero, 1);
+        }
         if (!g.reported && k == g.report) report(hero);
     }
     g.last_frame = f;

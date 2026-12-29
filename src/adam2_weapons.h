@@ -35,6 +35,7 @@
 
 int  ad2_on(void);                     /* HH_ADAM_GOALS=0 = alt (he stands) */
 int  ad2_init(int owner);
+int  ad2_mark(int n);      /* (1975) a frame mark at the video mode */
 void ad2_frame(int owner, int weapon, int frame, const float muzzle[3], const float barrel[3]);
 void ad2_stop(int owner);              /* FUN_8c061e7c */
 void ad2_tick(float dt);

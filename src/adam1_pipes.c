@@ -69,7 +69,7 @@ void a1p_voice(int slot, int n, const float at[3])
     if (slot < 0 || slot > 3 || n < 0 || n > 15 || !k[n]) return;
     if (P.voice[slot] >= 0 && pos_audio_emitter_playing(P.voice[slot])) return;
     snprintf(name, sizeof name, "Enemies\\Adam\\%s", k[n]);
-    P.voice[slot] = pos_audio_emitter_start(name, at[0], at[1], at[2], 100000.0f, 100000.0f, 1.0f, 0, 1);
+    P.voice[slot] = pos_audio_emitter_start(name, at[0], at[1], at[2], slot == 3 ? 300.0f : 100000.0f, slot == 3 ? 1000.0f : 100000.0f, 1.0f, 0, 1);   /* (1978) the attack cry alone 300 / 1000, 0x8c019838 */
 }
 
 /* (1756) 0x8c01a236..0x8c01a2f0: from the muzzle (ctx+0x1b4/+0x1c8) to Adam at

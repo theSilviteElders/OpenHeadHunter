@@ -81901,3 +81901,19 @@ Punkt 4 (Tod) ist (1858).
 - **Rolle:** Aufprallgeräusch der Vorwärtsrolle bei Bild 8 mal G (0x8c107cb2), jetzt `video_mark(8)`.
 - **Sonst vollständig:** `EmptyShells`, `UziShot`, Gegnerstimmen (Gruppe 0x29) und Autos (0x2a) lädt das ROM, spielt sie aber nirgends.
 - Regression 11/20 ohne Fehlermeldung.
+
+## (1978) Reichweiten der Klangquellen: Schritte 300/1000, Hülsen 300/2000, Motorrad 2000/10000
+
+- **ROM:** alle 63 Klangquellen (`FUN_8c0d5884`) und 60 Einzelaufrufe mit Abstandswerten ausgelesen (`.claude/work/quellen.py`) und gegen die Raumklänge des Ports gehalten. Vier Abweichungen, alle Portwerte aus der Anfangszeit:
+
+| Klang | ROM (nah/weit) | Port vorher |
+|---|---|---|
+| Schritte Jack (0x8c112432) | 300 / 1000 | 150 / 2500 |
+| Schritte aller Gegner (0x8c068cfe u. a.) | 300 / 1000 | 150 / 1200 |
+| Patronenhülsen (0x8c112536) | 300 / 2000 | 150 / 1500 |
+| Motorrad: Landen, Aufprall (0x8c0fa124..) | 2000 / 10000 | 300 / 6000 |
+| Adam 1, Angriffsschrei (0x8c019838) | 300 / 1000 | 100000 |
+
+- `HH_STEP_RANGE_OLD=1` = alte Schrittwerte; die übrigen ohne Schalter.
+- Der Rest stimmt überein (Treffer, Abpraller, Nachladen, Minen, Ratten, Greywolf, Adam 2, Explosionen).
+- **Nicht gehört:** nur Werte verglichen. Schritte von Gegnern sind nah lauter und hören früher auf.

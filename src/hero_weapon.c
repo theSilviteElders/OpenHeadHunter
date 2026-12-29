@@ -357,7 +357,7 @@ static void shell_tick(GameObject *hero, float g)
         s_shell_head = (s_shell_head + 1) % SHELL_RING;
         s_shell_count--;
         int h = pos_audio_emitter_start(k_name[snd], hero->pos[0], hero->pos[1], hero->pos[2],
-                                        150.0f, 1500.0f, 0.2f, 0, 1);
+                                        300.0f, 2000.0f, 0.2f, 0, 1);   /* (1978) ctx+0x3b0/+0x3b4, 0x8c112536 */
         if (getenv("HH_SHELL_TRACE"))
             fprintf(stderr, "[shell] %s bei Takt %.0f -> %s\n", k_name[snd], s_shell_clock,
                     h >= 0 ? "spielt" : "kein Klang im Archiv");

@@ -1442,7 +1442,7 @@ static void rider_pose(GameObject *rider, float throttle)
         static int land = -1;
         float vol = peak_fall / 60.0f / 30.0f; if (vol > 1.0f) vol = 1.0f; vol *= 0.6f;
         if (land < 0 || !pos_audio_emitter_playing(land))
-            land = pos_audio_emitter_start("Bike\\BIKE_LAND", rider->pos[0], rider->pos[1], rider->pos[2], 300.0f, 6000.0f, vol, 0, 1);
+            land = pos_audio_emitter_start("Bike\\BIKE_LAND", rider->pos[0], rider->pos[1], rider->pos[2], 2000.0f, 10000.0f, vol, 0, 1);   /* (1978) as all 15 bike emitters, 0x8c0fa124..0x8c0fa2ca */
         if (getenv("HH_BIKE_TEST")) fprintf(stderr, "[bike] Landung: Fall %.0f/s -> Landeklang %.2f\n", peak_fall, vol);
         peak_fall = 0.0f;
     } else if (!land_rom() && peak_fall > 250.0f) {
@@ -2048,7 +2048,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             if (stop) g.speed = 0.0f;
             g.speed *= f;
             if (crash)                                    /* (1300) slot 12, ROM threshold */
-                pos_audio_emitter_start("Bike\\BIKE_CRASH_1", player->pos[0], player->pos[1], player->pos[2], 300.0f, 6000.0f, 1.0f, 0, 1);
+                pos_audio_emitter_start("Bike\\BIKE_CRASH_1", player->pos[0], player->pos[1], player->pos[2], 2000.0f, 10000.0f, 1.0f, 0, 1);
             if (scrape >= 0.0f) {                         /* (1300) slot 13 */
                 if (g_eng_scrape < 0) {
                     g_eng_scrape = pos_audio_emitter_start("Bike\\BIKE_SCRAPE_LOOP", player->pos[0], player->pos[1], player->pos[2], 2000.0f, 10000.0f, 0.7f, 1, 1);

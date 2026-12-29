@@ -124,6 +124,17 @@ static int pick_variant(const char *mat, unsigned material)
     return v;
 }
 
+/* (1978) the step emitters: hero ctx+0x390/+0x394 (0x8c112432, 0x8c11244e) and
+ * every enemy class ai+0x2e0/+0x2e4 (0x8c068ce2, 0x8c068cfe; 0x8c0613ae,
+ * 0x8c0630ce) are made with 300 / 1000.  150 / 2500 and 150 / 1200 were port
+ * values.  HH_STEP_RANGE_OLD=1 = alt. */
+static int step_range_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_STEP_RANGE_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+
 static void play_step(unsigned material, const float pos[3], float gain)
 {
     const char *mat = material_name(material);
@@ -134,7 +145,8 @@ static void play_step(unsigned material, const float pos[3], float gain)
     if (v == 0) return;
     char name[96];
     snprintf(name, sizeof(name), "Hero\\%sFootsWalk%s%d", walker(mkey), mat, v);
-    int h = pos_audio_emitter_start(name, pos[0], pos[1], pos[2], 150.0f, 2500.0f, gain, 0, 1);
+    int h = pos_audio_emitter_start(name, pos[0], pos[1], pos[2],
+                                    step_range_old() ? 150.0f : 300.0f, step_range_old() ? 2500.0f : 1000.0f, gain, 0, 1);
     static int lg = -1;   /* HH_FOOTSTEP_LOG=1: every step, with its time */
     if (lg < 0) lg = getenv("HH_FOOTSTEP_LOG") ? 1 : 0;
     static int shown = 0;
@@ -440,7 +452,8 @@ void footsteps_tick_enemy(int slot, const GameObject *o, int behaviour)
         if (v == 0) return;
         snprintf(name, sizeof(name), "Hero\\%sFootsWalkConcrete%d", walker(2), v);
     }
-    int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2], 150.0f, 1200.0f, gain, 0, 1);
+    int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2],
+                                    step_range_old() ? 150.0f : 300.0f, step_range_old() ? 1200.0f : 1000.0f, gain, 0, 1);
     static int lg = -1;
     if (lg < 0) lg = getenv("HH_FOOTSTEP_LOG") ? 1 : 0;
     if (lg) fprintf(stderr, "[steps] Gegner %d Schritt %s gain %.2f clip %s -> %s\n", slot, name, gain,

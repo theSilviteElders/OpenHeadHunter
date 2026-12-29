@@ -82179,3 +82179,7 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Gebaut:** `asb_script_t.api_pc` merkt sich den laufenden Aufruf, geparkt wird der Befehl dahinter. `HH_FIRE_REPEAT_OLD=1` = alt.
 - **Gemessen:** alt 4 Unterläufe, neu 0, übriges Protokoll gleich.
 - **Lehre:** Regressionen mit `HH_ACM_SKIP_AT` sehen solche Fehler nicht; einen Teil der Läufe ohne den Schalter fahren.
+
+## (2006) Vorgabe für `fov_degrees` ist 51,28 statt 60
+
+- **ROM:** Brennweite 640 · 0,78125 = 500 (0x8c04c0b6, 0x8c04e928), bei 640×480 also 51,28° senkrecht. Auf Wunsch des Nutzers in `config.c` und in der eigenen `headhunter.cfg` übernommen.

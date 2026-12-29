@@ -11,7 +11,7 @@
 #define HH_CONFIG_DEFAULTS {                                                  \
     .window_width   = 1280,                                                   \
     .window_height  =  720,                                                   \
-    .fov_degrees    =  60.0f,                                                 \
+    .fov_degrees    =  51.28f,                                                \
     .vsync          =    1,                                                   \
     .max_fps        =   30,   /* 0 = uncapped; 30 matches the Dreamcast */    \
     .ahf_index      =    0,                                                   \

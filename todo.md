@@ -82199,3 +82199,14 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Gebaut:** `asw_visibility_update()` / `asw_slot_visible()`. Nur feste Levelobjekte; vom Skript verschobene und Figuren weiter nur mit dem Kegel. `HH_PORTAL_OLD=1` = alt, `HH_PORTAL_TRACE=1`, `HH_DRAW_TRACE=<n>`.
 - **Gemessen** (Index 54, 23000/−47000): 8225 → 1456 Aufrufe, 36 → 174 Bilder/s, Bild pixelgleich. Garage 55 sichtbare Objekte, Original 50. Zehn von elf Referenzbildern gleich; in c1 fehlen zwei ferne Masten hinter den Häusern.
 - **Regression:** 12, 15, 20, 27, 51, Disc 2 59 und 63, Levelkette 54 → 12 → 20 → 13 → 54.
+
+## (2009) Streifen an Autos stoppte das Motorrad wie ein Frontalaufprall
+
+- **Gemeldet** (Video, 54): „Hitbox bei stehenden Autos passt nicht immer“. Bei 97,2 s neben der Vordertür von 235 auf 0 km/h in einem Bild.
+- **Nicht die Ursache:** Hüllen und Modelle aller Autos im Level decken sich bis auf 2 bis 18 Einheiten (`HH_CAR_HULL_DUMP=1`).
+- **ROM** (`FUN_8c041860`): Stoßrichtung = gelöste Lage minus Ziel des **Teilschritts** (0x8c0418b4, 0x8c0419ae), Urteil nur ab Korrektur² > 0,01.
+- **Port (Fehler aus (1617)):** rechnete gegen das Ziel des ganzen Bildes. Der Durchlauf endet beim ersten Treffer, der nicht gefahrene Rest zeigte nach hinten und galt als Frontalstoß.
+- **Gebaut:** getrennte Urteile für Auto und Wand, wie im ROM. `HH_BIKE_CARDIR_OLD=1` = alt.
+- **Gemessen** (`HH_BIKE_TEST=14`, Seitentreffer mit bis zu 200 km/h): a folgt jetzt 1 − Winkel/90 (4° 0,96; 16° 0,81; 40° 0,55). Vollstopps bei 4 bis 24°: alt 38 von 48, neu 5 von 45. Ab etwa 27° stoppt auch das ROM (a < 0,7).
+- **Weiter angenähert:** Die Geschwindigkeit des anderen Autos geht nicht ins Urteil ein (siehe (1617)); bei stehenden Autos ohne Belang.
+- **Regression:** 11, 15, 27, 51, 54, Disc 2 59.

@@ -33,7 +33,6 @@ EFX(void, alFilterf)(ALuint, ALenum, ALfloat);
 EFX(void, alGenAuxiliaryEffectSlots)(ALsizei, ALuint *);
 EFX(void, alDeleteAuxiliaryEffectSlots)(ALsizei, const ALuint *);
 EFX(void, alAuxiliaryEffectSloti)(ALuint, ALenum, ALint);
-EFX(void, alAuxiliaryEffectSlotf)(ALuint, ALenum, ALfloat);
 
 int reverb_ready(void) { return s_slot != 0; }
 int reverb_level(void) { return s_level; }
@@ -50,7 +49,7 @@ void reverb_init(const float *ir, int frames)
     int ok = 1;
 #define GET(name) do { *(void **)&p_##name = alGetProcAddress(#name); ok &= p_##name != NULL; } while (0)
     GET(alGenEffects); GET(alDeleteEffects); GET(alEffecti); GET(alGenFilters); GET(alDeleteFilters); GET(alFilteri);
-    GET(alFilterf); GET(alGenAuxiliaryEffectSlots); GET(alDeleteAuxiliaryEffectSlots); GET(alAuxiliaryEffectSloti); GET(alAuxiliaryEffectSlotf);
+    GET(alFilterf); GET(alGenAuxiliaryEffectSlots); GET(alDeleteAuxiliaryEffectSlots); GET(alAuxiliaryEffectSloti);
     if (!ok) return;
     alGetError();
     alGenBuffers(1, &s_ir);
@@ -69,10 +68,6 @@ void reverb_init(const float *ir, int frames)
         reverb_shutdown();
         return;
     }
-    /* OpenAL plays a centred source at 0.6 a side and a lateral one at 1.0; the
-     * AICA both at 1.0.  0.7 keeps wet : dry within 1.4 dB (centre) and 3 dB
-     * (side) of the original.  A compromise, not a ROM value. */
-    p_alAuxiliaryEffectSlotf(s_slot, AL_EFFECTSLOT_GAIN, 0.7f);
     int l = s_level; s_level = -1; reverb_set_level(l);
     fprintf(stderr, "[reverb] Hall des DSP-Programms: %.2f s\n", frames / 44100.0);
 }
@@ -92,15 +87,15 @@ int reverb_set_level(int level)
     if (level > 15) level = 15;
     if (level == s_level) return 0;
     s_level = level;
-    if (s_filter) p_alFilterf(s_filter, AL_LOWPASS_GAIN, level ? powf(10.0f, -3.0f * (float)(15 - level) / 20.0f) : 0.0f);
     return 1;
 }
 
-void reverb_attach(unsigned src, int on)
+void reverb_attach(unsigned src, int on, float makeup)
 {
     if (!s_slot) return;
     alSourcef(src, AL_ROOM_ROLLOFF_FACTOR, 1.0f);     /* the bus falls off with the distance as the voice does (TL) */
     /* the filter's values are copied at this call: again after every change */
+    p_alFilterf(s_filter, AL_LOWPASS_GAIN, fminf(1.0f, powf(10.0f, -3.0f * (float)(15 - s_level) / 20.0f) / makeup));
     if (on && s_level > 0) alSource3i(src, AL_AUXILIARY_SEND_FILTER, (ALint)s_slot, 0, (ALint)s_filter);
     else                   alSource3i(src, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, AL_FILTER_NULL);
 }

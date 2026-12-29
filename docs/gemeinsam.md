@@ -470,3 +470,7 @@ Die Hand umschließt jetzt die Waffe. Ansehen: mit gewechselten Waffen (MP5, Sch
 ## Hall und Lautstärke der Raumklänge (todo (1990)) -- offen
 
 Mit Flycast vergleichen (DSP ist dort eingeschaltet). Tankstelle (12): Raumklänge jetzt hörbar, dort ohne Hall. Sewers (20): kräftiger Hall. Achten auf: Lautstärke gegen die Musik, Stärke und Länge des Halls.
+
+## Links und rechts beim Raumklang (todo (1991)) -- offen
+
+Mit Kopfhörern: Eine Klangquelle im Bild suchen (Getränkeautomat an der Tankstelle) und die Kamera drehen. Der Klang muss auf der Seite liegen, auf der die Quelle im Bild ist. In der Nähe ist der Unterschied zwischen links und rechts klein, das ist im Original auch so.

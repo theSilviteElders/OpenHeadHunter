@@ -60,6 +60,9 @@ typedef struct {
  * -- danach liefen Ratten und alle spaeter wuerfelnden Gegner auseinander
  * (S27_HQ_3, todo (1579)). Hier: Startbild + Pufferlaenge statt OpenAL.
  * HH_AUDIO_STATE_OLD=1 = alt. */
+#ifndef ALC_STEREO_BASIC_SOFT
+#define ALC_STEREO_BASIC_SOFT 0x19AE   /* (1991) plain amplitude pan, as the AICA */
+#endif
 extern unsigned int kmyGetFrameCount(void);
 static int det_fps(void)
 {
@@ -74,7 +77,7 @@ static int det_fps(void)
 /* Hoererposition, wie sie zuletzt gesetzt wurde. Auf der DC steht sie in
  * `DAT_8c2c1684` und wird von `FUN_8c0d2a70` fuer beides gebraucht:
  * Entfernung und Sichtlinie. */
-static float s_listener[3];
+static float s_listener[3], s_listen_fwd[3] = { 0.0f, 0.0f, 1.0f };
 
 /* DAT_8c151d90 -- siehe positional_audio.h. */
 static unsigned s_group_mask;
@@ -86,7 +89,9 @@ static int   s_tick_world, s_tick_far, s_tick_occluded, s_tick_damped;
 static float s_tick_min_factor = 1.0f;
 
 static PosSource s_sources[MAX_POS_SOURCES];
-static void source_reverb(const PosSource *ps);   /* (1990) */
+static void source_reverb(const PosSource *ps, float makeup);   /* (1990) */
+static void source_place(PosSource *ps, float g);              /* (1991) */
+static int  pan_old(void);
 static int  reverb_old(void);
 static int s_snd_mode;   /* (1351) 0x8c2ce854, see pos_audio_set_mode() */
 
@@ -155,7 +160,7 @@ void pos_audio_set_mono(int mono)
     }
     LPALCRESETDEVICESOFT reset = (LPALCRESETDEVICESOFT)alcGetProcAddress(s_device, "alcResetDeviceSOFT");
     if (!reset) return;
-    ALCint attr[] = { ALC_OUTPUT_MODE_SOFT, mono ? ALC_MONO_SOFT : ALC_STEREO_SOFT, 0 };
+    ALCint attr[] = { ALC_OUTPUT_MODE_SOFT, mono ? ALC_MONO_SOFT : ALC_STEREO_BASIC_SOFT, 0 };
     ALCboolean ok = reset(s_device, attr);
     if (getenv("HH_AUDIO_TRACE")) {
         ALCint mode = 0;
@@ -260,6 +265,7 @@ void pos_audio_update_listener(float x,  float y,  float z,
 {
     if (!s_enabled) return;
     s_listener[0] = x; s_listener[1] = y; s_listener[2] = z;
+    s_listen_fwd[0] = fx; s_listen_fwd[1] = fy; s_listen_fwd[2] = fz;
     alListener3f(AL_POSITION, x, y, z);
     float ori[6] = { fx, fy, fz, ux, uy, uz };
     alListenerfv(AL_ORIENTATION, ori);
@@ -301,12 +307,24 @@ static ALuint s_stream_src = 0;
 static float s_2d_gain = 1.0f;     /* (1117) 0x8c1f5274[3] */
 static int   s_2d_paused;
 
+/* (1991) mono: both sides full; stereo: each channel on its own side */
+static void stream_gain(void)
+{
+    if (!s_stream_src) return;
+    ALint b = 0, ch = 1;
+    alGetSourcei(s_stream_src, AL_BUFFER, &b);
+    if (b) alGetBufferi((ALuint)b, AL_CHANNELS, &ch);
+    alSourcef(s_stream_src, AL_MAX_GAIN, 2.0f);
+    alSourcei(s_stream_src, AL_DIRECT_CHANNELS_SOFT, ch == 2 && !pan_old());
+    alSourcef(s_stream_src, AL_GAIN, s_2d_gain * (ch == 2 || pan_old() ? 1.0f : 1.6788f));
+}
+
 void pos_audio_2d_set_gain(float gain)
 {
     if (gain < 0.0f) gain = 0.0f;
     if (gain > 1.0f) gain = 1.0f;
     s_2d_gain = gain;
-    if (s_stream_src) alSourcef(s_stream_src, AL_GAIN, s_2d_gain);
+    stream_gain();
 }
 float pos_audio_2d_gain(void) { return s_2d_gain; }
 
@@ -359,7 +377,7 @@ int pos_audio_play_2d(const char *adp_path)
     alSourcei(s_stream_src, AL_SOURCE_RELATIVE, AL_TRUE);
     alSource3f(s_stream_src, AL_POSITION, 0.0f, 0.0f, 0.0f);
     alSourcei(s_stream_src, AL_LOOPING, AL_FALSE);
-    alSourcef(s_stream_src, AL_GAIN, s_2d_gain);   /* (1117) der gespeicherte Pegel */
+    stream_gain();                                 /* (1117) der gespeicherte Pegel */
     s_2d_paused = 0;
     alSourcePlay(s_stream_src);
     return 0;
@@ -437,7 +455,6 @@ static int start_source(const char *wsnd_name,
         alSource3f(ps->src, AL_POSITION,        0.0f, 0.0f, 0.0f);
         alSourcef (ps->src, AL_ROLLOFF_FACTOR,  0.0f);
     }
-    if (!silent) alSourcePlay(ps->src);
     {   ALint sz = 0, fq = 0, ch = 0, bits = 0;
         alGetBufferi(buf, AL_SIZE, &sz); alGetBufferi(buf, AL_FREQUENCY, &fq);
         alGetBufferi(buf, AL_CHANNELS, &ch); alGetBufferi(buf, AL_BITS, &bits);
@@ -448,7 +465,6 @@ static int start_source(const char *wsnd_name,
     ps->in_use    = 1;
     ps->menu_paused = 0;
     ps->layer     = s_snd_mode;   /* (1351) started under mode m -> not held by m */
-    source_reverb(ps);                                            /* (1990) */
     ps->owner     = -1;
     ps->world     = world_space;
     ps->pos[0]    = x; ps->pos[1] = y; ps->pos[2] = z;
@@ -456,6 +472,8 @@ static int start_source(const char *wsnd_name,
     ps->vol_b     = gain > 0.0f ? gain : 1.0f;
     ps->max_dist  = max_dist > 0.0f ? max_dist : 600.0f;
     ps->ref_dist  = ref_dist > 0.0f ? ref_dist : 100.0f;
+    source_place(ps, ps->vol_b);                                  /* (1991) */
+    if (!silent) alSourcePlay(ps->src);
 
     if (verbose)
         fprintf(stderr, "[pos_audio] source %d: '%s' at (%.0f,%.0f,%.0f) r=%.0f..%.0f\n",
@@ -512,7 +530,6 @@ int pos_audio_emitter_create(const char *name, float x, float y, float z,
     }
     PosSource *ps = &s_sources[h];
     ps->layer    = layer;
-    source_reverb(ps);                                            /* (1990) */
     ps->vol_b    = gain > 0.0f ? gain : 0.0f;
     ps->ref_dist = ref_dist;
     ps->max_dist = max_dist;
@@ -546,7 +563,7 @@ void pos_audio_emitter_play(int handle)
         }
     }
     if (ps->layer < s_snd_mode && !ps->loop) return;
-    alSourcef(ps->src, AL_GAIN, g);
+    source_place(ps, g);
     alSourceRewind(ps->src);
     alSourcePlay(ps->src);
     ps->stopped = 0;
@@ -560,7 +577,7 @@ void pos_audio_emitter_set_layer(int handle, int layer)
 {
     if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES || !s_sources[handle].in_use) return;
     s_sources[handle].layer = layer;
-    source_reverb(&s_sources[handle]);                            /* (1990) */
+    source_place(&s_sources[handle], s_sources[handle].vol_a * s_sources[handle].vol_b);
 }
 
 void pos_audio_emitter_stop(int handle)
@@ -883,7 +900,7 @@ void pos_audio_set_volume(int handle, int mode, float value)
         alGetSourcei(ps->src, AL_SOURCE_STATE, &st);
         if (st != AL_PLAYING) alSourcePlay(ps->src); /* FUN_8c0d4a32 */
     }
-    alSourcef(ps->src, AL_GAIN, after);
+    source_place(ps, after);
 }
 
 /* FUN_8c0d7172: denselben Platz wiederfinden, sonst einen freien nehmen.
@@ -963,14 +980,95 @@ static int reverb_old(void)
 float pos_audio_sfx_level(void) { return s_sfx_level; }
 
 /* 0x8c0d3bb8: rec+0x4a < 4 -> the voice feeds the DSP, else it stays dry */
-static void source_reverb(const PosSource *ps) { reverb_attach(ps->src, ps->layer < 4); }
+/* makeup: what source_place() added to the gain and the bus must not get (0 = as last time) */
+static void source_reverb(const PosSource *ps, float makeup)
+{
+    static float last[MAX_POS_SOURCES];
+    int i = (int)(ps - s_sources);
+    if (makeup > 0.0f) last[i] = makeup;
+    reverb_attach(ps->src, ps->layer < 4, last[i] > 0.0f ? last[i] : 1.0f);
+}
+
+/* (1991) THE PAN, 0x8c0d3c56..0x8c0d3cb6 and 0x8c02df22:
+ *     v = (1 - |fwd.x * d.x + fwd.z * d.z|) * distance / rec+0x20 (max)
+ *     p = (int)(16 + 16 * v), v negated on the right-hand side
+ * d the horizontal unit vector to the sound.  The AICA then turns ONE side
+ * down by 3 dB a step |p - 16| and leaves the other at full: a sound close by
+ * is nearly centred, one ahead or behind entirely.  Eight of eight voices in
+ * the savestates carry exactly this step.  OpenAL laid every source at its
+ * true angle: a full side from 60 degrees on, the centre 4.5 dB low, behind
+ * another 3 dB low -- and MIRRORED: the world is left-handed ((661): the
+ * picture is), OpenAL's is right-handed.
+ * Kept in OpenAL: the source goes to the angle that gives the step's ratio,
+ * at its own distance (so the distance model is untouched), with the gain
+ * that brings the louder side to 1.0.  Table measured with a loopback device
+ * in ALC_STEREO_BASIC_SOFT.  HH_PAN_OLD=1 = alt. */
+static int pan_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PAN_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+static const float k_pan[16][2] = {            /* angle, makeup */
+    { 0.0000f, 1.6788f }, { 0.1363f, 1.4385f }, { 0.2677f, 1.2764f }, { 0.3900f, 1.1684f },
+    { 0.5005f, 1.0976f }, { 0.5979f, 1.0522f }, { 0.6821f, 1.0239f }, { 0.7536f, 1.0070f },
+    { 0.8135f, 0.9976f }, { 0.8632f, 0.9929f }, { 0.9039f, 0.9912f }, { 0.9369f, 0.9912f },
+    { 0.9632f, 0.9920f }, { 0.9840f, 0.9932f }, { 1.0002f, 0.9945f }, { 1.0472f, 1.0000f },
+};
+
+/* the AICA step: > 0 = the right side louder, 0 = centre */
+static int pan_step(const PosSource *ps, float dist)
+{
+    const float *f = s_listen_fwd;
+    float dx = ps->pos[0] - s_listener[0], dz = ps->pos[2] - s_listener[2], h = sqrtf(dx*dx + dz*dz);
+    if (h <= 0.0f || ps->max_dist <= 0.0f) return 0;
+    dx /= h; dz /= h;
+    float v = (1.0f - fabsf(f[0]*dx + f[2]*dz)) * dist / ps->max_dist;
+    if (v < 0.0f) v = 0.0f;
+    if (v > 1.0f) v = 1.0f;
+    int right = dx * f[2] - dz * f[0] > 0.0f;
+    int p = (int)(16.0f + 16.0f * (right ? -v : v));
+    if (p > 31) p = 31;
+    int step = 16 - p;                         /* chip: 16 - p below 16, p above */
+    return step > 15 ? 15 : step;
+}
+
+static int s_pan_solo = -1;                    /* HH_PAN_TEST: only this one is heard */
+static void source_place(PosSource *ps, float g)
+{
+    if (s_pan_solo >= 0 && ps != &s_sources[s_pan_solo]) g = 0.0f;
+    if (pan_old()) { alSourcef(ps->src, AL_GAIN, g); source_reverb(ps, 1.0f); return; }
+    int step = 0;
+    if (ps->world) {
+        float d[3] = { ps->pos[0] - s_listener[0], ps->pos[1] - s_listener[1], ps->pos[2] - s_listener[2] };
+        float dist = sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
+        const float *f = s_listen_fwd;
+        float h = sqrtf(f[0]*f[0] + f[2]*f[2]);
+        step = pan_step(ps, dist);
+        if (h > 1e-4f) {
+            /* OpenAL's right for this listener = fwd x up = (-f.z, 0, f.x) */
+            float a = k_pan[abs(step)][0] * (step < 0 ? -1.0f : 1.0f), c = cosf(a), s = sinf(a) / h;
+            if (dist < 1.0f) dist = 1.0f;
+            alSource3f(ps->src, AL_POSITION, s_listener[0] + dist * (c * f[0] - s * f[2]),
+                       s_listener[1] + dist * c * f[1], s_listener[2] + dist * (c * f[2] + s * f[0]));
+        }
+    }
+    float m = k_pan[abs(step)][1];
+    if (getenv("HH_PAN_TRACE")) {
+        static int last[MAX_POS_SOURCES]; int i = (int)(ps - s_sources);
+        if (last[i] != step + 100) { last[i] = step + 100; fprintf(stderr, "[pan] %d '%s' Stufe %+d (rechts +), Blick (%.2f %.2f %.2f)\n", i, ps->name, step, s_listen_fwd[0], s_listen_fwd[1], s_listen_fwd[2]); }
+    }
+    alSourcef(ps->src, AL_MAX_GAIN, 2.0f);
+    alSourcef(ps->src, AL_GAIN, g * m);
+    source_reverb(ps, m);
+}
 
 static void sfx_level_apply(void)                     /* FUN_8c02e3c8 */
 {
     if (reverb_old()) { if (s_enabled) alListenerf(AL_GAIN, s_sfx_level); return; }
     if (!reverb_set_level((int)(11.0f * s_sfx_level))) return;
     for (int i = 0; i < MAX_POS_SOURCES; i++)
-        if (s_sources[i].in_use) source_reverb(&s_sources[i]);
+        if (s_sources[i].in_use) source_reverb(&s_sources[i], 0.0f);
     if (getenv("HH_REVERB_TRACE")) fprintf(stderr, "[reverb] Rampe %.2f -> Pegel %d\n", s_sfx_level, reverb_level());
 }
 
@@ -1006,6 +1104,21 @@ void pos_audio_tick(void)
     sfx_level_step();
 
     if (!s_enabled) return;
+    {   /* HH_PAN_TEST="<name>:<right>:<ahead>:<max>" -- (1991) test aid: a loop that many
+         * units to the right of the PICTURE and ahead of the camera, frame after frame */
+        static int h = -2; static float rt, ah, mx; static char nm[64];
+        if (h == -2) { const char *e = getenv("HH_PAN_TEST"); h = e && sscanf(e, "%63[^:]:%f:%f:%f", nm, &rt, &ah, &mx) == 4 ? -3 : -1; }
+        if (h == -3 && kmyGetFrameCount() > 60) h = pos_audio_emitter_start(nm, 0, 0, 0, mx * 0.9f, mx, 0.5f, 1, 1);
+        if (h >= 0) {
+            const float *f = s_listen_fwd; float n = sqrtf(f[0]*f[0] + f[2]*f[2]);
+            s_pan_solo = h;
+            if (s_stream_src) alSourceStop(s_stream_src);
+            s_sources[h].pos[0] = s_listener[0] + (rt * f[2] + ah * f[0]) / n;
+            s_sources[h].pos[1] = s_listener[1];
+            s_sources[h].pos[2] = s_listener[2] + (-rt * f[0] + ah * f[2]) / n;
+            if (pan_old()) alSource3f(s_sources[h].src, AL_POSITION, s_sources[h].pos[0], s_sources[h].pos[1], s_sources[h].pos[2]);
+        }
+    }
     ObjectManager *mgr = objman_get_global();
 
     static int occl_on = -1;
@@ -1038,7 +1151,7 @@ void pos_audio_tick(void)
             /* Typ 9/10: keine Entfernung, keine Sichtlinie -- aber die
              * Lautstaerkefaktoren gelten (FUN_8c0d707c gibt fuer sie die
              * Verstaerkung unveraendert zurueck). */
-            alSourcef(ps->src, AL_GAIN, ps->vol_a * ps->vol_b);
+            source_place(ps, ps->vol_a * ps->vol_b);
             continue;
         }
         s_tick_world++;
@@ -1068,7 +1181,7 @@ void pos_audio_tick(void)
                     (fabsf(pos_audio_dc_distance_gain(ps->ref_dist, ps->max_dist, d, g)
                          - al_linear_clamped_gain(ps->ref_dist, ps->max_dist, d, g))
                      > 1e-6f) ? "   ABWEICHUNG" : "");
-        alSourcef(ps->src, AL_GAIN, g);
+        source_place(ps, g);
     }
 }
 
@@ -1171,7 +1284,7 @@ int pos_audio_ramp_selftest(const char *tag, float target, int steps)
                 tag, s_sources[h].vol_a, target, rest);
 
         s_sources[h].vol_a = save_a; s_sources[h].vol_b = save_b;
-        alSourcef(s_sources[h].src, AL_GAIN, save_a * save_b);
+        source_place(&s_sources[h], save_a * save_b);
         return 1;
     }
     fprintf(stderr, "%s Blende: kein belegter Emitter, nicht getestet\n", tag);
@@ -1213,7 +1326,7 @@ void pos_audio_add_level_sound(const char *name, float x, float y, float z, floa
         snprintf(ps->name, sizeof ps->name, "%s", name);
     } else {
         s_sources[slot].layer = layer;
-        source_reverb(&s_sources[slot]);                          /* (1990) */
+        source_place(&s_sources[slot], s_sources[slot].vol_a * s_sources[slot].vol_b);
         if (cents) pos_audio_emitter_set_pitch(slot, pitch);
         if (start) pos_audio_emitter_play(slot);
     }

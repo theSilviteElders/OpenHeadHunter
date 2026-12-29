@@ -82036,8 +82036,19 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `src/aica_reverb.c` rechnet die 128 DSP-Schritte auf einen Einheitsimpuls (das Programm ist linear: kein FRC-Laden, kein Y_REG, kein ADREB). `src/reverb_send.c` gibt die Impulsantwort an OpenAL (`AL_SOFTX_convolution_effect`), Sendepegel 3 dB je Stufe. Ausklang 60 dB in 2,5 s. Ohne diese Erweiterung bleibt der Ton trocken, mit Meldung.
 - **Gemessen** (OpenAL-Loopback): Ausgabe und Impulsantwort ab Bild 1000 auf vier Stellen gleich; halbe Lautstärke bei halber Entfernung.
 - **Gemessen** (Tonausgabe in Datei, `.claude/work/tonlauf.sh`, RMS): Index 12 alt durchgehend 0,0, neu 0,05 bis 0,10. Index 27 alt 0,0012, neu 0,0025.
-- **Kein ROM-Wert:** Gesamtfaktor 0,7 für den Hall, weil OpenAL eine Quelle in der Mitte je Seite mit 0,6 spielt, der AICA mit 1,0. Bei Quellen genau seitlich ist der Hall damit 3 dB zu leise, in der Mitte 1,4 dB zu laut.
+- **Kein ROM-Wert** (ersetzt in (1991)): Gesamtfaktor 0,7 für den Hall, weil OpenAL eine Quelle in der Mitte je Seite mit 0,6 spielt, der AICA mit 1,0. Bei Quellen genau seitlich ist der Hall damit 3 dB zu leise, in der Mitte 1,4 dB zu laut.
 - **Nicht nachgebildet:** 16-Bit-Packung der Verzögerungsleitung. Klänge, die der Port über SDL statt OpenAL spielt, haben keinen Hall.
 - `HH_REVERB_OLD=1` = alt, `HH_REVERB_TRACE=1`. Nicht am Original angehört.
 - **Regression** 12, 15, 20, 27 (auch 60 Hz, `HH_FUZZ=73`), 29, 47, 51, Disc 2 Index 63: ohne Fehlermeldung.
 - **Durchsicht:** 470 aufgerufene ROM-Funktionen ohne Adresse im Port aufgelistet (`.claude/work/ungenannt.py`). Im Heldenmodul und in der Gegnersteuerung ab 0x8c0d0000 bleibt keine übrig; die gelesenen übrigen sind Hilfsfunktionen, SDK oder Entwicklermenü. Nicht alle 470 gelesen.
+
+## (1991) Raumklang: links und rechts waren vertauscht, das Panorama zu extrem
+
+- **Seite vertauscht:** Die Spielwelt ist linkshändig ((661) spiegelt deshalb das Bild), OpenAL rechnet rechtshändig. Ein Klang rechts im Bild kam links. Gemessen: 600 rechts/600 voraus alt links 8,2 dB lauter, neu rechts 6,0 dB.
+- **ROM** (0x8c0d3c56..0x8c0d3cb6, 0x8c02df22): `v = (1 − |Blick·Richtung|, nur xz) · Entfernung / Reichweite`, Stufe `int(16 + 16 v)`. Je Stufe Abstand von 16 wird eine Seite 3 dB leiser, die andere bleibt voll. Nahe Klänge liegen also fast mittig.
+- **Beleg:** `DIPAN` von acht Stimmen aus vier Flycast-Ständen (`.claude/work/pan_state.py`), acht von acht exakt.
+- **Port vorher:** wahrer Winkel in OpenAL: ab 60° nur noch ein Ohr, Mitte 4,5 dB zu leise, hinter der Kamera weitere 3 dB.
+- **Gebaut:** `source_place()` in `positional_audio.c`: Quelle bei gleicher Entfernung auf den Winkel der ROM-Stufe, Ausgleich der Verstärkung, Hall ohne diesen Ausgleich. Damit entfällt der Schätzfaktor 0,7 aus (1990). Ausgabe `ALC_STEREO_BASIC_SOFT`, also ohne Kopfhörersimulation. Ortlose Sprache mittig voll, Stereoströme getrennt je Seite. `HH_PAN_OLD=1` = alt.
+- **Gemessen** (`HH_PAN_TEST`, `.claude/work/panmess.sh`): 1200 seitlich 29,5 / −26,6 dB (Stufen 10 und 9), 60/60 neben der Kamera 3,0 dB (alt −22,8), Mitte und Seite gleich stark. An der Tankstelle keine Übersteuerung (3 von 1,0 Mio. Werten).
+- **Lautstärkekurve** geprüft: Tabelle 0x8c204be4 gleicht die 0,375-dB-Stufen des Chips aus; linear wie im Port.
+- **Regression** 12, 15, 20, 27 (60 Hz, `HH_FUZZ=74`), 29, 51, Disc 2 Index 63: ohne Fehlermeldung. Nicht am Original angehört.

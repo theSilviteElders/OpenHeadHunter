@@ -81982,3 +81982,4 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `video_enemy_dt()` an allen genannten Stellen. Der Leerlaufblick hält 2,4–3,6 s (Takte mal dt, 0x8c0fe392). Laserpuls (`FUN_8c092916`) roh mit 25/s nach (1984). `HH_ENEMY_DT_OLD=1` = alt. 60 Hz unverändert.
 - **Am Original bestätigt** (`feuer_lab2_20261203.txt`, 50 Hz, 1381 Takte): Anschlag in Schritten von 0,24; Zielgenauigkeit im Mittel 0,0053 je Takt, Treffer senkt um 0,18; Pegel 0,230 / 0,581 / 0,873. Die neue Formel ergibt 0,230 / 0,580 / 0,873, die alte 0,160 / 0,416 / 0,659.
 - **Nicht am Original gemessen:** Drehung, Gangwechsel und Kopfblick; dort nur nach dem ROM.
+- **Magazinwechsel, Berichtigung zu (1963)/(1984):** 20 Wechsel gemessen (Index 12, zwei Schützen, neu und alt): 3,73 bis 3,97 s, Mittel 3,82 und 3,88 s. Der Originalwert von etwa 3,96 s liegt in dieser Streuung (Feuerverzögerung ±3 Takte). Eine Abweichung ist damit nicht belegt; die 5 Takte aus (1963) waren ein Vergleich zu weniger Werte.

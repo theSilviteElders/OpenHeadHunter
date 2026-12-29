@@ -449,6 +449,8 @@ Nur nach Werten gebaut, noch nicht gehört. Mit Flycast vergleichen:
 - **Bombenrätsel** (`--ahf-index 30`): Tempo der Anzeige bei 50 Hz.
 - **Wachen bei 50 Hz** (todo (1982), kein Klang): Sie bemerken Jack etwas schneller und halten auf Streife 3 s statt 3,6 s an. Seit (1985) drehen sie sich auch schneller und nehmen die Waffe zügiger hoch.
 
-## Magazinwechsel eines Zielschützen aufnehmen (todo (1984)) -- offen
+## Magazinwechsel eines Zielschützen aufnehmen (todo (1984)) -- nicht mehr nötig
+
+Nach 20 Messungen im Port liegt der Originalwert in der Streuung, siehe (1985).
 
 Tankstelle in Flycast, die Zielschützen etwa 20 s ungestört schießen lassen (nicht pausieren), dabei zeichne ich `ai+0x164`, `+0xbc`, `+0xd8`, `+0x324` auf.

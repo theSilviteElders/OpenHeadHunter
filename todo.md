@@ -81962,3 +81962,4 @@ Punkt 4 (Tod) ist (1858).
 - **Laufgrenze** von `Go_To`/`Get_To` aus dem Profil (0x8c0e0380, 0x8c0e0494): jetzt mal G, über `asb_sub_ticks()`.
 - **Gemessen** (Index 29, `HH_AP_ALWAYS=2`): Nach dem Hocken Magazin 8, dann 42/43 Takte Warten. Vom ersten zum zweiten Hocken 175 Takte, alt 205. Die Laufgrenze ist nicht einzeln gemessen.
 - Regression 15/28 ohne Fehlermeldung.
+- **Gegenprobe** (`.claude/work/gmarken.py`): alle 138 Stellen des ROM mit dem 50-Hz-Faktor durchgesehen. Die Stellen ohne Portzitat sind gebaut (Nachladeklänge, Musik in Sekunden), tot (Adam-2-Zähler 0x8c061c10, siehe (1724)) oder Anzeige-/Kameradauern, die hier nur gesichtet und nicht einzeln nachgemessen sind.

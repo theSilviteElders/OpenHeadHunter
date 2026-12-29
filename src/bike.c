@@ -1389,7 +1389,28 @@ void bike_rider_bone(const GameObject *obj, int slot, float *qx, float *qy, floa
     *qx = p[0]; *qy = p[1]; *qz = p[2]; *qw = p[3];
 }
 
-/* (1421) Sitzknoten des Motorradmodells (BikeJack, Knoten 1). HH_BIKE_SEAT_OLD=1 = alt (kein Versatz). */
+/* (1995) root translation of the mixed pose, less pose 0's */
+static void rider_root_shift(const GameObject *obj, float out[3])
+{
+    if (!bike_posemix() || !obj->anim || obj->anim->clip_count < 20) return;
+    float L = bike_drive_pose_L(&g_drv), K = bike_drive_pose_K(&g_drv), V = g_drv.pose_fwd;
+    const char *pf = getenv("HH_BIKE_POSE_FORCE"); float fa, fb, fc;
+    if (pf && sscanf(pf, "%f:%f:%f", &fa, &fb, &fc) == 3) { L = fa; K = fb; V = fc; }
+    int l = L < 0.0f, k = K < 0.0f;
+    const int ix[10] = { 0, 1 + l, 9, 10 + l, 7 + k, (k ? 5 : 3) + l, 16 + k, (k ? 14 : 12) + l, 19, 0 };
+    const float *t[10];
+    for (int i = 0; i < 10; i++) if (!(t[i] = obj->anim->clips[ix[i]].pos_tracks)) return;
+    L = fabsf(L); K = fabsf(K);
+    for (int a = 0; a < 3; a++) {
+#define MIX(x, y, w) ((x) + ((y) - (x)) * (w))
+        float s = MIX(MIX(t[0][a], t[1][a], L), MIX(t[2][a], t[3][a], L), V);
+        float n = MIX(MIX(t[4][a], t[5][a], L), MIX(t[6][a], t[7][a], L), V);
+        out[a] = MIX(t[8][a], MIX(s, n, K), g_drv.ground) - t[9][a];
+#undef MIX
+    }
+}
+
+/* (1421) seat offset of the rider. HH_BIKE_SEAT_OLD=1 = none, HH_BIKE_SEAT_NODE=1 = the bike's seat node ((1421)). */
 /* (1623) obj is the ridden bike itself */
 int bike_is_vehicle(const GameObject *obj)
 {
@@ -1417,7 +1438,21 @@ int bike_rider_seat_offset(const GameObject *obj, float out[3])
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_BIKE_SEAT_OLD"); old = (e && e[0] == '1'); }
     if (old || !g_rider || obj != g_rider || !bike_active()) return 0;
-    out[0] = 0.4f; out[1] = 0.0f; out[2] = 40.3f;   /* Fahrer schaut lokal -z, das Motorrad +z: Vorzeichen gedreht */
+    static int node = -1;
+    if (node < 0) { const char *e = getenv("HH_BIKE_SEAT_NODE"); node = (e && e[0] == '1'); }
+    if (node) { out[0] = 0.4f; out[1] = 0.0f; out[2] = 40.3f; return 1; }
+    /* (1995) FUN_8c042294: rider = bike x (0, 93, 30 behind).  The mixed pose
+     * then shifts the root by its own translation less Straight's (0x8c0f85a0
+     * .. 0x8c0f8aa2, the weights of the bones, no foot term).  The rider's files
+     * look along -z, so 30 behind is +z; the shift is in the same space and
+     * keeps the hands on the bar (the DC's own chain: 10 units at most over
+     * the lean poses, 20..47 with a sign turned). */
+    float d[3] = { 0.0f, 0.0f, 0.0f };
+    rider_root_shift(obj, d);
+    const AOBModel *m = obj->aob_model;
+    int rn = m ? m->slot_to_node[0] : -1;
+    float hip = (m && rn >= 0 && rn < m->node_count) ? m->nodes[rn].local_matrix[7] : 93.0f;
+    out[0] = d[0]; out[1] = 93.0f + d[1] - hip; out[2] = 30.0f + d[2];
     return 1;
 }
 

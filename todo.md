@@ -82080,3 +82080,18 @@ Punkt 4 (Tod) ist (1858).
 - **Neues Mittel:** Die Spielstände enthalten die ganze KAMUI-Zeichenliste des letzten Bildes (Kopf 0x808c…, Ecken 32 Byte: Kennung, x, y, 1/z, u, v, Helligkeit, Versatz). `.claude/work/tafit.py`, `eckvgl.py`, `taflaechen.py` lesen sie.
 - **Kein Fehler:** Jack ist im Garagen-Spielstand trotzdem um 20 % dunkler als im Direktstart. Er trägt dort `JackHalfAction`, dessen Körper die Lichtsätze (0,5; 0,5; 0,5) hat statt (1,5; 0,5; 0,2); das Outfit folgt dem Spielfortschritt.
 - **Regression:** Level 15, 18, 20, 27 (60 Hz), 29, 51, Disc 2 63 mit `HH_FUZZ`; Referenzbilder villa, hq3, office, mall unverändert. Damit ist auch (1992) über diese Level gelaufen.
+
+## (1995) Motorrad: Jack sitzt richtig und behält in der Kurve beide Hände am Lenker
+
+- **Gefunden** am Flycast-Stand ohne Nummer (Stadt, Motorrad steht; `.claude/work/szenenbild.py mo`): Jack saß im Port 10 Einheiten weiter hinten und 6 höher. (1421) hatte den Sitzknoten des Motorradmodells angenommen.
+- **ROM** `FUN_8c042294`: Fahrermatrix = Motorradmatrix × (0, 93, 30 nach hinten). Dazu die Wurzelverschiebung der gemischten Pose minus die von „Straight“ (0x8c0f85a0..0x8c0f8aa2, Gewichte wie bei den Knochen, zuletzt Jump über den Bodenanteil, die Füße ohne Anteil). Die Zahlen stehen am Anfang jeder `.AIA` und waren schon geladen, aber ungenutzt.
+- **Vorzeichen** über die nachgerechnete Knochenkette des Originals (`.claude/work/fahrerkette.py`; Matrizen im RAM und aus den Dateien auf 0,000 gleich): Verschiebung ungespiegelt, dann bewegen sich die Hände über die Neigeposen höchstens 10 Einheiten; mit einem gedrehten Vorzeichen 20 bis 47.
+- **Gemessen:** Hüfte im Stand (23223; 607) in beiden, Kopfhöhe im Bild gleich. In der Kurve wandert das Becken 18 Einheiten nach innen, die Hände bleiben an den Griffen; vorher blieb das Becken mittig und die Hände griffen daneben.
+- **Schalter:** `HH_BIKE_SEAT_NODE=1` = Stand (1421), `HH_BIKE_SEAT_OLD=1` = ganz ohne Versatz.
+- **Regression:** 51, 45 (60 Hz), 12, Disc 2 63 mit `HH_FUZZ`.
+- **Bildwinkel:** In vier Szenen mit der normalen Verfolgerkamera (Tankstelle zweimal, Garage, Stadt) liegen Original und Port mit 51,28° waagrecht deckungsgleich.
+
+### Kein Portfehler, sondern Flycast
+
+- Schatten auf **durchscheinenden** Flächen (gelber Fahrbahnstreifen) fehlen in Flycast mit Renderer 4 (Vulkan ohne Pixelsortierung). Das ROM verlangt sie über `UA_OPMOD_AS_TRMOD` ((1455)).
+- **Mipmaps:** Flycast nimmt eine feinere Stufe (Lüftungsgitter der Garage). Laut Hardware-Doku wird der D-Wert mit der Einstellung multipliziert, 1,0 ändert also nichts; so rechnet der Port.

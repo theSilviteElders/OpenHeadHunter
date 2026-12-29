@@ -474,3 +474,15 @@ Mit Flycast vergleichen (DSP ist dort eingeschaltet). Tankstelle (12): Raumklän
 ## Links und rechts beim Raumklang (todo (1991)) -- offen
 
 Mit Kopfhörern: Eine Klangquelle im Bild suchen (Getränkeautomat an der Tankstelle) und die Kamera drehen. Der Klang muss auf der Seite liegen, auf der die Quelle im Bild ist. In der Nähe ist der Unterschied zwischen links und rechts klein, das ist im Original auch so.
+
+## Jack auf dem Motorrad (todo (1995)) -- offen
+
+`./headhunter --ahf-index 51 --video-hz 50`: Er sitzt jetzt tiefer und weiter vorn. In schnellen Kurven rückt das Becken nach innen, beide Hände bleiben am Lenker. Mit Flycast vergleichen, links und rechts.
+
+## Licht auf Figuren (todo (1994)) -- offen
+
+Mall-Garage (19), Kanalisation (20): Figuren nehmen keine Farbe mehr von Lampen anderer Stockwerke oder Räume an. Achten auf plötzliche Helligkeitssprünge beim Gehen, und ob sie im Original an derselben Stelle sind.
+
+## Toter Informant im Auto (todo (1992)) -- offen
+
+Tankstelle (12), brennendes Auto: Er sitzt jetzt am Steuer.

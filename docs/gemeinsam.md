@@ -455,7 +455,7 @@ Nach 20 Messungen im Port liegt der Originalwert in der Streuung, siehe (1985).
 
 Tankstelle in Flycast, die Zielschützen etwa 20 s ungestört schießen lassen (nicht pausieren), dabei zeichne ich `ai+0x164`, `+0xbc`, `+0xd8`, `+0x324` auf.
 
-## Motorradkamera: neuer Abstand (todo (1986)) -- offen
+## Motorradkamera: neuer Abstand (todo (1986)) -- vom Nutzer bestätigt (2026-12-29), ohne Messvideo
 
 `./headhunter --ahf-index 51 --video-hz 50`: Bei hohem Tempo bleibt die Kamera weiter zurück als bisher. Mit Flycast vergleichen, auch Kurven, Bremsen und Losfahren. Danach dasselbe mit `HH_CAM_FOV=51.28` davor (Bildwinkel des Originals) und entscheiden, ob das die Vorgabe werden soll.
 
@@ -475,7 +475,7 @@ Mit Flycast vergleichen (DSP ist dort eingeschaltet). Tankstelle (12): Raumklän
 
 Mit Kopfhörern: Eine Klangquelle im Bild suchen (Getränkeautomat an der Tankstelle) und die Kamera drehen. Der Klang muss auf der Seite liegen, auf der die Quelle im Bild ist. In der Nähe ist der Unterschied zwischen links und rechts klein, das ist im Original auch so.
 
-## Jack auf dem Motorrad (todo (1995)) -- offen
+## Jack auf dem Motorrad (todo (1995)) -- vom Nutzer bestätigt (2026-12-29), ebenso kein Schießen beim Fahren (2013)
 
 `./headhunter --ahf-index 51 --video-hz 50`: Er sitzt jetzt tiefer und weiter vorn. In schnellen Kurven rückt das Becken nach innen, beide Hände bleiben am Lenker. Mit Flycast vergleichen, links und rechts.
 

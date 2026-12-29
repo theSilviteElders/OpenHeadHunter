@@ -502,3 +502,7 @@ Disc 2, Index 59: Adam1 hat jetzt einen hellen Schimmer um den Körper. Stärke 
 ## Geneigte Kameras (todo (2001)) -- offen
 
 Über die Hälfte der festen Kameras war leicht schief gestellt gemeint und stand im Port gerade. Beim Spielen auf Stellen achten, die jetzt unerwartet schräg wirken, besonders HQ (15, 27) und Labor (Disc 2).
+
+## Pausenmenü (todo (2002), (2003)) -- offen
+
+STAT ist mit dem Original abgeglichen. Für MAP, CASIO VM und ITEM je einen Spielstand mit geöffnetem Reiter in Flycast anlegen, dann lassen sich auch diese Seiten vergleichen. Außerdem Sonnenbrille oder Nachtsichtgerät aufsetzen: Feld „Objekt“ zeigt das Bild.

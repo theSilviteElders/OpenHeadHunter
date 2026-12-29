@@ -214,7 +214,9 @@ static void rom_label(float ga)
  *     or `infinite` at (x-185, y-215)
  *   `IndicatorItem`, TEXA frame = the weapon's item, at (x-285, y-208).
  * All white at the gauge alpha. */
+static int ammo_item_of(int item);
 static const int k_ammo_of[][2] = { {2,79},{3,79},{4,80},{9,82},{8,81},{5,83},{12,79} };   /* 0x8c150dac */
+int player_hp_ammo_item(int item) { return ammo_item_of(item); }
 static int ammo_item_of(int item)
 {
     for (unsigned i = 0; i < sizeof k_ammo_of / sizeof k_ammo_of[0]; i++)

@@ -64,4 +64,6 @@ int   player_hp_use_adrenaline(void);
 void        player_hp_set_label(const char *label);
 const char *player_hp_label(void);
 
+int  player_hp_ammo_item(int item);           /* FUN_8c08fb8e: weapon item -> ammo item, 79 = endless, 0 = none */
+
 #endif /* HH_PLAYER_HP_H */

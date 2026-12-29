@@ -1,6 +1,7 @@
 /* pause_menu.c -- siehe pause_menu.h. */
 
 #include "hero_crouch.h"
+#include "asset_index.h"
 #include "document_db.h"
 #include "licence_test.h"
 #include "pause_menu.h"
@@ -203,6 +204,7 @@ static int       g_model_tex[PM_MODEL_MAX];   /* gebundene Texturen je Modell */
 static int       g_pm_tex_noname, g_pm_tex_nofile;
 static int       g_widget_model[PM_WIDGET_COUNT];   /* Index in g_model, -1 */
 static int       g_loaded;
+static int       g_pm_load_no;         /* counts pause_menu_init(), for pm_sort_widgets() */
 
 static int  g_open;
 static PmTab g_tab = PM_TAB_DATA;
@@ -282,6 +284,9 @@ void pause_menu_reset(void)
 }
 
 /* Findet oder laedt das Modell zu einem Namen. Ergebnis: Index oder -1. */
+static int pm_equip_old(void);
+static int pm_flash_old(void);
+static int pm_is_stat_title(int i);
 static int model_for(const char *dir, const char *name)
 {
     char path[256];
@@ -296,8 +301,14 @@ static int model_for(const char *dir, const char *name)
     m = (AOBModel *)malloc(sizeof(AOBModel));
     if (!m) return -1;
     if (!aob_load_quiet(path, m) || m->vertex_count == 0) {
-        aob_morph_free(m); free(m);
-        return -1;
+        /* (2003) hud\\infinite lies in HEADHUNTER.AHF, not in the menu's
+         * archive: the on-disk index, as in hud_sprite_load() */
+        char want[96], disk[1024];
+        snprintf(want, sizeof(want), "%s.aob", name);
+        if (pm_equip_old() || !asset_index_find(want, disk, sizeof(disk)) || !aob_load_disk(disk, m) || m->vertex_count == 0) {
+            aob_morph_free(m); free(m);
+            return -1;
+        }
     }
     /* (579) Texturen gleich mitbinden. `aob_bind_textures()` baut denselben
      * Pfad wie das ROM (`HEADHUNTER\\TEXTURE\\<name>.PVR`) und faellt auf
@@ -715,6 +726,40 @@ static int g_item_col;            /* DAT_8c14da5c */
  * (0x8c2460d0).  60 = ein Feld (y 33/-27/-87/-147).  HH_PM_RING_SLIDE_OLD=1
  * = ohne. */
 static int g_ring_slide[2], g_ring_step[2];
+/* (2002) FUN_8c0833d0: the arrows and the L / R letters rest at grey 120 and
+ * flash to 255 for 10 frames when their direction is used (0x8c14d768/76c,
+ * 0x8c2444a0/a4, 0x8c246064..70).  Counted per DC frame in
+ * pm_ring_slide_tick().  HH_PM_FLASH_OLD=1 = always white, and all four tabs
+ * glowing. */
+enum { PM_FL_L, PM_FL_R, PM_FL_SUBL, PM_FL_SUBR, PM_FL_UP0, PM_FL_UP1, PM_FL_DN0, PM_FL_DN1, PM_FL_IN, PM_FL_OUT, PM_FL_N };
+static int g_pm_flash[PM_FL_N];
+static int pm_equip_old(void)            /* (2003) HH_PM_EQUIP_OLD=1 = the column stays empty */
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_EQUIP_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static int pm_flash_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_PM_FLASH_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+static unsigned int pm_flash_argb(int k)
+{
+    unsigned int g = (unsigned int)(int)(120.0f + 135.0f * ((float)g_pm_flash[k] / 10.0f));
+    return 0xff000000u | g << 16 | g << 8 | g;
+}
+static int pm_flash_of_widget(int i)
+{
+    switch (i) {
+    case 27: return PM_FL_L;      case 28: return PM_FL_R;        /* TOP_left / TOP_right */
+    case 87: return PM_FL_SUBL;   case 86: return PM_FL_SUBR;     /* submenu_arrow_* */
+    case 57: return PM_FL_UP0;    case 56: return PM_FL_UP1;      /* DATA_arrow_up, x -228 = objects */
+    case 59: return PM_FL_DN0;    case 58: return PM_FL_DN1;
+    default: return -1;
+    }
+}
 static int pm_ring_slide_old(void)
 {
     static int v = -1;
@@ -723,7 +768,9 @@ static int pm_ring_slide_old(void)
 }
 static void pm_ring_slide_start(int col, int down)
 {
-    if (pm_ring_slide_old() || col < 0 || col > 1) return;
+    if (col < 0 || col > 1) return;
+    g_pm_flash[(down ? PM_FL_DN0 : PM_FL_UP0) + col] = 10;
+    if (pm_ring_slide_old()) return;
     g_ring_slide[col] = down ? -60 : 60;
     g_ring_step[col]  = down ? 10 : -10;
 }
@@ -733,6 +780,7 @@ static void pm_ring_slide_tick(void)
     acc += kmyGetDeltaTime() * video_step_rate();   /* (1997) */
     int st = (int)acc; if (st > 6) st = 6;
     acc -= (float)(int)acc;
+    for (int k = 0; k < PM_FL_N; k++) { g_pm_flash[k] -= st; if (g_pm_flash[k] < 0) g_pm_flash[k] = 0; }
     for (; st > 0; st--)
         for (int c = 0; c < 2; c++)
             if (g_ring_slide[c] != 0) {
@@ -934,7 +982,8 @@ static void pm_fill_value_slots(void)
  * white for t = 10.  The input (0x8c08873c..0x8c08878c) sets OUT to 10 when
  * the wanted zoom fell by more than 0.01 this frame, IN when it rose.
  * HH_PM_INOUT_OLD=1 = both white as before. */
-static int g_map_in_t, g_map_out_t;
+#define g_map_in_t  g_pm_flash[PM_FL_IN]
+#define g_map_out_t g_pm_flash[PM_FL_OUT]
 static int g_obj_page;            /* (1342) DAT_8c14da30, never reset by the ROM */
 
 /* (1342) the menu's key repeat, 0x8c08821c head + FUN_8c0881d0:
@@ -959,8 +1008,7 @@ static int pm_repeat(int id)
 }
 static unsigned int pm_inout_argb(int *t)
 {
-    if (*t < 1) *t = 0; else (*t)--;
-    unsigned int g = (unsigned int)(int)(120.0f * ((float)*t / 10.0f) + 135.0f);
+    unsigned int g = (unsigned int)(int)(120.0f + 135.0f * ((float)*t / 10.0f));   /* (2002) rests at 120, not 135 */
     return 0xff000000u | g << 16 | g << 8 | g;
 }
 
@@ -1089,6 +1137,7 @@ static void pm_draw_text(void)
             float a = (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);
             x += (int)a;
         }
+        if (pm_is_stat_title(i)) continue;
         unsigned int argb = k_text_slots[i].argb;
         if (k_text_slots[i].tab == PM_TAB_MAP && (k_text_slots[i].row == 159 || k_text_slots[i].row == 160)) {
             static int old = -1;
@@ -1102,6 +1151,61 @@ static void pm_draw_text(void)
             argb = pm_inout_argb(k_text_slots[i].row == 34 ? &g_map_out_t : &g_map_in_t);
         pm_text_at(k_text_slots[i].font, (float)x, (float)k_text_slots[i].y,
                    argb, t, k_text_slots[i].align);
+    }
+}
+
+/* (2002) Depth of a widget = pos[2] - mesh y (500 + that is the depth in the
+ * savestate's draw list: SELECT_top_glow 500.093, TOP_frame 499.99, Beehive
+ * 508.02); far first, ties in the order of creation. */
+static int   pm_order[PM_WIDGET_COUNT];
+static float pm_widget_depth(int i)
+{
+    const AOBModel *m = g_widget_model[i] >= 0 ? g_model[g_widget_model[i]] : NULL;
+    float y = 0.0f, lo = 1e9f, hi = -1e9f;
+    if (m && m->vertex_count > 0) {
+        for (int v = 0; v < m->vertex_count; v++) { float q = m->vertices[v].y; if (q < lo) lo = q; if (q > hi) hi = q; }
+        if (hi - lo < 1.0f) y = m->vertices[0].y;         /* a mesh that lies in XY has its height there */
+    }
+    return k_widgets[i].pos[2] - y;
+}
+static void pm_sort_widgets(void)
+{
+    /* Only STAT is proven widget by widget (savestate).  ITEM and MAP switch
+     * the depth compare for their own parts, so there the parts common to all
+     * tabs (FUN_8c087e30, called first) are sorted and the tab's own follow
+     * in the order of creation. */
+    static int have = -1;                                  /* the models are loaded anew on every opening */
+    const int all = g_tab == PM_TAB_STAT;
+    if (have == g_pm_load_no * 2 + all) return;
+    have = g_pm_load_no * 2 + all;
+    float d[PM_WIDGET_COUNT];
+    for (int i = 0; i < PM_WIDGET_COUNT; i++) {
+        int k = i;
+        const int common = i <= 5 || (i >= 22 && i <= 28) || (i >= 48 && i <= 51);
+        d[i] = (all || common) ? pm_widget_depth(i) : -1000.0f;
+        while (k > 0 && d[pm_order[k - 1]] < d[i] - 0.0005f) { pm_order[k] = pm_order[k - 1]; k--; }
+        pm_order[k] = i;
+    }
+}
+static int pm_surf_opaque(const AOBModel *m, int si)
+{
+    return !m->surf_additive[si] && !m->surf_has_alpha[si] && AOB_SURF_ALPHA(m, si) == 255 && (m->surf_argb[si] >> 24) == 0xff;
+}
+
+/* (2002) On STAT the heading "Status" is drawn first: FUN_8c087998 prints it,
+ * FUN_8c087d28 (deferred by G_8c14da98) then lays the plate and the additive
+ * glow over it.  The other tabs print their heading last. */
+static int pm_is_stat_title(int i)
+{
+    return !pm_flash_old() && k_text_slots[i].tab == PM_TAB_STAT && k_text_slots[i].x == 92 && k_text_slots[i].y == 100;
+}
+static void pm_draw_stat_title(void)
+{
+    for (int i = 0; i < PM_TEXT_SLOTS; i++) {
+        const char *t = pm_is_stat_title(i) ? pm_slot_text(i) : NULL;
+        if (!t || !t[0]) continue;
+        float a = k_text_slots[i].anchored ? (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor) : 0.0f;
+        pm_text_at(k_text_slots[i].font, 92.0f + a, 100.0f, k_text_slots[i].argb, t, k_text_slots[i].align);
     }
 }
 
@@ -1358,12 +1462,22 @@ static void pause_menu_draw(void)
         g_anchor = keep_anchor - (float)g_slide_dir * PM_SLIDE_WIDTH;
         g_pm_old_pass = 1;
     }
-    for (i = 0; i < PM_WIDGET_COUNT; i++) {
+    /* (2002) The PowerVR draws the opaque surfaces first, then the translucent
+     * ones from far to near, whatever the call order.  In the order of
+     * creation BACK_panlayer (the one opaque layer) covered the additive
+     * BACK_Beehive and BACK_neurolines_top, and SELECT_top_glow lay over
+     * TOP_frame.  Two passes over pm_order. */
+    const int sorted = !pm_flash_old();
+    if (sorted) pm_sort_widgets();
+    for (int ord = 0; ord < PM_WIDGET_COUNT * (sorted ? 2 : 1); ord++) {
+        const int opaque_pass = sorted && ord < PM_WIDGET_COUNT;
+        i = sorted ? pm_order[ord % PM_WIDGET_COUNT] : ord;
         const AOBModel *m;
         float ox, oy;
         int si;
         int wtm = 0;
         if (g_only_widget >= 0 && i != g_only_widget) continue;
+        if (i == 6 && g_tab == PM_TAB_STAT && !opaque_pass) { pm_draw_stat_title(); glEnable(GL_BLEND); glDisable(GL_DEPTH_TEST); }
         if (g_widget_model[i] < 0) continue;
         {   /* (1637) SELECT_frame[0]/SELECT_glow[0] (40/44, 0x8c2445e4/
              * 0x8c2445f4) zeichnet auch FUN_8c087d28 (0x8c087d9c/0x8c087da6),
@@ -1372,6 +1486,8 @@ static void pause_menu_draw(void)
              * der Kasten um "Status". HH_PM_STATSEL_OLD=1 = alt. */
             unsigned char tm = i < (int)sizeof(k_widget_tabs) ? k_widget_tabs[i] : 0;
             if ((i == 40 || i == 44) && !getenv("HH_PM_STATSEL_OLD")) tm |= 0x08;
+            /* (2002) ... and TOP_submenu[0] and its plate (0x8c24461c / 0x8c24462c, 0x8c087d88 / 0x8c087d92) */
+            if ((i == 6 || i == 10 || i == 65) && !pm_flash_old()) tm |= 0x08;   /* 65: 0x8c2445e0, 0x8c087e12 */
             if (tm && !(tm & (1 << (int)g_tab)))
                 continue;                       /* 0x10 = no drawer at all (680) */
             wtm = tm;
@@ -1379,6 +1495,8 @@ static void pause_menu_draw(void)
              * fuer die hi-Variante am Reiter; im Original steht die Leiste
              * still -- wie die gemeinsamen Teile behandeln. */
             if (i >= 14 && i <= 21) wtm = 0;
+            /* (2002) FUN_8c087e30 0x8c087eb8: ONE SELECT_top_glow, [0x8c244604 + 4 * tab] */
+            if (i >= 48 && i <= 51 && i - 48 != (int)g_tab && !pm_flash_old()) continue;
             if (g_pm_old_pass && !wtm) continue;     /* (1685) gemeinsame Teile nur einmal */
         }
         /* (679) FUN_8c0866a4 draws by sub-page: the two DATA frames on
@@ -1437,14 +1555,29 @@ static void pause_menu_draw(void)
             static AOBModel *dirty;
             static uint16_t saved[AOB_MAX_SURFACES];
             AOBModel *cur = g_model[g_widget_model[i]];
-            if (dirty && (cur != dirty || i < 70 || i > 77)) {
+            const int own = (i >= 70 && i <= 77) || (!pm_equip_old() && (i == 65 || i == 88 || i == 93));
+            if (dirty && (cur != dirty || !own)) {
                 memcpy(dirty->texa_index, saved, sizeof(saved));
                 dirty = NULL;
             }
-            if (!dirty && i >= 70 && i <= 77) {
+            if (!dirty && own) {
                 memcpy(saved, cur->texa_index, sizeof(saved));
                 dirty = cur;
             }
+        }
+        /* (2003) The right column, on STAT (FUN_8c087998, 0x8c087c30..) and
+         * ITEM (FUN_8c0854c0, 0x8c085b2c / 0x8c085eb0..): 65 the weapon in
+         * hand, 88 the goggles (50) or else the shades (90), 93 the weapon's
+         * ammunition, or 94 the infinity sign when that is item 79.  All
+         * four had no picture. */
+        if (!pm_equip_old() && (i == 65 || i == 88 || i == 93 || i == 94)) {
+            int w = hero_weapon_current(), id = w > 0 ? hero_weapon_item(w) : 0;
+            if (id < 0) id = 0;
+            if (i == 88)      id = hero_gear_goggles_set() ? 50 : hero_gear_shades() ? 90 : 0;
+            else if (i != 65) id = id > 0 ? player_hp_ammo_item(id) : 0;
+            { static int n; if (getenv("HH_PM_WIDGET_DUMP") && n++ < 4) fprintf(stderr, "[pmequip] %d Waffe %d Gegenstand %d -> Bild %d\n", i, w, w > 0 ? hero_weapon_item(w) : 0, id); }
+            if (id <= 0 || (i == 93 && id == 79) || (i == 94 && id != 79)) continue;
+            if (i != 94) item_texa = id;
         }
         /* 66/67 (0x8c2460f0[r]) zeichnet FUN_8c0854c0 bei 0x8c0857e6 nur,
          * solange ein Ring rollt (G_8c24605c) -- der Port rollt nicht. */
@@ -1586,6 +1719,7 @@ static void pause_menu_draw(void)
             }
         }
         for (si = 0; si < m->surface_count; si++) {
+            if (sorted && pm_surf_opaque(m, si) != opaque_pass) continue;   /* (2002) */
             uint32_t argb;
             float sx = 0.0f, sz = 0.0f;
             int c, end, k, bone, bni;
@@ -1629,6 +1763,7 @@ static void pause_menu_draw(void)
                 glBlendFunc(GL_SRC_ALPHA, (!addi_old && m->surf_additive[si]) ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
             }
             argb = m->surf_argb[si];
+            if (!pm_flash_old() && pm_flash_of_widget(i) >= 0) argb = pm_flash_argb(pm_flash_of_widget(i));   /* (2002) */
             if (m->cola_count > 0 && !getenv("HH_HUD_COLA_OLD")) {   /* (1903) the A/Y buttons pulse through their COLA bank */
                 int on = m->surf_obj_node[si], nd = (on >= 0 && on < AOB_MAX_BONES) ? on + 1 : 0;
                 asw_cola_model_tick(m);
@@ -1646,6 +1781,7 @@ static void pause_menu_draw(void)
                           (float)((argb >>  8) & 0xff) / 255.0f,
                           (float)( argb        & 0xff) / 255.0f, a);
             }
+            const int corner_col = !pm_flash_old() && m->has_explicit_argb && m->cola_count == 0 && pm_flash_of_widget(i) < 0;
             c   = m->surf_idx_start[si];
             end = c + m->surf_idx_count[si];
             for (k = 0; k < m->surf_strip_count[si]; k++) {
@@ -1661,7 +1797,14 @@ static void pause_menu_draw(void)
                      * in aob_loader.h. */
                     if (ui >= 0 && ui < m->uv_count)
                         glTexCoord2f(m->uvs[ui].u, m->uvs[ui].v);
-                    if (!pm_node_rot_old() && bni >= 0 && bni < m->node_count) {
+                    /* (2002) the SIND corner's own ARGB: BOTTOM_blue_* run
+                     * from black to 2b405d, SELECT_top_glow has two as well */
+                    if (corner_col) {
+                        uint32_t vc = aob_corner_argb(m, c, vi);
+                        if (vc) glColor4f((float)((vc >> 16) & 0xff) / 255.0f, (float)((vc >> 8) & 0xff) / 255.0f, (float)(vc & 0xff) / 255.0f,
+                                          (float)((vc >> 24) & 0xff) / 255.0f * (float)AOB_SURF_ALPHA(m, si) / 255.0f);
+                    }
+                    if (!pm_node_rot_old() && bni >= 0 && bni < m->node_count && !(m->vert_2d[vi] && flat_xy && !pm_equip_old())) {   /* (2003) a 2DOB ignores its node's rotation */
                         float w[3], v3[3] = { m->vertices[vi].x, m->vertices[vi].y, m->vertices[vi].z };
                         pm_node_xform(m, bni, v3, w);
                         glVertex2f(ox + w[0] * sc, oy - w[1] * sc);
@@ -1809,7 +1952,7 @@ int pause_menu_init(int full_init)
         g_widget_model[i] = model_for(k_widgets[i].dir, k_widgets[i].name);
         if (g_widget_model[i] >= 0) n++;
     }
-    g_loaded = 1;
+    g_loaded = 1; g_pm_load_no++;
     pause_menu_install_draw();
     {
         int tex = 0, surf = 0, k;
@@ -1850,6 +1993,7 @@ void pause_menu_set_tab(PmTab t)
         }
         g_anchor = (float)d * PM_SLIDE_WIDTH;
         g_prev_tab = (int)g_tab; g_slide_dir = d > 0 ? 1 : -1;
+        g_pm_flash[d > 0 ? PM_FL_R : PM_FL_L] = 10;
     }
     g_tab = t;
 }
@@ -3304,6 +3448,7 @@ static void pm_data_keys(void)
         } else if (!g_disc_end) {
             int n = cr ? (g_data_sub + 1) % PM_DATA_COUNT : (g_data_sub + PM_DATA_COUNT - 1) % PM_DATA_COUNT;
             pause_menu_set_data_submode(n);
+            g_pm_flash[cr ? PM_FL_SUBR : PM_FL_SUBL] = 10;
             g_save_cur = 0;
         }
         if (getenv("HH_PM_NAV_TRACE"))
@@ -3418,9 +3563,9 @@ static void pm_data_keys(void)
     }
     if (g_tab == PM_TAB_DATA && g_anchor == 0.0f) {
         if (now[0] && !g_subkey_prev[0] && g_data_sub > 0 && !(g_data_sub == PM_DATA_SAVE && g_save_prompt) && !g_disc_end)
-            pause_menu_set_data_submode(g_data_sub - 1);
+            { pause_menu_set_data_submode(g_data_sub - 1); g_pm_flash[PM_FL_SUBL] = 10; }
         if (now[1] && !g_subkey_prev[1] && g_data_sub < PM_DATA_COUNT - 1 && !g_disc_end)
-            pause_menu_set_data_submode(g_data_sub + 1);
+            { pause_menu_set_data_submode(g_data_sub + 1); g_pm_flash[PM_FL_SUBR] = 10; }
         if (g_data_sub == PM_DATA_OPTIONS) {
             if (now[2] && !g_subkey_prev[2])
                 menu_options_step(1);   /* (1802) */

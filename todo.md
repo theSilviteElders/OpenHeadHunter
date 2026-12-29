@@ -82146,3 +82146,21 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `camera_set_roll()` in `sdk/impl/camera.c`, gerufen aus Spielschleife und Kamerafahrt. Panorama nimmt −`cam->roll` (`FUN_8c02eaac`). `HH_CAM_ROLL=0` = alt.
 - **Gemessen:** Laden mit der eigenen Kamera des Ports deckungsgleich mit dem Original, Bildwinkel 74° bestätigt.
 - **Regression:** 12, 15, 27, 51, Disc 2 59 und 63 ohne Fehler.
+
+## (2002) Pausenmenü: Hintergrund, Leuchten und Zeichenfolge nach dem Original
+
+Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM_FLASH_OLD=1`.
+
+- **Hintergrund:** `BACK_panlayer` ist die einzige deckende Schicht und lag im Port über `BACK_Beehive` und `BACK_neurolines_top`; Leiterbahnen und Waben waren nie zu sehen. Die PowerVR zeichnet Deckendes zuerst und Durchscheinendes nach Tiefe (hier `pos.z − Mesh-y`, an 1/z im Spielstand geprüft). `pm_sort_widgets()`: gemeinsame Teile in allen Reitern, STAT vollständig. ITEM, DATA und MAP behalten für ihre eigenen Teile die Aufruffolge, weil dafür kein Originalbild vorliegt.
+- **Farbverlauf:** `BOTTOM_blue_*` haben zwei Eckfarben (schwarz → `2b405d`); der Port nahm für die Fläche nur die erste, also Schwarz. Jetzt je Ecke.
+- **Reiterschein:** `FUN_8c087e30` (0x8c087eb8) zeichnet genau einen `SELECT_top_glow`, `[0x8c244604 + 4 · Reiter]`. Der Port zeichnete alle vier.
+- **L, R und Pfeile:** `FUN_8c0833d0`: ruhen in Grau 120 und springen beim Benutzen auf 255, in 10 Bildern abklingend (0x8c14d768/76c, 0x8c2444a0/a4, 0x8c246064..70). Bei IN/OUT waren die Konstanten vertauscht (Ruhe 135) und gezählt wurde je Anzeigebild.
+- **„Status“:** Platte `TOP_submenu[0]` fehlte in STAT (0x8c087d88/d92); die Überschrift liegt dort unter Platte und Schein.
+- **Gemessen:** Flächenmittel oben (13; 34; 75) gleich, unten (35; 59; 108) statt (35; 60; 109); vorher (11; 29; 69) und (27; 48; 92).
+
+## (2003) Pausenmenü: Waffe, Munition und Objekt in der rechten Spalte
+
+- Die drei Felder waren in STAT und ITEM **immer leer**: Den Teilen 65, 88, 93 fehlte die Bildnummer, `hud\infinite` (94) wurde nicht gefunden (liegt in HEADHUNTER.AHF) und als `2DOB` mit der Knotendrehung zu einem Strich.
+- **ROM** (0x8c085eb0.., 0x8c087c30..): Waffe = Gegenstand der gezogenen Waffe; Munition = `FUN_8c08fb8e`, bei 79 das Unendlichzeichen; Objekt = 50 bei Nachtsichtgerät, sonst 90 bei Sonnenbrille. `HH_PM_EQUIP_OLD=1` = alt.
+- **Im Bild geprüft:** Pistole und ∞ an derselben Stelle wie im Original. Objektfeld nicht ausgelöst.
+- **Regression** (2002)/(2003): 20, 51, Disc 2 63 mit geöffnetem Menü, ohne Fehler.

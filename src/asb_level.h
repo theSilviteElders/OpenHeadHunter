@@ -149,6 +149,7 @@ int  asb_enemy_tick_this_frame(void);   /* (1554) object tick (30/s) in this fra
 int  asb_enemy_alert_category(int idx);     /* (906) enemy+0x4c8c, 0..3 */
 void asb_enemy_hero_roll_forward(void);     /* (1399) FUN_8c05dd5c */
 int  asb_enemy_is_dead(int idx);
+void asb_enemy_blink_done(int obj_slot);   /* (2012) */
 /* (789) API[330]'s registry, read side (hero_target.c).  Any out pointer
  * may be NULL; returns 0 for an index out of range. */
 int  asb_target_record_count(void);

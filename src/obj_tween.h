@@ -135,6 +135,7 @@ void obj_tween_reset(void);
 /* FUN_8c0e6974: nur die Spuren EINES Objekts. Die DC ruft es aus
  * `FUN_8c056dd8`, dem Gegner-Ruecksetzer hinter API[570] (755). */
 void obj_tween_reset_object(int obj_handle);
+int  obj_tween_blink_old(void);   /* (2012) */
 
 /* HH_OBJ_TWEEN=0 schaltet die Spuren ab (Kontrollarm: `obj_tween_add`
  * nimmt sie an und tut nichts). HH_OBJ_TWEEN_TRACE=1 druckt jede angelegte

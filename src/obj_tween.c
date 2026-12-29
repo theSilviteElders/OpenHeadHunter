@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "asb_level.h"
 #include "enemy_freeze.h"
 #include "obj_tween.h"
 #include "object.h"
@@ -40,6 +41,13 @@ int obj_tween_tracing(void)
     static int tr = -1;
     if (tr < 0) tr = getenv("HH_OBJ_TWEEN_TRACE") ? 1 : 0;
     return tr;
+}
+
+int obj_tween_blink_old(void)   /* (2012) HH_BLINK_OLD=1 = before */
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BLINK_OLD"); old = e && e[0] == '1'; }
+    return old;
 }
 
 void obj_tween_reset(void)   /* FUN_8c0e69a8 */
@@ -89,6 +97,10 @@ int obj_tween_add(int kind, int obj_handle,
 
     for (int i = 0; i < OBJ_TWEEN_MAX; i++) {
         if (g_tw[i].used) continue;
+        /* (2012) a fresh node: `applied` survived the last user of the place, so
+         * a blink on a used place skipped its first "hide" and ended visible --
+         * every body after the first stayed on the floor. */
+        if (!obj_tween_blink_old()) memset(&g_tw[i], 0, sizeof g_tw[i]);
         g_tw[i].used   = 1;
         g_tw[i].kind   = kind;
         g_tw[i].handle = obj_handle;
@@ -250,6 +262,12 @@ int obj_tween_tick(int steps)
             }
             if (--t->frames == 0) {
                 t->used = 0;
+                if (t->kind == OBJ_TWEEN_BLINK && !obj_tween_blink_old()) {
+                    /* (2012) FUN_8c0e66c4, 0x8c0e6746..0x8c0e6754: hidden for good,
+                     * and only now is the enemy out of play (+0x4c5c = 1) */
+                    if (o) o->flags &= ~OBJ_FLAG_VISIBLE;
+                    asb_enemy_blink_done(t->handle);
+                }
                 if (obj_tween_tracing())
                     fprintf(stderr, "[tween] fertig: %s Objekt %d%s\n",
                             kind_name(t->kind), t->handle,

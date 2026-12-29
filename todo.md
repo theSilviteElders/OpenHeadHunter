@@ -82228,3 +82228,14 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Gebaut:** `focus_pickup_sound()` in `asb_api.c`, gilt für alle Gegenstände dieses Ablaufs. `HH_PICKUP_SND_OLD=1` = alt.
 - **Gemessen** (20, 50 Hz, `HH_USE_GOTO=300:417:60`): Klang in Bild 399, im selben Bild verschwindet die Mine. Der Fall mit mehreren Gegenständen ist nicht im Lauf geprüft.
 - **Regression (beide):** 12, 15, 20, 27, 54, Disc 2 59 und 63.
+
+## (2012) Nachgerückte Wache unsichtbar, Leichen blieben liegen
+
+- **Gemeldet** (Kanalisation, 20): Die dritte Wache war da, aber unsichtbar; eine Mine tötete sie, der Körper verschwand nicht.
+- **ROM:** Ein Gegner gilt erst als ausgefallen (`+0x4c5c` = 1), wenn sein Blinkknoten entfernt wird (`FUN_8c0e66c4`, 0x8c0e6746..0x8c0e6754); dort wird er auch endgültig verborgen. Das Nachrücken `FUN_8c06e9b0` ruft `FUN_8c056dd8`: Knoten weg (0x8c056fa6), sichtbar (0x8c056fb0), Zustand 1.
+- **Port, Fehler 1:** Ausgefallen schon beim Tod. Fiel eine Wache kurz vor Ablauf der Nachrückfrist, rückte sie selbst nach, und ihr eigener Blinkknoten machte die lebende Wache unsichtbar. Der Zustand „liegt“ blieb ebenfalls stehen.
+- **Port, Fehler 2:** `obj_tween_add()` übernahm `applied` vom Vorgänger des Platzes. Auf einem benutzten Platz endete das Blinken sichtbar, die Leiche blieb liegen.
+- **Gebaut:** Knoten frisch, Ende immer verborgen, Raummeldung über `asb_enemy_blink_done()`; `asb_enemy_reset_state()` für alle drei Aufrufer von `FUN_8c056dd8`. `HH_BLINK_OLD=1` = alt.
+- **Folge:** „Raum geräumt“ (Ereignis 0x22) kommt wie im ROM erst nach dem Verschwinden des letzten Gegners.
+- **Gemessen** (20, `HH_HERO_GOTO=300:-1500:0:27000:0 HH_KILL_ENEMY=450:0`): alt rückt Gegner 0 nach und endet lebend mit flags 0x1 (unsichtbar); neu rückt Gegner 2 nach, flags 0x3. Drei Tote: alt verschwindet einer, neu alle drei.
+- **Regression** mit Zufallstasten: 12, 22, 27, Disc 2 59, je drei Tote, alle verschwunden.

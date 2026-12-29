@@ -10803,6 +10803,7 @@ int asb_checkpoint_bomb_continue(void)
 
 static int           g_enemy_kill_count  = 0;   /* _DAT_8c2388e0 (642) */
 static void asb_enemy_reset_home(AsbEnemySpawn *e);
+static void asb_enemy_reset_state(AsbEnemySpawn *e);   /* (2012) */
 int asb_checkpoint_restore(void)
 {
     if (!g_ck_valid) return 0;
@@ -11056,6 +11057,7 @@ static void asb_enemy_die(int idx, int variant)
     if (e->dead) return;
     e->dead = 1;
     e->hp   = 0.0f;
+    int blink = 0;                                        /* (2012) */
     int handle = ASB_ENEMY_HANDLE_BASE + idx;
     GameObject *o = asb_resolve_obj(e->object);
     asb_enemy_throw_drop(idx, e, o);                      /* (1755) before the fall turns him */
@@ -11073,17 +11075,17 @@ static void asb_enemy_die(int idx, int variant)
             int t = asb_enemy_fall_down_start(e, o);
             o->anim_once = 1;
             e->lying = 1;
-            obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, t > 0 ? t : 0, 50);
+            blink = obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, t > 0 ? t : 0, 50);
             snprintf(seqclip, sizeof seqclip, "Sturz %d (%d Takte)", e->fall_clip, t);
         } else if (e->behaviour == 0) {
-            obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50);
+            blink = obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50);
             snprintf(seqclip, sizeof seqclip, "liegt schon");
         } else snprintf(seqclip, sizeof seqclip, "Boss: keiner");
         clip = seqclip;
         hud_radar_set_enemy_alert(e->object, 0);
     } else if (o && variant && asb_stealth_seq_on()) {
         /* (1574) FUN_8c0df116: Clip 38 ist schon gelaufen; Blinken folgt */
-        obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50);
+        blink = obj_tween_add(OBJ_TWEEN_BLINK, e->object, 0.0f, 0.0f, 0.0f, 0, 50);
         clip = "Clip 38 (gelaufen), Blinken";
         e->lying = 1;                                      /* (1948) state 5 */
         hud_radar_set_enemy_alert(e->object, 0);
@@ -11101,7 +11103,10 @@ static void asb_enemy_die(int idx, int variant)
             idx, variant ? "subgoal 0x29" : "goal Die", g_enemy_kill_count,
             clip ? clip : "none");
     asb_manager_dispatch_all(g_asb_manager, 0x10, (uint32_t)handle, (uint32_t)variant);
-    asb_room_note_enemy_down(handle);
+    /* (2012) out of play (+0x4c5c) only once the blink node goes, FUN_8c0e66c4:
+     * told at the death, the respawn put him back while his own body's node
+     * still ran, and that node then hid the living guard. */
+    if (!blink || obj_tween_blink_old()) asb_room_note_enemy_down(handle);
 }
 
 /* (1353) FUN_8c05d57c: state byte +0xd is 4 (falling, FUN_8c0de018 Fall_Down),
@@ -34355,6 +34360,12 @@ static void asb_room_note_enemy_down(int enemy_handle)
     }
 }
 
+void asb_enemy_blink_done(int obj_slot)   /* (2012) FUN_8c0e66c4: enemy+0x4c5c = 1 */
+{
+    int idx = asb_enemy_index_for_object(obj_slot);
+    if (idx >= 0 && g_enemy_spawns[idx].dead) asb_room_note_enemy_down(ASB_ENEMY_HANDLE_BASE + idx);
+}
+
 /* (662) FUN_8c06f084's respawn half and FUN_8c06e9b0, the respawn itself.
  * Per frame, for the current room: nothing while the room is cleared,
  * while the world alarm is below 2 (unless mask bit 1), or with no budget
@@ -34439,6 +34450,7 @@ static int asb_room_respawn(AsbRoom *room, int member)
     o->phys_last_safe_valid = 0;
     o->render_mode = 0;
     o->flags |= OBJ_FLAG_VISIBLE | OBJ_FLAG_ACTIVE;
+    if (!obj_tween_blink_old()) asb_enemy_reset_state(e);   /* (2012) else still "on the ground" */
     e->dead = 0;
     e->hp = 40.0f;
     if (e->profile >= 0 && e->profile < g_asb_enemy_profile_count &&
@@ -35512,6 +35524,18 @@ static void asb_enemy_reset_transients(AsbEnemySpawn *e, const float pos[3])
     e->yaw_left = 0.0f; e->yaw_pos[0] = pos[0]; e->yaw_pos[1] = pos[2]; e->yaw_init = 1;
 }
 
+static void asb_enemy_reset_state(AsbEnemySpawn *e)   /* FUN_8c056dd8, the part all three callers share */
+{
+    e->lying = 0; e->stealth_wait = 0;
+    e->hit_count = 0; e->whiz_s = 0.0f; e->stumble_push = 0;
+    if (e->ap > 0) asb_ap_release(e->ap);
+    e->ap = 0; e->ap_crouched = 0;
+    memset(e->gr_seen, 0, sizeof e->gr_seen);
+    memset(e->mine_seen, 0, sizeof e->mine_seen);
+    memset(e->mine_asked, 0, sizeof e->mine_asked);
+    obj_tween_reset_object(e->object);
+}
+
 static void asb_enemy_reset_home(AsbEnemySpawn *e)
 {
     GameObject *o = asb_resolve_obj(e->object);
@@ -35548,14 +35572,7 @@ static void asb_enemy_reset_home(AsbEnemySpawn *e)
          * 4/5 = am Boden, sonst ueberspringt enemy_down() ihn), +0x4be0
          * Treffer, +0x4bd0 Vorbeiflieger, +0x4c6c Stoss, +0x4c34 Deckungspunkt
          * frei, +0x4cbc[6]/+0x4cd4[5] Granaten/Minen. */
-        e->lying = 0; e->stealth_wait = 0;
-        e->hit_count = 0; e->whiz_s = 0.0f; e->stumble_push = 0;
-        if (e->ap > 0) asb_ap_release(e->ap);
-        e->ap = 0; e->ap_crouched = 0;
-        memset(e->gr_seen, 0, sizeof e->gr_seen);
-        memset(e->mine_seen, 0, sizeof e->mine_seen);
-        memset(e->mine_asked, 0, sizeof e->mine_asked);
-        obj_tween_reset_object(e->object);
+        asb_enemy_reset_state(e);
     }
     asb_enemy_reset_transients(e, o->pos);
     if (e->has_dir) enemy_directive_init(&e->dir, e->dir.profile);
@@ -35837,7 +35854,8 @@ static void enemy_reset_and_alert(int ei, int melden)
         o->anim_once = 0;
         o->render_mode = 0;
         o->flags |= OBJ_FLAG_VISIBLE | OBJ_FLAG_ACTIVE;   /* obj+3 = 1 */
-        obj_tween_reset_object(e->object);                /* FUN_8c0e6974 */
+        if (obj_tween_blink_old()) obj_tween_reset_object(e->object);                /* FUN_8c0e6974 */
+        else asb_enemy_reset_state(e);                                               /* (2012) */
         if (e->stand_clip[0])
             snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->stand_clip);
         if (e->idle_clip[0]) obj_play_anim(o, e->idle_clip, 0);

@@ -1231,7 +1231,7 @@ int pos_audio_attach_selftest(const char *tag)
         if (!o) continue;
 
         ALfloat before[3] = { 0, 0, 0 }, after[3] = { 0, 0, 0 };
-        alGetSource3f(ps->src, AL_POSITION, &before[0], &before[1], &before[2]);
+        memcpy(before, ps->pos, sizeof before);     /* (1991) AL_POSITION is the pan angle */
 
         const float dx = 1000.0f, dy = 250.0f, dz = -500.0f;
         int wm = (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) != 0;
@@ -1242,7 +1242,7 @@ int pos_audio_attach_selftest(const char *tag)
                   o->pos[0]+=dx; o->pos[1]+=dy; o->pos[2]+=dz; }
 
         pos_audio_tick();
-        alGetSource3f(ps->src, AL_POSITION, &after[0], &after[1], &after[2]);
+        memcpy(after, ps->pos, sizeof after);
 
         if (wm) { o->world_matrix[3]=save[0]; o->world_matrix[7]=save[1]; o->world_matrix[11]=save[2]; }
         else    { o->pos[0]=save[0]; o->pos[1]=save[1]; o->pos[2]=save[2]; }

@@ -82052,3 +82052,4 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (`HH_PAN_TEST`, `.claude/work/panmess.sh`): 1200 seitlich 29,5 / −26,6 dB (Stufen 10 und 9), 60/60 neben der Kamera 3,0 dB (alt −22,8), Mitte und Seite gleich stark. An der Tankstelle keine Übersteuerung (3 von 1,0 Mio. Werten).
 - **Lautstärkekurve** geprüft: Tabelle 0x8c204be4 gleicht die 0,375-dB-Stufen des Chips aus; linear wie im Port.
 - **Regression** 12, 15, 20, 27 (60 Hz, `HH_FUZZ=74`), 29, 51, Disc 2 Index 63: ohne Fehlermeldung. Nicht am Original angehört.
+- **Musikpegel** geprüft: Kanäle 14/15 spielen `0x8c1f5274[0]` linear (0,35 → `TL` 24, 0,5 → `TL` 16), im Port ebenso linear (`a64SetMusicVolume`). Nichts zu ändern.

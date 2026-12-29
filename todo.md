@@ -82104,4 +82104,5 @@ Punkt 4 (Tod) ist (1858).
 - **ROM:** Der Menüaufbau schreibt einen festen Lichtsatz nach 0x8c2444b4 (0x8c0849fc..0x8c084a56: Sonne, Richtung (−0,439; −0,862; 0,253), Farbe (1; 0,988; 0,922)). Beim Öffnen wird `obj+0x1b0` des Helden darauf gesetzt (0x8c08a7c4), der alte Satz vorher gesichert. Das Motorrad behält seine Sonne. In allen vier Menüständen (Tankstelle zweimal, Sewers, Fortune Hill) steht dieser Zeiger, in den Spielständen nicht.
 - **Gebaut:** `hh_light_bind_own_sun()` in `lighting.c`, Aufruf in der Heldenvorschau. `HH_PM_MENU_SUN_OLD=1` = Levelsonne.
 - **Gemessen** (Hauttöne im Rahmen, Sewers): Original (103; 62; 46), alt (52; 32; 25), neu (136; 85; 64). Heller als das Original wegen des Outfits: `Normal_Body` streut 1,5, das `HalfAction_Body` des Spielstands 0,5 (siehe (1994)); Drehung nicht gleich.
-- **Offen:** Vorschau auf dem Motorrad nach (1995) nicht neu aufgenommen; `HH_PAUSEMENU_FORCE` öffnet das Menü schon vor dem Aufsitzen.
+- **Vorschau auf dem Motorrad** nach (1995) aufgenommen (Level 52, `HH_BIKE_TEST=1 HH_BIKE_HOLD=1`): Beide Hände umfassen die Griffe, vorher schwebten sie darüber.
+- **Testschalter:** `HH_PAUSEMENU_FORCE=<Bild>` öffnet erst ab diesem Bild (1 = sofort) und zeigt jetzt auch das Motorrad.

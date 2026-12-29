@@ -368,9 +368,9 @@ static int g_draw_installed;
  * die halbe Kette erzwingt, zeigt nichts und sagt nicht warum. */
 static int pm_force(void)
 {
-    static int on = -1;
-    if (on < 0) { const char *e = getenv("HH_PAUSEMENU_FORCE"); on = (e && *e != '0'); }
-    return on;
+    static int on = -1;                                       /* 1 = at once, larger = from that frame */
+    if (on < 0) { const char *e = getenv("HH_PAUSEMENU_FORCE"); on = e ? atoi(e) : 0; }
+    return on > 0 && (on == 1 || (long)kmyGetFrameCount() >= on);
 }
 
 /* `HH_PAUSEMENU_TAB=0..3` waehlt beim Erzwingen den Reiter -- ohne das
@@ -2859,7 +2859,7 @@ static void pm_hero_preview_draw(float a)
     GameObject *hero = (mgr && ps >= 0 && ps < mgr->count) ? mgr->slots[ps] : NULL;
     if (!hero || !hero->aob_model || hero->aob_model->node_count == 0) return;
     GameObject *bk = NULL;
-    if (g_saved_mode == 6) {   /* vor dem Oeffnen gefahren (Modus 6) */
+    if (g_saved_mode == 6 || pm_force()) {   /* vor dem Oeffnen gefahren (Modus 6); erzwungen: kein Modus gemerkt */
         bk = (GameObject *)bike_vehicle_of_rider(hero);
         if (bk && (!bk->aob_model || bk->aob_model->node_count == 0)) bk = NULL;
     }

@@ -82011,5 +82011,7 @@ Punkt 4 (Tod) ist (1858).
 - **Leiter** (`hero_action.c`): Heranrücken 10 Takte roh (0x8c10b53c), je Schritt 0,2 mal dt (0x8c1063dc).
 - **Aufheben:** Nachgleiten 11·G Bilder (0x8c10b36e), im Port roh 11.
 - `HH_STEP30_OLD=1` = alte Schrittrate. Die Marken der Heldenaktionen zählen in Clipbildern und stimmten schon.
-- **Rohe Clipmarken des ROM** (Vergleich ohne G) vollständig gesucht: 0x8c1073d0 (10), 0x8c109814 (10), 0x8c10fd12 (3), 0x8c01a130 (128, Adam 1), 0x8c01c704 (135, Gladiator). Alle im Port roh; nur der Adam-1-Wert ist nicht nachgesehen.
+- **Rohe Clipmarken des ROM** (Vergleich ohne G) vollständig gesucht: 0x8c1073d0 (10), 0x8c109814 (10), 0x8c10fd12 (3), 0x8c01a130 (128, Adam 1), 0x8c01c704 (135, Gladiator). Die ersten drei und der Gladiator sind im Port roh.
 - **Kamera zu Fuß** (offen aus (1986)): In allen Fußspielständen des Nutzers ist Kameraplatz 8 (Skriptkamera) aktiv. Die Verfolgerkamera ist im Port nur Notbehelf; nichts geändert.
+- **Sekundendauern** (fps-Flagge 0x8c149f5c, 86 Funktionen): vier ohne Portzitat. `FUN_8c02f670` (Banner) hat keinen Aufrufer, `FUN_8c0d3384` ist der Klangtakt, `FUN_8c0816da` das Schließen der Fenstermeldung, `FUN_8c05d5b2` setzt die Frist `+0x4cb0`. Diese hat Schreiber und Abwärtszähler, aber keinen Leser; nichts zu bauen.
+- Adam 1, Bild 128 (0x8c01a130): Teil von `FUN_8c01a0fa`, auf cd1 tot (siehe dort).

@@ -54,7 +54,7 @@ static void sound(const char *name)
 
 static void build_list(void)
 {
-    {   /* HH_QUICK_ITEMS="<id>,..." puts one of each into the bank, once */
+    {   /* HH_QUICK_ITEMS="<id>,..." puts one of each into the bank, once, and unlocks it (test aid) */
         static int done = 0;
         const char *e = getenv("HH_QUICK_ITEMS");
         if (!done && e) {
@@ -64,6 +64,11 @@ static void build_list(void)
                 if (v > 0) inventory_add((int)v, 1);
                 if (*c == ',') c++; else break;
             }
+        }
+        for (const char *c = e; c && *c; ) {                /* and usable: 5/8/9 start locked, levels lock more */
+            long v = strtol(c, (char **)&c, 10);
+            if (v > 0) inventory_set_available((int)v, 1);
+            if (*c == ',') c++; else break;
         }
     }
     const int *l = asb_get_active_character() ? k_angela : k_jack;

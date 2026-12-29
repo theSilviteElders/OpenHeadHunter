@@ -440,8 +440,36 @@ void hh_light_set_origin(const float origin[3])
     s_occl = s_origin_on ? avt_occlusion(s_origin, NULL) : 1.0f;
 }
 
+static int s_cell_on;                /* (1994) the candidates are the ROM's, in its order */
+
+void hh_light_set_cell(const float p[3])
+{
+    static int old = -1;             /* HH_LIGHT_CELL_OLD=1 = every light in reach, the four strongest */
+    if (old < 0) { const char *e = getenv("HH_LIGHT_CELL_OLD"); old = e && e[0] == '1'; }
+    if (old || s_cand_count < 0) return;
+    float at[3] = { p[0], p[1] + 10.0f, p[2] };                /* 0x8c1157e4 */
+    int cell = asw_cell_at(at);
+    if (cell < 0) return;
+    const int *list = NULL;
+    int cn = asw_cell_lights(cell, &list), n_asw = g_asw_lights.count, n = 0;
+    static int      idx[HH_MAX_CANDIDATES];
+    static AswLight rec[HH_MAX_CANDIDATES];
+    /* FUN_8c0c7216: the object's own sun, the moving lights, the cell's list */
+    for (int i = 0; i < n_asw && n < HH_MAX_CANDIDATES; i++)
+        if (g_asw_lights.lights[i].reg < 0) { idx[n] = i; rec[n++] = g_asw_lights.lights[i]; }
+    for (int k = 0; k < s_cand_count && n < HH_MAX_CANDIDATES; k++)
+        if (s_cand[k] >= n_asw) { idx[n] = s_cand[k]; rec[n++] = s_cand_light[k]; }
+    for (int k = 0; k < cn && n < HH_MAX_CANDIDATES; k++)
+        if (list[k] >= 0) { idx[n] = list[k]; rec[n++] = g_asw_lights.lights[list[k]]; }
+    memcpy(s_cand, idx, (size_t)n * sizeof(idx[0]));
+    memcpy(s_cand_light, rec, (size_t)n * sizeof(rec[0]));
+    s_cand_count = n;
+    s_cell_on = 1;
+}
+
 void hh_light_begin_object(const float bounds[4])
 {
+    s_cell_on = 0;
     s_origin_on = 0; s_occl = 1.0f;
     s_cand_count = -1;
     if (!hh_lighting_active() || !bounds || !(bounds[3] > 0.0f)) return;
@@ -541,9 +569,25 @@ void hh_light_begin_object(const float bounds[4])
     }
 }
 
+void hh_light_print_active(const float at[3])
+{
+    for (int k = 0; k < s_cand_count; k++) {
+        const AswLight *l = &s_cand_light[k];
+        float d[3], v = light_at(l, at, d);
+        if (l->type == ASW_LIGHT_SUN) {
+            if (s_sun_pick != -1 && s_cand[k] != s_sun_pick) continue;
+            v = (s_sun_current_on ? s_sun_current : v) * s_occl;
+        }
+        if (v > 0.0f)
+            fprintf(stderr, "[light]   %d von %d Typ %d '%s' Staerke %.3f Farbe (%.2f %.2f %.2f) Lage (%.0f %.0f %.0f) Reichweite %.0f..%.0f\n",
+                    s_cand[k], g_asw_lights.count, l->type, l->name, v, l->colour[0], l->colour[1], l->colour[2],
+                    l->pos[0], l->pos[1], l->pos[2], l->far_start, l->far_end);
+    }
+}
+
 void hh_light_end_object(void)
 {
-    s_cand_count = -1;
+    s_cand_count = -1; s_cell_on = 0;
     s_origin_on = 0; s_occl = 1.0f;   /* (1191) */
     kmySetOffsetColor(0, 0, 0);    /* (1155) */
 }
@@ -571,9 +615,8 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
     /* Gather, ROM FUN_8c0c7216: attenuate every candidate, DROP the ones whose
      * scalar is not strictly positive (the `fcmp/gt fr3,fr2` + `bf` at
      * 0x8c0c762c -- a filter, not a colour branch, see todo.md (77)), and keep
-     * at most four. The ROM's candidates come from the object's cell; the port
-     * has no cell runtime, so every level light is offered and the filter above
-     * is what keeps that honest -- see lighting.h. */
+     * at most four. The candidates come from the object's cell
+     * (hh_light_set_cell, (1994)); without one every light in reach is offered. */
     float dirs[HH_MAX_ACTIVE_LIGHTS][3];
     float scal[HH_MAX_ACTIVE_LIGHTS];
     float tint[HH_MAX_ACTIVE_LIGHTS][3];
@@ -638,6 +681,7 @@ uint32_t hh_light_vertex(uint32_t argb, const float wp[3], const float wn[3],
 
         int slot = n_active;
         if (n_active >= HH_MAX_ACTIVE_LIGHTS) {
+            if (s_cell_on) break;            /* (1994) the first four */
             /* Full. The ROM keeps the first four its cell walk offers, which is
              * meaningful only because a cell's light set is already the
              * spatially relevant one. Without cells, "first four in file order"

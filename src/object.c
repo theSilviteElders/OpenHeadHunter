@@ -1671,8 +1671,10 @@ void obj_render(GameObject *obj)
             }
         }
         hh_light_set_origin(org);
+        hh_light_set_cell(org);
         if (getenv("HH_LIGHT_ORIGIN_TRACE") && obj->aob_model && strstr(obj->name, "Jack")) {
             static long said; if (++said == 400) fprintf(stderr, "[light] Ursprung %s (%.1f, %.1f, %.1f)\n", obj->name, org[0], org[1], org[2]);
+            if (said % 400 == 0) hh_light_print_active(org);
         }
     }
     /* (869) API[51]: Oberflaechenbit 0x20 -- dieser Typ empfaengt keinen

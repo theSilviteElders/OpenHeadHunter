@@ -82069,3 +82069,14 @@ Punkt 4 (Tod) ist (1858).
 - **Schritte:** Lautstärke `Phase je Takt · (Takte/s · 120 / 212,5) · 0,5` (0x8c0fc616). Der Port nahm fest 30 Takte: 0,173 statt 0,144; im Spielstand 0,13 bis 0,14 beim Gehen. `HH_ENEMY_STEP_30=1` = alt.
 - **Ort der Schritte** an der Hüfte (`enemy+0x5c`, `ctx+0x50`) statt am Boden, bei Gegnern und Held.
 - **Objekte** in Mall-Kanalisation (20), Mall-Garage (19) und S14_AP_OUT (51) mit `.claude/work/objvgl.py` verglichen: keine fehlenden oder versetzten Spielobjekte.
+
+## (1994) Figuren bekommen nur noch die Lichter ihrer Raumzelle
+
+- **Gefunden** beim Nachstellen der Originalbilder aus den Flycast-Ständen (`.claude/work/szenenbild.py <g1|g3|g6|m5>`: gleiche Kamera, gleiche Heldenlage, Original links, Port rechts). Mall-Garage: Boden und Auto auf 1 Stufe gleich, Jack zu hell und gelbstichig (Arm 116,75,57 gegen 76,52,46). Der Port gab ihm zwei gelbe Lampen aus dem **Stockwerk darunter** (Höhe 81, Jack bei 400).
+- **ROM** (Kette aus (77)): `obj+0x1ac` = Zelle, Abstieg im BSPT-Baum `FUN_8c012024` (n·p + d < 0 → u16 an +0x12, sonst +0x10; beide 0 = Blatt) am Ursprung der Figur, Höhe + 10. Die Lichtliste ist die **zweite** u16-Liste je BSPG-Zelle (im Port bisher als `n_shad` überlesen); ihre Zahlen sind Plätze in der gemeinsamen Tabelle 0x8c2d3030 (OBJS und LGTS zusammen gezählt, die SUNL-Sonne nicht).
+- **Reihenfolge** `FUN_8c0c7216`: eigene Sonne, bewegliche Lichter, Liste der Zelle; die ersten vier mit Stärke > 0. Vorher: die vier stärksten in Reichweite.
+- **Gebaut:** `asw_cell_at()`, `asw_cell_lights()`, `AswLight.reg` (`asw_loader`), `hh_light_set_cell()` (`lighting`), Aufruf in `object.c` und `pause_menu.c`. `HH_LIGHT_CELL_OLD=1` = alt. Alle 73 `.ASW` lesen ohne Versatz.
+- **Gemessen:** Zelle 169 im Spielstand und im Port; Mischfarbe 0,697/0,680/0,653 steht genau so im Original-RAM (`*0x8c150dfc + 0x20`). Helligkeit je Ecke gegen die Zeichenliste des Originals: Median der Abweichung **0,001** (484 Ecken).
+- **Neues Mittel:** Die Spielstände enthalten die ganze KAMUI-Zeichenliste des letzten Bildes (Kopf 0x808c…, Ecken 32 Byte: Kennung, x, y, 1/z, u, v, Helligkeit, Versatz). `.claude/work/tafit.py`, `eckvgl.py`, `taflaechen.py` lesen sie.
+- **Kein Fehler:** Jack ist im Garagen-Spielstand trotzdem um 20 % dunkler als im Direktstart. Er trägt dort `JackHalfAction`, dessen Körper die Lichtsätze (0,5; 0,5; 0,5) hat statt (1,5; 0,5; 0,2); das Outfit folgt dem Spielfortschritt.
+- **Regression:** Level 15, 18, 20, 27 (60 Hz), 29, 51, Disc 2 63 mit `HH_FUZZ`; Referenzbilder villa, hq3, office, mall unverändert. Damit ist auch (1992) über diese Level gelaufen.

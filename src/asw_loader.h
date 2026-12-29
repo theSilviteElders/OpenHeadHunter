@@ -764,6 +764,7 @@ typedef struct {
      * SPOTLIGHT_*, START/FINISHBANNER). */
     uint16_t node;
     LightAnim anim;        /* (1750) LGAN, anim.n == 0 = steady */
+    int      reg;          /* (1994) place in 0x8c2d3030 (OBJS and LGTS counted together), -1 = the SUNL sun */
 } AswLight;
 
 typedef struct {
@@ -774,6 +775,11 @@ typedef struct {
 // Every light of the current level, appended in file order by TAG_LGTS.
 // Cleared at the start of each asw_load.
 extern AswLightData g_asw_lights;
+/* (1994) The room cell at p (BSPT descent FUN_8c012024) and the lights BSPG
+ * lists for it, as indices into g_asw_lights in the ROM's order. -1 = the
+ * level has no cells. */
+int  asw_cell_at(const float p[3]);
+int  asw_cell_lights(int cell, const int **list);
 void asw_clear_lights(void);
 
 // Parse one LGTS block. 'offset' points just past the "LGTS" FourCC. Fills

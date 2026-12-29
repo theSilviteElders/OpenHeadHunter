@@ -1197,6 +1197,69 @@ done:
 // Global collision mesh — filled by TAG_BSPG handler, cleared on next asw_load
 BSPGGeometry g_bspg = {0};
 
+/* (1994) BSPG cells (FUN_8c0bbaa0: the u16 list at +0x18/+0x1c, indices into
+ * the shared object/light table 0x8c2d3030) and the BSPT tree that finds them
+ * (FUN_8c0bc1ac: 4 floats, front, back, cell). */
+typedef struct { float p[4]; uint16_t front, back, cell; } CellNode;
+static CellNode *s_cell_node;  static int s_cell_nodes;
+static int      *s_cell_first; static int s_cells;          /* s_cells + 1 entries */
+static int      *s_cell_ref;   static int s_cell_refs;      /* registry places, then light indices */
+static int       s_cell_resolved;
+
+static void cells_clear(void)
+{
+    free(s_cell_node); free(s_cell_first); free(s_cell_ref);
+    s_cell_node = NULL; s_cell_first = NULL; s_cell_ref = NULL;
+    s_cell_nodes = s_cells = s_cell_refs = s_cell_resolved = 0;
+}
+
+static void cells_begin(int n)
+{
+    free(s_cell_first); free(s_cell_ref);
+    s_cell_ref = NULL; s_cell_refs = 0; s_cell_resolved = 0;
+    s_cell_first = (int *)calloc((size_t)n + 1, sizeof(int));
+    s_cells = s_cell_first ? n : 0;
+}
+
+static void cells_add(int cell, const uint8_t *refs, int n)
+{
+    if (cell >= s_cells) return;
+    int *r = (int *)realloc(s_cell_ref, (size_t)(s_cell_refs + n + 1) * sizeof(int));
+    if (!r) { s_cells = 0; return; }
+    s_cell_ref = r;
+    for (int i = 0; i < n; i++) s_cell_ref[s_cell_refs++] = refs[2 * i] | refs[2 * i + 1] << 8;
+    s_cell_first[cell + 1] = s_cell_refs;
+}
+
+int asw_cell_at(const float p[3])
+{
+    if (!s_cell_nodes || !s_cells) return -1;
+    int k = 0;
+    for (int guard = 0; guard <= s_cell_nodes; guard++) {
+        const CellNode *n = &s_cell_node[k];
+        if (!n->front && !n->back) return n->cell < s_cells ? n->cell : -1;
+        k = n->p[0] * p[0] + n->p[1] * p[1] + n->p[2] * p[2] + n->p[3] < 0.0f ? n->back : n->front;
+        if (k >= s_cell_nodes) return -1;
+    }
+    return -1;
+}
+
+int asw_cell_lights(int cell, const int **list)
+{
+    if (cell < 0 || cell >= s_cells) return 0;
+    if (!s_cell_resolved) {                          /* registry place -> light index, once per level */
+        s_cell_resolved = 1;
+        for (int i = 0; i < s_cell_refs; i++) {
+            int at = -1;
+            for (int k = 0; k < g_asw_lights.count && at < 0; k++)
+                if (g_asw_lights.lights[k].reg == s_cell_ref[i]) at = k;
+            s_cell_ref[i] = at;
+        }
+    }
+    *list = s_cell_ref + s_cell_first[cell];
+    return s_cell_first[cell + 1] - s_cell_first[cell];
+}
+
 void asw_clear_bspg(void)
 {
     /* (555) Der Vertexfarb-Cache zeigt auf GENAU diese Geometrie. Wird sie
@@ -1302,6 +1365,7 @@ AswLightData g_asw_lights = {0};
 
 void asw_clear_lights(void)
 {
+    cells_clear();
     free(g_asw_lights.lights);
     g_asw_lights.lights = NULL;
     g_asw_lights.count  = 0;
@@ -2024,6 +2088,7 @@ int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)
 
     geo->coll_polys = (BspgCollPoly *)calloc(poly_count, sizeof(BspgCollPoly));
     if (!geo->coll_polys) return -1;
+    cells_begin(poly_count);
 
     for (int pi = 0; pi < (int)poly_count; pi++) {
         if (pos + 2 > size) goto truncated;
@@ -2036,6 +2101,7 @@ int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)
         uint16_t n_shad;
         memcpy(&n_shad, data + pos, 2); pos += 2;
         if (pos + n_shad * 2 > size) goto truncated;
+        cells_add(pi, data + pos, n_shad);   /* (1994) these are the cell's lights */
         pos += n_shad * 2;
 
         if (pos + 2 > size) goto truncated;
@@ -3705,6 +3771,7 @@ int asw_load(const char *path, ObjectManager *mgr)
             break;
 
         case TAG_LGTS: {
+            int reg = -1;                    /* (1994) */
             {
                 static int skip_sun = -1;
                 if (skip_sun < 0) {
@@ -3712,7 +3779,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                     skip_sun = (e && e[0] == '0') ? 0 : 1;
                 }
                 if (g_sunl_pending && skip_sun) { g_sunl_pending = 0; g_sunl_skipped++; }
-                else                            asw_registry_add(ASW_REG_LGTS, offset - 4);
+                else { reg = g_registry_count; asw_registry_add(ASW_REG_LGTS, offset - 4); }
                 g_sunl_pending = 0;
             }
             /* Was: a hand-fitted parse that read the colour at a guessed offset,
@@ -3749,6 +3816,7 @@ int asw_load(const char *path, ObjectManager *mgr)
                 }
             }
             offset = next;
+            l.reg = reg;
             asw_add_light(&l);
 
             /* Drive the single GL directional light from the first sun found,
@@ -4065,6 +4133,13 @@ int asw_load(const char *path, ObjectManager *mgr)
                 offset + plane_bytes <= file_size) {
                 fprintf(stderr, "[asw] BSPT: %u planes (%d bytes)\n",
                         plane_count, plane_bytes);
+                free(s_cell_node);
+                s_cell_node = (CellNode *)calloc(plane_count, sizeof(CellNode));
+                s_cell_nodes = s_cell_node ? plane_count : 0;
+                for (int k = 0; k < s_cell_nodes; k++) {
+                    memcpy(s_cell_node[k].p, data + offset + k * 22, 16);
+                    memcpy(&s_cell_node[k].front, data + offset + k * 22 + 16, 6);
+                }
                 offset += plane_bytes;
             }
             break;

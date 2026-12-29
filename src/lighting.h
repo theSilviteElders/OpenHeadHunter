@@ -88,7 +88,11 @@ void hh_light_begin_object(const float bounds[4]);
 /* (1191) after hh_light_begin_object: evaluate every light once at this
  * point (the object's origin, as FUN_8c0c7216 does). */
 void hh_light_set_origin(const float origin[3]);
+/* (1994) offer only the lights of the room cell at p (obj+0x1ac), after
+ * hh_light_begin_object. p = the object's origin in the world. */
+void hh_light_set_cell(const float p[3]);
 void hh_light_end_object(void);
+void hh_light_print_active(const float at[3]);   /* HH_LIGHT_ORIGIN_TRACE */
 void hh_light_candidate_stats(long *objects, long *offered, long *total);
 
 /* ------------------------------------------------------------------ */

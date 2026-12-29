@@ -1,5 +1,6 @@
 /* pause_menu.c -- siehe pause_menu.h. */
 
+#include "hero_crouch.h"
 #include "document_db.h"
 #include "licence_test.h"
 #include "pause_menu.h"
@@ -2982,7 +2983,12 @@ static void pm_hero_preview_draw(float a)
         if (co < 0) { const char *e = getenv("HH_PM_LIGHT_CELL_OLD"); co = (e && e[0] == '1'); }
         if (!co) { lb[0] = hero->pos[0]; lb[1] = hero->pos[1]; lb[2] = hero->pos[2]; }
     }
-    if (!pm_light_old()) { hh_light_begin_object(lb); hh_light_set_origin(pos); hh_light_begin_model(hero->aob_model); }
+    if (!pm_light_old()) { hh_light_begin_object(lb); hh_light_set_origin(pos);
+        {   /* (1994) the cell of the real place, at the hip */
+            float at[3] = { hero->pos[0], hero->pos[1] + hero_hip_height(), hero->pos[2] };
+            hh_light_set_cell(at);
+        }
+        hh_light_begin_model(hero->aob_model); }
     pm_hero_model(hero->aob_model, 1, R, t, lo, hi, yaw, off, pos, cxp, cyp, sc);
     if (bk) {
         if (!pm_light_old()) hh_light_begin_model(bk->aob_model);

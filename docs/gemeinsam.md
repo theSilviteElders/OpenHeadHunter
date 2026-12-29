@@ -466,3 +466,7 @@ Die Granate verlässt die Hand jetzt später (kurz vor Ende der Wurfbewegung). M
 ## Jacks Hände (todo (1989)) -- offen
 
 Die Hand umschließt jetzt die Waffe. Ansehen: mit gewechselten Waffen (MP5, Schrotflinte), ohne Waffe und beim Faustschlag.
+
+## Hall und Lautstärke der Raumklänge (todo (1990)) -- offen
+
+Mit Flycast vergleichen (DSP ist dort eingeschaltet). Tankstelle (12): Raumklänge jetzt hörbar, dort ohne Hall. Sewers (20): kräftiger Hall. Achten auf: Lautstärke gegen die Musik, Stärke und Länge des Halls.

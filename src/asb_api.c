@@ -27411,7 +27411,7 @@ static void api_385(asb_script_t *s)
     asb_pop_ref(s);
 }
 
-static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  set_sfx_level(level, frames) */
+static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  set_reverb_level(level, frames) */
 {
     /* DC: pops (duration_frames, target_value) and forwards to
      * FUN_8c0c8a78(target_value, 0, duration_frames): if `duration==0`,
@@ -27459,22 +27459,12 @@ static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  set_sfx_level(leve
      * Damit bestaetigt dieser Nachbar die Basisadresse aus (478)
      * unabhaengig.
      *
-     * `DAT_8c148834` steht im Abbild auf **11**, `DAT_8c148838` auf 15.
-     * Und `DAT_8c14882c` geht an `_acDigiPlayWithParameters(port, adr,
-     * laenge, 0, **volume**, **pan**, ...)` -- in FUN_8c02ccbc und
-     * FUN_8c02d0ce, den Abspielpfaden des Klangmoduls, dessen
-     * Initialisierung (FUN_8c02c3d0) `_acSetTransferMode` und
-     * `_acDigiOpen` ruft. Der Nachbarwert 15 ist die Mitte des
-     * AICA-Panoramas und aendert sich nie.
-     *
-     * Also: **ein globaler Pegel fuer alle Effekte, wahlweise ueber N
-     * Bilder eingeblendet**. Die Korpuswerte passen genau dazu: 0.0 bis
-     * 1.0 in Zehntelschritten, Dauer meist 0, sonst 10 oder 20 Bilder.
-     *
-     * VERDRAHTET gegen `pos_audio_set_sfx_level()`, das auf die
-     * OpenAL-Hoererverstaerkung geht -- dieselbe Wirkung, eine Zahl fuer
-     * alle Quellen. Die x11-Quantisierung wird **nicht** nachgebaut: das
-     * ist die Aufloesung des AICA, nicht Teil der Bedeutung. */
+     * (1990) Es ist der HALLPEGEL, keine Lautstaerke: `DAT_8c14882c` geht
+     * als Sendepegel in den DSP (`_acDspSetMixerChannel`, IMXL), der
+     * Nachbarwert 15 ist der Direktpegel (DISDL) und bleibt voll.  An den
+     * Chipregistern der Flycast-Staende belegt: Rampe 0.75/0.90/0.30 ->
+     * IMXL 8/9/3, DISDL immer 15.  (481) hatte daraus eine Lautstaerke
+     * fuer alle Effekte gemacht. */
     int   frames = asb_pop_int(s);
     float target = asb_pop_float(s);
 
@@ -27484,7 +27474,7 @@ static void api_386(asb_script_t *s)   /* [386] FUN_8c027970  set_sfx_level(leve
     static float last = -1.0f; static int last_frames = -1;
     if (target != last || frames != last_frames) {
         last = target; last_frames = frames;
-        fprintf(stderr, "[asb] set_sfx_level: %.2f%s\n", target,
+        fprintf(stderr, "[asb] Hallpegel: %.2f%s\n", target,
                 frames > 0 ? "" : " (sofort)");
     }
 }

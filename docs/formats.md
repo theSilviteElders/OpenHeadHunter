@@ -3099,7 +3099,7 @@ Three things the inference did not have:
   centred — a stereo reverb return. That last sentence is an interpretation of the pan encoding;
   the register values themselves are measured.
 
-Not implemented on this port (`sdk/impl/audio64.c` is a stub; there is no DSP reverb).
+Implemented in todo (1990): `src/aica_reverb.c` runs the program, `src/reverb_send.c` applies it.
 
 ### PROVEN — `.FPB` is a verbatim AICA DSP register image, and the whole host-command ABI (2026-08-09)
 
@@ -3273,7 +3273,7 @@ length. `HHREV.FPB` uses `rbl = 2` (64 KB) with `flags = 0x20`, i.e. it delibera
 check; the vendor's `furutest2.FPD` bank uses `flags = 0` and does check.
 
 Both banks are installed once at driver boot (`0x648`/`0x650`, both with `addr == 0` → the built-in
-copies), then replaced by the game's pair during `FUN_8c02c3d0`. Still not implemented on this port.
+copies), then replaced by the game's pair during `FUN_8c02c3d0`. Implemented in todo (1990).
 
 #### One more name correction
 

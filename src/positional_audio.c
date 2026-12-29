@@ -1,3 +1,5 @@
+#include "aica_reverb.h"
+#include "reverb_send.h"
 #include <AL/alext.h>
 #include "config.h"
 #include "positional_audio.h"
@@ -84,6 +86,8 @@ static int   s_tick_world, s_tick_far, s_tick_occluded, s_tick_damped;
 static float s_tick_min_factor = 1.0f;
 
 static PosSource s_sources[MAX_POS_SOURCES];
+static void source_reverb(const PosSource *ps);   /* (1990) */
+static int  reverb_old(void);
 static int s_snd_mode;   /* (1351) 0x8c2ce854, see pos_audio_set_mode() */
 
 /* Decoded-PCM cache, keyed by the resolved AHF entry path.
@@ -203,6 +207,12 @@ void pos_audio_init(void)
 
     s_group_mask = 0;      /* FUN_8c0d2814 loescht die Maske beim Start */
     s_enabled = 1;
+    if (!reverb_old()) {   /* (1990) FUN_8c02e2a4("Reverb\\HHrev") */
+        int n; float *ir = aica_reverb_load(&n);
+        if (ir) reverb_init(ir, n);
+        else fprintf(stderr, "[reverb] REVERB/HHREV.FPB/.FOB nicht gefunden -- kein Hall\n");
+        free(ir);
+    } else pos_audio_set_sfx_level(1.0f, 0);
     fprintf(stderr, "[pos_audio] OpenAL: %s / %s\n",
             alGetString(AL_RENDERER), alGetString(AL_VERSION));
 }
@@ -210,6 +220,7 @@ void pos_audio_init(void)
 void pos_audio_shutdown(void)
 {
     pos_audio_clear_sources();
+    if (s_context) reverb_shutdown();                             /* (1990) */
     if (s_context) {
         alcMakeContextCurrent(NULL);
         alcDestroyContext(s_context);
@@ -437,6 +448,7 @@ static int start_source(const char *wsnd_name,
     ps->in_use    = 1;
     ps->menu_paused = 0;
     ps->layer     = s_snd_mode;   /* (1351) started under mode m -> not held by m */
+    source_reverb(ps);                                            /* (1990) */
     ps->owner     = -1;
     ps->world     = world_space;
     ps->pos[0]    = x; ps->pos[1] = y; ps->pos[2] = z;
@@ -500,6 +512,7 @@ int pos_audio_emitter_create(const char *name, float x, float y, float z,
     }
     PosSource *ps = &s_sources[h];
     ps->layer    = layer;
+    source_reverb(ps);                                            /* (1990) */
     ps->vol_b    = gain > 0.0f ? gain : 0.0f;
     ps->ref_dist = ref_dist;
     ps->max_dist = max_dist;
@@ -547,6 +560,7 @@ void pos_audio_emitter_set_layer(int handle, int layer)
 {
     if (!s_enabled || handle < 0 || handle >= MAX_POS_SOURCES || !s_sources[handle].in_use) return;
     s_sources[handle].layer = layer;
+    source_reverb(&s_sources[handle]);                            /* (1990) */
 }
 
 void pos_audio_emitter_stop(int handle)
@@ -932,12 +946,33 @@ int pos_audio_emitter_volume(int handle, float *a, float *b)
     return 1;
 }
 
-/* --- API[386]: globaler Effektpegel mit Blende (todo.md 481) --- */
-static float s_sfx_level   = 1.0f;
-static float s_sfx_target  = 1.0f;
-static float s_sfx_rate    = 0.0f;
+/* --- API[386]: the REVERB level with a ramp (todo (376), (1990)) ---
+ * (481) had made it the volume of all effects: a level that sets 0.3 played
+ * everything at 30 %, one that sets 0.0 nothing.  The chip says otherwise:
+ * in the savestates every voice has DISDL 15 (dry, full) and IMXL =
+ * int(11 * ramp).  0x8c02c516: 0.0 at boot.  HH_REVERB_OLD=1 = alt. */
+static float s_sfx_level, s_sfx_target, s_sfx_rate;
+
+static int reverb_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_REVERB_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
 
 float pos_audio_sfx_level(void) { return s_sfx_level; }
+
+/* 0x8c0d3bb8: rec+0x4a < 4 -> the voice feeds the DSP, else it stays dry */
+static void source_reverb(const PosSource *ps) { reverb_attach(ps->src, ps->layer < 4); }
+
+static void sfx_level_apply(void)                     /* FUN_8c02e3c8 */
+{
+    if (reverb_old()) { if (s_enabled) alListenerf(AL_GAIN, s_sfx_level); return; }
+    if (!reverb_set_level((int)(11.0f * s_sfx_level))) return;
+    for (int i = 0; i < MAX_POS_SOURCES; i++)
+        if (s_sources[i].in_use) source_reverb(&s_sources[i]);
+    if (getenv("HH_REVERB_TRACE")) fprintf(stderr, "[reverb] Rampe %.2f -> Pegel %d\n", s_sfx_level, reverb_level());
+}
 
 void pos_audio_set_sfx_level(float target, int frames)
 {
@@ -950,11 +985,10 @@ void pos_audio_set_sfx_level(float target, int frames)
     } else {
         s_sfx_rate = (target - s_sfx_level) / (float)frames;
     }
-    alListenerf(AL_GAIN, s_sfx_level);
+    sfx_level_apply();
 }
 
-/* FUN_8c0c8ad4s Schrittwerk: um die Rate weiterruecken, am Ziel klemmen
- * und die Rate loeschen. */
+/* FUN_8c0c8ad4: on by the rate each tick, clamped at the target. */
 static void sfx_level_step(void)
 {
     if (s_sfx_rate == 0.0f) return;
@@ -964,7 +998,7 @@ static void sfx_level_step(void)
         s_sfx_level = s_sfx_target;
         s_sfx_rate  = 0.0f;
     }
-    alListenerf(AL_GAIN, s_sfx_level);
+    sfx_level_apply();
 }
 
 void pos_audio_tick(void)
@@ -1179,6 +1213,7 @@ void pos_audio_add_level_sound(const char *name, float x, float y, float z, floa
         snprintf(ps->name, sizeof ps->name, "%s", name);
     } else {
         s_sources[slot].layer = layer;
+        source_reverb(&s_sources[slot]);                          /* (1990) */
         if (cents) pos_audio_emitter_set_pitch(slot, pitch);
         if (start) pos_audio_emitter_play(slot);
     }

@@ -157,16 +157,10 @@ void  pos_audio_2d_pause(int on);
 
 void pos_audio_tick(void);
 
-/* API[386]'s global SFX level, todo.md (481). The DC keeps a {current,
- * target, rate} float triple at 0x8c270b50 and feeds `current` into
- * FUN_8c02e3c8, which scales it by 11 and hands the result to every
- * `_acDigiPlayWithParameters` call the sound module makes -- i.e. one
- * master volume for all effects, optionally faded over N frames.
- *
- * Here it lands on the OpenAL listener gain, which scales every source
- * the same way. The DC's x11 quantisation is deliberately NOT copied:
- * it is the AICA's volume resolution, not part of the meaning.
- * `frames <= 0` snaps, as it does there. */
+/* API[386]: the REVERB level 0..1, ramped over `frames` ticks (<= 0 snaps).
+ * (1990) NOT a volume, as (481) had it: FUN_8c02e3c8 turns it into the send
+ * level int(11 * v) of every voice whose layer is below 4; the dry level
+ * stays full.  See aica_reverb.c / reverb_send.c. */
 void  pos_audio_set_sfx_level(float target, int frames);
 float pos_audio_sfx_level(void);
 

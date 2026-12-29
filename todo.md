@@ -12015,7 +12015,7 @@ Basisregister-Zeiger, also steht im Dekompilat keine Registeradresse als Literal
 Fleck wie beim `.SEQ`-Ticker in (132)). Belegen würde es die ARM7-Schreibstelle — keine weitere
 Byte-Zählung.
 
-Nicht implementiert: `sdk/impl/audio64.c` ist ein Stub, es gibt keinen DSP-Hall im Port.
+Gebaut in (1990).
 
 ### Offen gelassen, weil es eine Entscheidung ist
 
@@ -82026,3 +82026,18 @@ Punkt 4 (Tod) ist (1858).
 - **Am Original geprüft:** In sieben Flycast-Ständen mit Waffe 1 oder 2 stehen die Gewichte auf 0/0/0/0/100, also Form 4. Form 3 und 0 sind nicht am Original gemessen.
 - **Bild:** Index 27, `HH_CAM_AT=-11583,640,-420:-11683,620,-300 HH_CAM_FOV=45 HH_SHOT=100:…`: Hand am Griff geschlossen, linke Hand locker gekrümmt.
 - **Regression** 12 (ohne Waffe: Form 3), 51, 27 mit `HH_FUZZ=72`, Disc 2 Index 63, 20 bei 60 Hz: ohne Fehlermeldung.
+
+## (1990) Hall des Originals; API[386] war fälschlich die Gesamtlautstärke
+
+- **Fund:** Dateiarten gesucht, die der Port nie öffnet. `REVERB/HHREV.FPB`/`.FOB` sind das Hallprogramm des Soundchips ((142), (376)). Der Port hatte keinen Hall.
+- **Fehler dabei gefunden:** (481) hatte `API[386]` als Lautstärke aller Raumklänge verdrahtet und damit (376) widersprochen. Level mit Pegel 0,0 (Tankstelle, Motorrad 51) waren für Raumklänge stumm, 0,5 spielte auf halber Lautstärke.
+- **Beleg am Original** (Chipregister aus Flycast-Ständen, `.claude/work/aica_state.py`): Rampe 0,75/0,90/0,30 ergibt `IMXL` 8/9/3 = int(11 · Rampe); `DISDL` immer 15, also Direktton voll. Musik (Kanäle 14/15) hat `IMXL` 0. `EFSDL`/`EFPAN` wie in `HHREV.FOB`.
+- **Regel:** Klangebene `rec+0x4a` < 4 speist den Hall (0x8c0d3bb8), Menüklänge nicht. Beim Start 0,0 (0x8c02c516).
+- **Gebaut:** `src/aica_reverb.c` rechnet die 128 DSP-Schritte auf einen Einheitsimpuls (das Programm ist linear: kein FRC-Laden, kein Y_REG, kein ADREB). `src/reverb_send.c` gibt die Impulsantwort an OpenAL (`AL_SOFTX_convolution_effect`), Sendepegel 3 dB je Stufe. Ausklang 60 dB in 2,5 s. Ohne diese Erweiterung bleibt der Ton trocken, mit Meldung.
+- **Gemessen** (OpenAL-Loopback): Ausgabe und Impulsantwort ab Bild 1000 auf vier Stellen gleich; halbe Lautstärke bei halber Entfernung.
+- **Gemessen** (Tonausgabe in Datei, `.claude/work/tonlauf.sh`, RMS): Index 12 alt durchgehend 0,0, neu 0,05 bis 0,10. Index 27 alt 0,0012, neu 0,0025.
+- **Kein ROM-Wert:** Gesamtfaktor 0,7 für den Hall, weil OpenAL eine Quelle in der Mitte je Seite mit 0,6 spielt, der AICA mit 1,0. Bei Quellen genau seitlich ist der Hall damit 3 dB zu leise, in der Mitte 1,4 dB zu laut.
+- **Nicht nachgebildet:** 16-Bit-Packung der Verzögerungsleitung. Klänge, die der Port über SDL statt OpenAL spielt, haben keinen Hall.
+- `HH_REVERB_OLD=1` = alt, `HH_REVERB_TRACE=1`. Nicht am Original angehört.
+- **Regression** 12, 15, 20, 27 (auch 60 Hz, `HH_FUZZ=73`), 29, 47, 51, Disc 2 Index 63: ohne Fehlermeldung.
+- **Durchsicht:** 470 aufgerufene ROM-Funktionen ohne Adresse im Port aufgelistet (`.claude/work/ungenannt.py`). Im Heldenmodul und in der Gegnersteuerung ab 0x8c0d0000 bleibt keine übrig; die gelesenen übrigen sind Hilfsfunktionen, SDK oder Entwicklermenü. Nicht alle 470 gelesen.

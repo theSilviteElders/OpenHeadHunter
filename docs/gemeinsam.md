@@ -439,3 +439,12 @@ Aufzeichnung: `.claude/work/flycast_walk/tankstelle_20261228.txt`, Datensätze `
 - **Port bei 50 Hz:** 8 Schüsse, Magazinwechsel 3,97 s (stimmt), Schussabstand 65–80 Bilder zu 1/60 s (Mittel 1,22 s), also rund 5 Takte zu lang. **Behoben in (1963):** 1,00 s.
 - **Karte, Ort 1** (`todos/tankstelle_karte.png`, Mitschnitt `feuer_20261228.film`): Zoom 1, Pan 0, Mittelpunkt 0x8c245e68 = (1457,924; 36,274; 772,007) = Jacks Lage (25136,6; 625,4; 13310,5) × 0,058. Jack steht im Bild etwa (+3,5; −18) Einheiten (640er Breite) neben der Fenstermitte.
 - **Karte ERLEDIGT (1945):** An beiden Orten steht Jack in der Bildschirmmitte (320, 240); im Port berichtigt. Der im Port dunkle Laden ist kein Fehler: Die Flaggen (Bank 0x98) stammen aus einem früheren Besuch im Spielstand.
+
+## Klänge nach dem ROM umgestellt: bitte anhören (todo (1976)–(1978)) -- offen
+
+Nur nach Werten gebaut, noch nicht gehört. Mit Flycast vergleichen:
+- **Schüsse der Gegner** (Tankstelle, `--ahf-index 12`): kräftiger Pistolenschuss statt gedämpfter; auch aus größerer Entfernung laut.
+- **Schritte:** Gegner sind in der Nähe lauter zu hören und verstummen früher.
+- **Leiter** (S48_HQ_1): zwei Metalltritte und Stoffgeräusche. **Kiste** (Tankstelle): leises Stoffgeräusch beim Greifen und Loslassen.
+- **Bombenrätsel** (`--ahf-index 30`): Tempo der Anzeige bei 50 Hz.
+

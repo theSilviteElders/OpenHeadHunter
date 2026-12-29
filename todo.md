@@ -80851,6 +80851,7 @@ Punkt 4 (Tod) ist (1858).
 - Im Kampf nachgestellt (Index 20): Nachrücker `FUN_8c06e9b0` → Alerted → FindHero → 18 `Find_hero_lose_interest`, dort steht er (Handler `FUN_8c0650ec` steckt nur die Waffe weg). Keine Patrouille.
 - `Patrol` (prio 0) ist die Grundregel seines Profils; sie greift nach Continue, oder wenn der Alarm endet, bevor er in Ziel 18 kommt.
 - **Nachtrag 23.12.:** Der Nutzer konnte es nicht reproduzieren; zurückgestellt. Falls es wieder auftritt, an Flycast messen: `gegner+0x120` (Ziel) und `+0x5c` (Lage), Tabelle `*0x8c14b0bc`, Schritt 19772.
+- **Erledigt (2026-12-29), am Original verglichen** (`.claude/work/gegnerstand.py`, Spielstand 4 des Nutzers): Gegner 2, 3 und 4 sind dort nicht im Spiel, unsichtbar, Ziel 0, bei (−2685, −31, 26806) und (−2636, −31, 25659). Der Port hat bei gleicher Lage Jacks genau dieselben Werte; nur 0 und 1 gehen Streife.
 
 - **Regression** (1864)/(1865): Index 11, 15, 27 je 50 s ohne Absturz.
 
@@ -81880,6 +81881,7 @@ Punkt 4 (Tod) ist (1858).
 - **Greywolf** (0x8c06b502): Laden 22 statt 26 Takte. Gemessen (Index 16): laden Bild 123, Schuss 150 zu 1/30 s = 0,90 s; bei 60 Hz 26/30 = 0,87 s.
 - **Spinne** (0x8c0b5e64): Lenken beim Sprung nur bis Bild 10 statt 12. Nicht einzeln gemessen.
 - **Adam 2** (`FUN_8c060018`, `FUN_8c0df6a0`, `FUN_8c0dfa24`): alle Marken über `ad2_mark()`. `HH_ADAM2_G_OLD=1` = alt. Sein Kanonenclip hat bei 50 Hz nur 73 Bilder, Marken über 72 lagen also außerhalb. Gemessen (Disc 2, Index 63): Kanone schießt bei Bild 50.
+- **Letzte Heldenmarken eingeordnet:** Clip 47 (CRATE_PULL) Bild 100..126 ist unerreichbar, der Clip hat 80 Bilder. Clip 48 (CLIMB_OBSTACLE) ab Bild 75 hält die Bodenhöhe an; der Port klettert über die Wurzelbewegung und braucht sie nicht. Damit ist die Liste aus (1963)/(1964) abgearbeitet.
 - **Schon richtig (zählen in echter Zeit):** Betäuber laden (30/6), Durchladen der Spas des Helden (20), Stoß (5), Todesklänge (11/10/22).
 - Die Marken der Leiter (15/24/45/54) standen nur in (1042), gebaut waren sie nicht, siehe (1976).
 
@@ -81917,3 +81919,11 @@ Punkt 4 (Tod) ist (1858).
 - `HH_STEP_RANGE_OLD=1` = alte Schrittwerte; die übrigen ohne Schalter.
 - Der Rest stimmt überein (Treffer, Abpraller, Nachladen, Minen, Ratten, Greywolf, Adam 2, Explosionen).
 - **Nicht gehört:** nur Werte verglichen. Schritte von Gegnern sind nah lauter und hören früher auf.
+
+## (1979) Durchsicht nach Aufrufstellen: Vibration, Kamerawackeln, Lärm und Skriptereignisse vollständig
+
+- **Verfahren:** `.claude/work/rufe.py <Funktion>` listet jede Aufrufstelle im ROM mit Argumenten und nennt, ob der Port sie zitiert. Lohnt sich für alles, was über EINE Funktion läuft; so fanden sich (1976) bis (1978).
+- **Vibration** (`FUN_8c1154c0`, 9 Stellen): Werte je Waffe 5/5/5/3/7/7 und Dauer 1/1/1/1/2/2 stimmen.
+- **Kamerawackeln** (1 Stelle), **Lärm** (`FUN_8c05ce84`, 4 Stellen): vorhanden. Ausnahme: Die Einschlagexplosion von Adam 2 (0x8c11cdf8) alarmiert im ROM Gegner im Umkreis 5000. Im Bosslevel gibt es keine weiteren Wachen, nicht gebaut.
+- **Skriptereignisse** (`FUN_8c0dc278`, 104 Stellen): alle Ereignisnummern werden gesendet, auch 26/27 (Gegner in Zone).
+- Regression (1976)–(1979): 12/20/26/51, Disc 2 Index 63, Zufallstasten (`HH_FUZZ=7`, `21`) ohne Fehlermeldung.

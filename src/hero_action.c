@@ -152,7 +152,7 @@ int hero_action_start(GameObject *hero, const float pos_a[3], const float *pos_b
         g.clip = 50; a = 4.754f; b = 74.426f;
         if (fabsf(best) > dy - 18.33f) { best = dy - 18.33f; g.clip = 51; a = 4.661f; b = 69.114f; }
         if (fabsf(best) > dy + 99.0f)  { g.clip = 52; a = 4.7f; b = 72.0f; }
-        g.report = video_ticks(11.0f); g.follow = 11;        /* 0x8c10b312: 11 * G */
+        g.report = g.follow = video_ticks(11.0f);            /* 0x8c10b312, 0x8c10b36e: both 11 * G */
         break;
     }
     case 2: case 3:   /* 0x8c10b39c, after FUN_8c10bf4c (the hero stopped) */
@@ -233,12 +233,12 @@ int hero_action_tick(GameObject *hero, float dt)
         if (g.approach > 0) {
             /* 0x8c108674..0x8c1086c0: glide 0.2 a frame, snap on the last */
             static float acc = 0.0f;
-            acc += ticks;
+            acc += dt * video_step_rate();     /* (1988) ctx+0x300 counts raw ticks, 0x8c10867e */
             while (acc >= 1.0f && g.approach > 0) {
                 acc -= 1.0f;
                 if (--g.approach == 0) {
                     hero->pos[0] = g.target[0]; hero->pos[2] = g.target[1]; hero->rot[1] = g.yaw;
-                } else glide(hero, 0.2f);
+                } else glide(hero, 0.2f * 30.0f / video_step_rate());   /* 0x8c108738: 0.2 * dt */
             }
             if (g.approach > 0) return 1;
         }

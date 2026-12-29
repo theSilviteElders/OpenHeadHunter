@@ -94,8 +94,8 @@ static void aq_snd_queue_tick(void)
 void aquadome_snd_glad_hits_hero(void)
 {
     aquadome_snd(3);
-    aquadome_snd_queue(30, 1);
-    aquadome_snd_queue(30, 12);
+    aquadome_snd_queue(video_ticks(30), 1);             /* (1987) 0x8c01baf6, 0x8c01bb18: 30 * G */
+    aquadome_snd_queue(video_ticks(30), 12);
 }
 
 /* 0x8c147bf0: Feld der Zone 2..6 (x, y, z) */
@@ -372,7 +372,7 @@ int aquadome_fight_stumble(const float gp[3], float fwd_x, float fwd_z)
         asb_enemy_post(F.gidx, 0x8u);
         F.over = 1; F.dying = 1; F.die_ticks = 0;
     }
-    aquadome_snd_queue(10, 2);                       /* (1691) 0x8c01bf38: AQGLMOAN, int(0,5 + 10 G) */
+    aquadome_snd_queue(video_ticks(10), 2);                       /* (1691) 0x8c01bf38: AQGLMOAN, int(0,5 + 10 G) */
     fprintf(stderr, "[aq] Gladiator taumelt am Feld %d: -%.0f -> %.0f HP\n", F.d68 + 2, dmg, hp);
     return side;
 }
@@ -395,7 +395,7 @@ void aquadome_fight_tick(int ticks)
             static int old = -1;
             if (old < 0) { const char *e = getenv("HH_AQ_DIE_OLD"); old = (e && e[0] == '1'); }
             if (!die_clip && !old) { F.die_ticks = 0; }
-            else if (++F.die_ticks == 10) aquadome_snd(2);   /* (1691) 0x8c01c6c0: aiobj+0x114 == 10 */
+            else if (++F.die_ticks == video_ticks(10)) aquadome_snd(2);   /* (1691) 0x8c01c6c0: aiobj+0x114 == 10 */
             else if (F.die_ticks == 135) {
                 F.active = 0;
                 fprintf(stderr, "[aq] Gladiator besiegt: Ereignis 0x1e\n");

@@ -1,4 +1,5 @@
 /* hero_fall.c -- see hero_fall.h; the numbers are todo.md (1072)'s. */
+#include "video_mode.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -86,13 +87,13 @@ int hero_fall_tick(struct GameObject *o, float dt)
     if (state == 1) {
         if (o->phys_falling) {
             w += 0.1f * g;
-            if (w >= 1.0f) { frame += g; if (frame > 10.0f) frame = 10.0f; }   /* state 11 proper */
+            if (w >= 1.0f) { frame += dt * video_step_rate(); if (frame > 10.0f) frame = 10.0f; }   /* state 11 proper; (1988) +1 a tick, 0x8c109804 */
             o->pos[0] += vx * dt; o->pos[2] += vz * dt;
             float k = powf(0.99f, g); vx *= k; vz *= k;
         } else if (w >= 1.0f) { state = 2; frame = 11.0f; vx = vz = 0.0f; }
         else state = 3;
     } else if (state == 2) {
-        frame += g;
+        frame += dt * video_step_rate();                             /* (1988) 0x8c109856 */
         if (frame >= (float)(c->frame_count - 5)) state = 3;
     }
     px = o->pos[0]; pz = o->pos[2];

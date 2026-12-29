@@ -81996,3 +81996,20 @@ Punkt 4 (Tod) ist (1858).
   - Zu Fuß nutzt der Port dieselbe Annahme (`CHASE_TARGET_LAG`, 0,05 je 60-Hz-Bild, 0x8c03807c). Dort fehlt eine Messung am Original, nicht geändert.
 - **Bildwinkel, zu (1437):** Mit `HH_CAM_FOV=51.28` (Brennweite 500 wie im ROM) deckt sich der Port bei 170 km/h fast mit dem Original bei 150 km/h. Die Vorgabe `fov_degrees = 60` zeigt Jack und Motorrad etwa 17 % kleiner. Das erklärt auch einen Teil des Unterschieds im Stand. Nicht geändert, weil es eine Nutzereinstellung ist; Entscheidung liegt beim Nutzer.
 - **Restliche ROM-Funktionen mit dt gesichtet** (19 noch nicht eingeordnete): keine weitere Abweichung gefunden. Heldenvorschau im Pausenmenü 1° mal dt je Takt, Mündungslicht `FUN_8c0ffeec` 1/n mal dt.
+
+## (1987) Gegnergranate verlässt die Hand bei Takt 54, auch bei 50 Hz; Gladiatorklänge mal G
+
+- **ROM:** Der Überlagerungstakt vergleicht `ai+0x148` (+1 je Takt, `FUN_8c0fab18`) mit der Tabelle 0x8c151df4 = 54, ohne G und ohne dt (0x8c0fca22). Die 25-Bilder-Fassung des Wurfclips hat 59 Bilder.
+- **Port vorher:** (1948) hatte 54 auf 45 umgerechnet; das war eine Annahme. Die Granate flog bei 50 Hz 0,36 s zu früh. `HH_THROW_FRAME45=1` = alt.
+- **Gemessen** (LICENCE_AA03, Index 39, `HH_GRENADE_ALWAYS=1 HH_SUBGOAL_TRACE=1`): Loslassen 5 Takte vor Clipende, alt 14.
+- **Gladiator** (`aquadome_fight.c`): Klangverzug nach seinem Treffer 30·G (0x8c01baf6, 0x8c01bb18), nach dem Stromschlag 10·G (0x8c01bf3a), Stöhnen beim Tod 10·G (0x8c01c6e2). Nicht einzeln gemessen.
+- **Berichtigt:** Der offene Vermerk aus (1925) „Das ROM wirft in Körperrichtung, der Port genau auf Jack“ ist seit (1927) erledigt.
+
+## (1988) Sturzlandung, Leiteranfahrt und Aufheben: rohe Takte bei 50 Hz
+
+- **Sturz** (`hero_fall.c`): Das Clipbild läuft im ROM +1 je Takt (0x8c109804, 0x8c109856), im Port 30/s. Jetzt `video_step_rate()`; die Landung dauert bei 50 Hz 1,2-mal so lang wie bisher.
+- **Leiter** (`hero_action.c`): Heranrücken 10 Takte roh (0x8c10b53c), je Schritt 0,2 mal dt (0x8c1063dc).
+- **Aufheben:** Nachgleiten 11·G Bilder (0x8c10b36e), im Port roh 11.
+- `HH_STEP30_OLD=1` = alte Schrittrate. Die Marken der Heldenaktionen zählen in Clipbildern und stimmten schon.
+- **Rohe Clipmarken des ROM** (Vergleich ohne G) vollständig gesucht: 0x8c1073d0 (10), 0x8c109814 (10), 0x8c10fd12 (3), 0x8c01a130 (128, Adam 1), 0x8c01c704 (135, Gladiator). Alle im Port roh; nur der Adam-1-Wert ist nicht nachgesehen.
+- **Kamera zu Fuß** (offen aus (1986)): In allen Fußspielständen des Nutzers ist Kameraplatz 8 (Skriptkamera) aktiv. Die Verfolgerkamera ist im Port nur Notbehelf; nichts geändert.

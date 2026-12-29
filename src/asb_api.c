@@ -14671,7 +14671,12 @@ static int asb_enemy_throw_release(int t)
 {
     static int on = -1;
     if (on < 0) { const char *v = getenv("HH_THROW_FRAME54"); on = !(v && v[0] == '0'); }
-    int f54 = 54 * (int)video_tick_rate() / 30;               /* (1948) t is in ticks */
+    /* (1987) raw 54 at 50 Hz too: +0x148 counts one a tick and is compared with
+     * the table as it stands (0x8c0fca22), the 25-fps take has 59 frames.
+     * (1948) had scaled it to 45.  HH_THROW_FRAME45=1 = alt. */
+    static int scaled = -1;
+    if (scaled < 0) { const char *v = getenv("HH_THROW_FRAME45"); scaled = v && v[0] == '1'; }
+    int f54 = scaled ? 54 * (int)video_tick_rate() / 30 : 54;
     if (on && t > f54) return t - f54;
     return (t * 4) / 10;
 }
@@ -16584,8 +16589,10 @@ static void asb_enemy_goal2_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObj
         e->throw_ticks -= asb_ai_ticks();
         asb_enemy_set_walk(e, o, 0);
         o->rot[1] = obj_yaw_for_direction(dx, dz);
-        if (before > e->throw_release && e->throw_ticks <= e->throw_release)
+        if (before > e->throw_release && e->throw_ticks <= e->throw_release) {
+            if (getenv("HH_SUBGOAL_TRACE")) fprintf(stderr, "[sub] Takt %u: Gegner %d laesst los, %d Takte vor Clipende\n", s_tick30, i, e->throw_ticks);
             asb_enemy_release_grenade(i, e, o, pl);
+        }
         if (e->throw_ticks <= 0 && e->tactic != 1 && !grenade_gate_old()) {   /* (1925) queues empty: FUN_8c0641cc plans, and rolls, again */
             e->g2_rolled = 0;
             if (asb_ap_on()) e->ap_replan = 1;

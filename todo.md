@@ -81934,3 +81934,13 @@ Punkt 4 (Tod) ist (1858).
 - **Gegenstand 44/45** (`FUN_8c0a8e9c`, `FUN_8c0a8ae0`..`FUN_8c0a8f0a`): Tausch im Farbcode-Rätsel. API[396] ruft kein Skript, also nichts zu bauen.
 - **Ramirez-Ziele 29/30** (`FUN_8c01fb8c`, `FUN_8c01fdb0`): stehen in keinem Profil. `FUN_8c0ff2bc` zeichnet Debuglinien, `FUN_8c02f670` (Banner) hat keinen Aufrufer.
 - **`1ST_READ.BIN` von Disc 1 und Disc 2 ist bitgleich**; Disc 2 braucht keine eigene Durchsicht.
+
+## (1981) Tote Gegner gaben ihren Deckungspunkt nicht frei (`FUN_8c018764`)
+
+- **Anlass:** Von allen im Port nicht zitierten Funktionen, die lebender Spielcode ruft (`.claude/work/rest.py`), blieben elf ohne jede Notiz. Zehn sind Freigabe-, Text- oder Videoroutinen, eine ist diese.
+- **ROM:** Der Gegnermanager `FUN_8c0582f4` ruft `FUN_8c018764`. Jeden 91. Takt verliert ein Gegner, der nicht in Ziel 2 mit Taktik „Action Point“ ist, seinen Punkt (`+0x4c34`), und jeder Punkt, dessen Besitzer ihn nicht hält, wird frei.
+- **Port vorher:** Lebende gaben den Punkt frei (45 Takte außerhalb von Ziel 2), Tote nicht. Ihr Punkt blieb gesperrt, bis der Platz neu besetzt wurde.
+- **Dazu:** `e->ap` war ein Index, 0 hieß zugleich „keiner“ und „Punkt 0“. Jetzt Index + 1 wie der Zeiger im ROM. In den gesehenen Leveln (S48_HQ_4, S27_HQ_3) ist Punkt 0 ein Platzhalter bei (0, 0, 0) ohne Zone, dort folgenlos.
+- **Gebaut:** `asb_ap_sweep()`; `HH_AP_SWEEP_OLD=1`, `HH_AP_ZERO_OLD=1` = alt. Prüfstand `HH_AP_ALWAYS=2` erlaubt Deckung schon bei der ersten Entscheidung.
+- **Gemessen** (Index 29, `HH_AP_ALWAYS=2 HH_KILL_ENEMY=1500:0`): neu „Toter 0 gibt Punkt 8 frei“, alt keine Freigabe.
+- **Wirkung im Spiel klein:** Deckung nehmen nur Profile mit Marke 20 oder Gegner bei einem zweiten Plan im selben Ziel.

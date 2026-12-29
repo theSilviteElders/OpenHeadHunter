@@ -16087,6 +16087,8 @@ static void asb_enemy_ap_decide(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         const PpfProfile *pp = &pr->ppf;
         int uses = pp->uses_action_points, never = pp->never_action_points;
         int go = uses || !(e->tactic == 0 || never);
+        {   /* HH_AP_ALWAYS=2 (test rig): the first decision may take cover too */
+            const char *v = getenv("HH_AP_ALWAYS"); if (v && v[0] == '2') go = 1; }
         if (go && pr->weapon != 2) {
             const AgdPath *path = asb_enemy_search_path(e);
             float wp[3]; int node = -1;
@@ -17785,6 +17787,8 @@ void asb_enemy_tick(void)
         float hip[3] = { 0, 0, 0 };
         if (pl) { memcpy(hip, pl->pos, sizeof hip); if (!feet) hip[1] += hero_hip_height(); }
         asb_ap_refresh_valid_pub(pl ? hip : NULL);
+        void asb_ap_sweep(int ticks);
+        asb_ap_sweep(asb_ai_ticks());
     }
     {   /* (776) the object-hit notification, once */
         static int installed = 0;
@@ -30272,10 +30276,23 @@ static void asb_ap_refresh_valid(const float hero[3])
 
 void asb_ap_refresh_valid_pub(const float hero[3]) { asb_ap_refresh_valid(hero); }
 int  asb_ap_valid_count(void) { return s_ap_valid_n; }
-int  asb_ap_is_valid(int idx) { return g_actionpoints && idx >= 0 && idx < g_actionpoint_count && g_actionpoints[idx].active; }
-
-int asb_ap_point(int idx, float a[3], float b[3], int *type)
+/* (1981) The handles these take and return are index + 1, 0 = none, like the
+ * DC's pointers (+0x4c34 == 0): with plain indices point 0 could be chosen and
+ * taken, but e->ap = 0 read as "none", so it stayed taken for good.
+ * HH_AP_ZERO_OLD=1 = alt. */
+static int ap_zero_old(void)
 {
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_AP_ZERO_OLD"); old = v && v[0] == '1'; }
+    return old;
+}
+static int ap_index(int handle) { return ap_zero_old() ? handle : handle - 1; }
+
+int  asb_ap_is_valid(int h) { int idx = ap_index(h); return g_actionpoints && idx >= 0 && idx < g_actionpoint_count && g_actionpoints[idx].active; }
+
+int asb_ap_point(int h, float a[3], float b[3], int *type)
+{
+    int idx = ap_index(h);
     if (!g_actionpoints || idx < 0 || idx >= g_actionpoint_count) return 0;
     if (a) memcpy(a, g_actionpoints[idx].pos, 3 * sizeof(float));
     if (b) memcpy(b, g_actionpoints[idx].dir, 3 * sizeof(float));   /* +0xc: der Austrittspunkt (Typ 2) */
@@ -30283,10 +30300,11 @@ int asb_ap_point(int idx, float a[3], float b[3], int *type)
     return 1;
 }
 
-float asb_ap_path_len(int idx) { return (idx >= 0 && idx < ASB_ACTIONPOINT_SANITY_CAP) ? s_ap_len[idx] : 0.0f; }
+float asb_ap_path_len(int h) { int idx = ap_index(h); return (idx >= 0 && idx < ASB_ACTIONPOINT_SANITY_CAP) ? s_ap_len[idx] : 0.0f; }
 
-void asb_ap_release(int idx)
+void asb_ap_release(int h)
 {
+    int idx = ap_index(h);
     if (g_actionpoints && idx >= 0 && idx < g_actionpoint_count) g_actionpoints[idx].owner = -1;
 }
 
@@ -30315,7 +30333,35 @@ int asb_ap_choose(int enemy_idx, const AgdPath *path, const float from[3], const
         s_ap_len[idx] = de;
         best = idx; bl = de;
     }
-    return best;
+    return ap_zero_old() ? best : best + 1;
+}
+
+/* (1981) FUN_8c018764, from the enemy manager 0x8c0582f4: every 91st tick an
+ * enemy that is not at a cover point in goal 2 gives his point back, and a
+ * point whose owner does not hold it is freed.  The living give theirs back in
+ * asb_enemy_directive_tick; the dead did not, and their point stayed locked.
+ * HH_AP_SWEEP_OLD=1 = alt. */
+void asb_ap_sweep(int ticks)
+{
+    static int n, old = -1;
+    if (old < 0) { const char *v = getenv("HH_AP_SWEEP_OLD"); old = v && v[0] == '1'; }
+    if (old || !g_actionpoints || (n += ticks) < 91) return;
+    n = 0;
+    for (int i = 0; i < g_enemy_spawn_count; i++) {
+        AsbEnemySpawn *e = &g_enemy_spawns[i];
+        if (e->dead && e->ap > 0) {
+            if (getenv("HH_AP_TRACE")) fprintf(stderr, "[ap] Toter %d gibt Punkt %d frei\n", i, ap_index(e->ap));
+            asb_ap_release(e->ap); e->ap = 0;
+        }
+    }
+    for (int k = 0; k < g_actionpoint_count; k++) {
+        int o = g_actionpoints[k].owner;
+        if (o < 0) continue;
+        if (o >= g_enemy_spawn_count || ap_index(g_enemy_spawns[o].ap) != k) {
+            if (getenv("HH_AP_TRACE")) fprintf(stderr, "[ap] Punkt %d ohne Halter (%d) frei\n", k, o);
+            g_actionpoints[k].owner = -1;
+        }
+    }
 }
 static int ap_owner_enemy(int idx) { return (g_actionpoints && idx >= 0 && idx < g_actionpoint_count) ? g_actionpoints[idx].owner : -1; }
 

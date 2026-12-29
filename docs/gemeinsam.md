@@ -463,7 +463,7 @@ Tankstelle in Flycast, die Zielschützen etwa 20 s ungestört schießen lassen (
 
 Die Granate verlässt die Hand jetzt später (kurz vor Ende der Wurfbewegung). Mit Flycast vergleichen, falls ein Gegner wirft.
 
-Jacks eigener voller Wurf (2014, 2026-12-29): Granate flog zu früh los, behoben; Bestätigung offen.
+Jacks eigener voller Wurf (2014, 2026-12-29): Granate flog zu früh los, behoben; vom Nutzer bestätigt („viel besser“). Nicht gegen Flycast verglichen.
 
 ## Jacks Hände (todo (1989)) -- an der Tankstelle (12) vom Nutzer bestätigt (2026-12-29)
 

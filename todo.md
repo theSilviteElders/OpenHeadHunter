@@ -81844,6 +81844,7 @@ Punkt 4 (Tod) ist (1858).
 
 ## (1972) Nutzermeldung Sewers: Gegner sehen Jack durch Boxen -- Stelle offen; zwei Abweichungen der Sichtlinie behoben
 
+- **Vom Nutzer bestätigt (2026-12-29):** Gegner sehen Jack hinter Boxen nicht mehr.
 - **ROM:** `FUN_8c01dfe8` ruft `FUN_8c046e96` (Modus 1). Ist der `_dec`-Baum frei, folgen über `FUN_8c11658c` die beweglichen Körper: jedes sichtbare Objekt (obj+3), dessen Hülle Bit 0x400 trägt, außer dem Beobachter. Kisten haben 0x3706; Jack und alle Gegnermodelle nur 0x1000. Der Port fragte nur den Baum.
 - **Höhe, Berichtigung zu (1695):** Beide Enden messen ab dem **Becken**, nicht ab den Füßen. Im Spielstand des Nutzers aus diesen Sewers liegt der Boden bei −31, Jack (0x8c2e1a64) bei 66,2, die Wachen (gegner+0x5c) bei 66..71. Also Auge rund 168, Jack 178, geduckt 101. Von den Füßen aus waren es 70 → 80/60.
 - **Gebaut:** `asb_enemy_sight_line_bodies()` für Sicht auf Jack, liegende Kameraden, Adam1 und Kopfblick; Beckenhöhe an Sichtlinie, Sichtkugel und Kameradensicht. `HH_SIGHT_BODIES_OLD=1`, `HH_SIGHT_HEIGHT_OLD=2` (= (1695)) bzw. `=1` (davor). Spur `HH_SIGHT_BODIES_TRACE=1`; `HH_LOS_PROBE` nimmt mehrere Strecken mit `;`; `HH_SIGHT_DBG=1` ohne Zeilengrenze.

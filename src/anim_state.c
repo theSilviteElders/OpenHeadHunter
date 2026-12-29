@@ -1,5 +1,8 @@
 /* anim_state.c -- (688) FUN_8c0204e8, the STAT transition; see anim_state.h. */
 
+#include <math.h>
+#include "asw_loader.h"
+#include "acm_play.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -320,6 +323,34 @@ static void test_script(void)
     }
 }
 
+/* (1992) FUN_8c0f1d84, 0x8c0f2526..0x8c0f2576: an object the clip player poses
+ * (obj+0x1e5 == 2) stands every tick at y = FUN_8c077d9c(x, z) + obj+0x1c0,
+ * +0x1c0 being the clip's HGT_, whatever height the script gave it; only the
+ * figures of a cutscene (+0x1e8 5 / 6) keep the track's own.  S22_GS puts the
+ * dead informer in the burning car at y = 0: on the DC his hip is at 560.69 =
+ * 527.44 + 33.25 (three savestates), the port had him five metres under the
+ * road.  The port keeps a figure's position at the feet and adds the hip
+ * height at the root bone (object.c, rigs of 20 bones and more), so only the
+ * ground goes in here.  Props with fewer bones hang at their place: left
+ * alone.  HH_ANIM_GROUND_OLD=1 = alt, HH_ANIM_GROUND_TRACE=1 lists them all. */
+static void stand_on_ground(GameObject *o)
+{
+    static int old = -1, tr = 0;
+    if (old < 0) { const char *e = getenv("HH_ANIM_GROUND_OLD"); old = e && e[0] == '1'; tr = getenv("HH_ANIM_GROUND_TRACE") != NULL; }
+    if (old || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) return;
+    ObjectManager *om = objman_get_global(); int slot = -1;
+    for (int i = 0; om && i < om->count; i++) if (om->slots[i] == o) { slot = i; break; }
+    if (slot < 0 || acm_play_is_actor(slot)) return;
+    const AoaClip *c = &o->anim->clips[o->anim_clip];
+    float gy;
+    if (!asw_ground_probe(o->pos[0], o->pos[1], o->pos[2], &gy, NULL)) return;   /* the ROM takes 0 */
+    int rig = c->bone_count >= 20;
+    if (tr && fabsf(gy - o->pos[1]) > 0.5f)
+        fprintf(stderr, "[animboden] '%s' %s: Boden %.1f, HGT %.1f, Lage y %.1f%s\n", o->name, c->name, gy,
+                c->height_track ? c->height_track[0] : 0.0f, o->pos[1], rig ? "" : " (Requisite, bleibt)");
+    if (rig) o->pos[1] = gy;
+}
+
 void anim_state_tick(void)
 {
     test_script();
@@ -327,6 +358,7 @@ void anim_state_tick(void)
         AnimState *r = &g_obj[i];
         if (!r->obj) continue;
         cue_advance(r, !r->obj->anim_playing);
+        stand_on_ground(r->obj);
         if (r->qi >= r->qn) continue;
         if (r->obj->anim_playing) continue;          /* the current clip still runs */
         int c = r->q[r->qi++];

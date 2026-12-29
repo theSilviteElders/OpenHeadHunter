@@ -82053,3 +82053,12 @@ Punkt 4 (Tod) ist (1858).
 - **Lautstärkekurve** geprüft: Tabelle 0x8c204be4 gleicht die 0,375-dB-Stufen des Chips aus; linear wie im Port.
 - **Regression** 12, 15, 20, 27 (60 Hz, `HH_FUZZ=74`), 29, 51, Disc 2 Index 63: ohne Fehlermeldung. Nicht am Original angehört.
 - **Musikpegel** geprüft: Kanäle 14/15 spielen `0x8c1f5274[0]` linear (0,35 → `TL` 24, 0,5 → `TL` 16), im Port ebenso linear (`a64SetMusicVolume`). Nichts zu ändern.
+
+## (1992) Tankstelle: Der tote Informant fehlte im brennenden Auto
+
+- **Fund:** Alle Objekte des Originals aus dem Spielstand gelesen (`.claude/work/objstand.py`) und mit dem Port verglichen (`.claude/work/objvgl.py`, Portseite `HH_OBJ_DUMP=<Bild> HH_OBJ_DUMP_NODES=1`). An der Tankstelle stimmen alle Spielobjekte in Lage und Sichtbarkeit bis auf `Gas_Body3`: im Original y = 560,69, im Port 0, also unter der Straße.
+- **ROM** (`FUN_8c0f1d84`, 0x8c0f2526..0x8c0f2576): Ein Objekt, das der Clipspieler bewegt (`obj+0x1e5` = 2), steht jeden Takt auf Boden (`FUN_8c077d9c`) plus `obj+0x1c0` (`HGT_` des Clips), egal welche Höhe das Skript nennt. Ausnahme `+0x1e8` 5/6, die Szenendarsteller.
+- **Gebaut:** `stand_on_ground()` in `anim_state.c` für Figuren (ab 20 Knochen). Requisiten bleiben an ihrem Platz. `HH_ANIM_GROUND_OLD=1` = alt.
+- **Gemessen:** Boden 527,4 + 33,3 = Hüfte 560,7. Im Bild sitzt er am Steuer.
+- **Nebel** an der Tankstelle gegen die Chipregister geprüft (`.claude/work/pvr_state.py`): Farbe e3bf9f, Stärke 2..140 von 255, gleich.
+- Schnelle Bildläufe ohne Bremse: `.claude/work/lauf/sv.sh` (rund 230 Bilder/s).

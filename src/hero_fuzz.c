@@ -13,6 +13,7 @@
 #include <SDL2/SDL.h>
 
 #include "object.h"
+#include "aob_loader.h"
 #include "kamui2.h"
 #include "aoa_loader.h"
 #include "hero_action.h"
@@ -333,6 +334,21 @@ void obj_dump_tick(void)
         if (!o) continue;
         fprintf(stderr, "[obj] %u %d '%s' (%.0f, %.0f, %.0f) (%.2f, %.2f, %.2f) flags %x mode %d clip %d\n", (unsigned)atol(e), i, o->name,
                 o->pos[0], o->pos[1], o->pos[2], o->rot[0], o->rot[1], o->rot[2], (unsigned)o->flags, o->render_mode, o->anim ? o->anim_clip : -1);
+        if (getenv("HH_OBJ_DUMP_NODES") && o->aob_model) {   /* node names and drawn place, to match the DC's objects */
+            const AOBModel *m = o->aob_model; int um = (o->flags & OBJ_FLAG_USE_WORLD_MATRIX) != 0;
+            fprintf(stderr, "[objn] %d|%d|%d|%.0f|%.0f|%.0f|%s|", i, (o->flags & OBJ_FLAG_VISIBLE) != 0, o->render_mode, um ? o->world_matrix[3] : o->pos[0],
+                    um ? o->world_matrix[7] : o->pos[1], um ? o->world_matrix[11] : o->pos[2], o->name);
+            for (int k = 0; k < m->node_count && k < 12; k++) fprintf(stderr, "%s;", m->nodes[k].name);
+            fputc('\n', stderr);
+        }
+        {   /* HH_OBJ_DUMP_BONES=<name part>: parent, matrix flag and place of every node */
+            const char *b = getenv("HH_OBJ_DUMP_BONES"); const AOBModel *m = o->aob_model;
+            if (b && m && strcasestr(o->name, b)) for (int k = 0; k < m->node_count; k++) {
+                const float *w = m->nodes[k].world_matrix, *l = m->nodes[k].local_matrix;
+                fprintf(stderr, "[objb] %d Knoten %d '%s' Eltern %d Platz %d | Welt (%.1f, %.1f, %.1f) | lokal (%.1f, %.1f, %.1f)\n", i, k, m->nodes[k].name,
+                        m->nodes[k].parent, k < AOB_MAX_BONE_SLOTS ? m->slot_to_node[k] : -1, w[3], w[7], w[11], l[3], l[7], l[11]);
+            }
+        }
     }
     e = strchr(e, ','); if (e) e++;
 }

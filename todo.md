@@ -81899,7 +81899,7 @@ Punkt 4 (Tod) ist (1858).
 - **Fehler seit (664):** `GunSilenced_Shot` war geraten, ebenso 200/4000. Gegner klangen gedämpft und wurden schon ab 200 Abstand leiser.
 - **Am Original bestätigt** (`.claude/work/schussprobe.py`, sieben Spielstände der Tankstelle): Jede benutzte Schussquelle der Gegner trägt die Probennummer von `Phat4_Shot` mit 2000/5000. Die schallgedämpfte Gruppe ist in keinem der Stände geladen.
 - **Gebaut** in `asb_api.c`; `HH_ENEMY_SHOT_SOUND_OLD=1` = alt, Spur `HH_ENEMY_SHOT_TRACE=1`.
-- **Gemessen:** Index 12, 22, 29: Phat4 mit wechselnder Tonhöhe. Die MP5-Mechanik kam in den kurzen Läufen nicht vor (kein MP5-Gegner im Kampf getroffen), sie ist nur gebaut.
+- **Gemessen:** Index 12, 22, 29: Phat4 mit wechselnder Tonhöhe. MP5-Gegner: Index 28 mit `HH_HERO_GOTO=300:-10900:1006:-830:1.57`, jeder Schuss spielt `Mp5_Shot` und `Mp5_Shot_Mec` mit gleicher Tonhöhe.
 - **Rolle:** Aufprallgeräusch der Vorwärtsrolle bei Bild 8 mal G (0x8c107cb2), jetzt `video_mark(8)`.
 - **Sonst vollständig:** `EmptyShells`, `UziShot`, Gegnerstimmen (Gruppe 0x29) und Autos (0x2a) lädt das ROM, spielt sie aber nirgends.
 - Regression 11/20 ohne Fehlermeldung.
@@ -81927,3 +81927,10 @@ Punkt 4 (Tod) ist (1858).
 - **Kamerawackeln** (1 Stelle), **Lärm** (`FUN_8c05ce84`, 4 Stellen): vorhanden. Ausnahme: Die Einschlagexplosion von Adam 2 (0x8c11cdf8) alarmiert im ROM Gegner im Umkreis 5000. Im Bosslevel gibt es keine weiteren Wachen, nicht gebaut.
 - **Skriptereignisse** (`FUN_8c0dc278`, 104 Stellen): alle Ereignisnummern werden gesendet, auch 26/27 (Gegner in Zone).
 - Regression (1976)–(1979): 12/20/26/51, Disc 2 Index 63, Zufallstasten (`HH_FUZZ=7`, `21`) ohne Fehlermeldung.
+
+## (1980) Rest der Durchsicht: Partikel und Blenden vollständig, Farbcode-Rätsel gestrichen, Disc 2 bitgleich
+
+- **Partikel** (`FUN_8c0cace2`, 54 Stellen): Alle benannten Sender von Held, Motorrad, Gegnern und Bossen kommen im Port vor. **Blenden** (`FUN_8c070114`, 36 Stellen): die geprüften ohne Zitat gehören zu Funktionen, die der Port baut (z. B. Funkspruch `FUN_8c0b3d08`).
+- **Gegenstand 44/45** (`FUN_8c0a8e9c`, `FUN_8c0a8ae0`..`FUN_8c0a8f0a`): Tausch im Farbcode-Rätsel. API[396] ruft kein Skript, also nichts zu bauen.
+- **Ramirez-Ziele 29/30** (`FUN_8c01fb8c`, `FUN_8c01fdb0`): stehen in keinem Profil. `FUN_8c0ff2bc` zeichnet Debuglinien, `FUN_8c02f670` (Banner) hat keinen Aufrufer.
+- **`1ST_READ.BIN` von Disc 1 und Disc 2 ist bitgleich**; Disc 2 braucht keine eigene Durchsicht.

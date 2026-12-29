@@ -363,10 +363,7 @@ int cani_apply_to_camera(const CaniPath *p, int block, float t, Camera *cam)
      * dort als EINGABE der Verfolgerkamera, die daraus einen Orbit um das
      * Cutscene-Ziel rechnet. Genau so sah es aus: der Blick aenderte sich,
      * aber er stand nie an der Stelle der Kamerafahrt. */
-    {   /* (2001) 0x8c037bee: cam+0x98 = -rot[0] */
-        float d[3] = { cam->target[0] - cam->pos[0], cam->target[1] - cam->pos[1], cam->target[2] - cam->pos[2] };
-        camera_set_roll(cam, -rot[0], d);
-    }
+    camera_set_roll(cam, -rot[1], -rot[2], -rot[0]);    /* (2001) 0x8c037bb6..0x8c037bee */
     camera_look_at(cam, cam->pos, cam->target, cam->up);
     return 0;
 }

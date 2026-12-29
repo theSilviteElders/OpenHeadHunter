@@ -82143,7 +82143,7 @@ Punkt 4 (Tod) ist (1858).
 - **Gefunden** am Ladenstand (S22_GS, Kamera 13): Bild 2,6° verdreht. `camera_script.c` führte den Winkel richtig mit, `game_main.c` setzte ihn aber auf einen Blickpunkt um und ließ ihn fallen. In `cani_loader.c` war er bewusst weggelassen („überall fast null“).
 - **Umfang:** 435 von 737 `CAMS`-Einträgen haben mehr als 0,3°, meist 1 bis 9°, einzelne 20 bis 180° (E2_HQ_4, E4_LAB_ZWEIGBERS_OFFICE, BOMB_SEWER_5). Dazu 10 von 64 Kamerafahrten, bis 7,2° in CAM_102_SHOP.
 - **ROM:** `Kamera+0x98` = −f3 aus der AGD (0x8c033244), bei Fahrten −rot[0] (0x8c037bee). Matrixzeile „oben“ = oben₀ · cos r − rechts₀ · sin r. Verfolgende Kameras (Typ 2, 7) setzen ihn auf 0 (0x8c035800), wie im Port.
-- **Gebaut:** `camera_set_roll()` in `sdk/impl/camera.c`, gerufen aus Spielschleife und Kamerafahrt. Panorama nimmt −`cam->roll` (`FUN_8c02eaac`). `HH_CAM_ROLL=0` = alt.
+- **Gebaut:** `camera_set_roll()` in `sdk/impl/camera.c`, gerufen aus Spielschleife und Kamerafahrt. Gerechnet aus Neigung und Gier, nicht aus der Blickrichtung: E2_HQ_1, Kamera 122, blickt genau senkrecht nach unten und ist um 165° gerollt. Panorama nimmt −`cam->roll` (`FUN_8c02eaac`). `HH_CAM_ROLL=0` = alt.
 - **Gemessen:** Laden mit der eigenen Kamera des Ports deckungsgleich mit dem Original, Bildwinkel 74° bestätigt.
 - **Regression:** 12, 15, 27, 51, Disc 2 59 und 63 ohne Fehler.
 
@@ -82164,3 +82164,9 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **ROM** (0x8c085eb0.., 0x8c087c30..): Waffe = Gegenstand der gezogenen Waffe; Munition = `FUN_8c08fb8e`, bei 79 das Unendlichzeichen; Objekt = 50 bei Nachtsichtgerät, sonst 90 bei Sonnenbrille. `HH_PM_EQUIP_OLD=1` = alt.
 - **Im Bild geprüft:** Pistole und ∞ an derselben Stelle wie im Original. Objektfeld nicht ausgelöst.
 - **Regression** (2002)/(2003): 20, 51, Disc 2 63 mit geöffnetem Menü, ohne Fehler.
+
+## (2004) Motorrad: keine Waffe im HUD-Feld und in der Menüspalte
+
+- In beiden Motorradständen ist `ctx+0x1ac` (Waffe) 0; das Original zeigt im Menü nur den Lebensbalken, der Port zeigte Pistole und Munition.
+- **Gebaut:** `player_hp_shown_weapon()` (nur Anzeige; die Waffe bleibt für das nächste Level erhalten). `HH_BIKE_WEAPON_HUD=1` = alt.
+- **Geprüft:** Stand 9 (CASIO VM, Ziel) gleich dem Original; Kette 51 → SXX_MALL_SEWER zeigt die Waffe wieder. Dieselbe Seite bestätigt: Überschriften liegen außer in STAT über der Platte.

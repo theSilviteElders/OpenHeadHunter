@@ -86,9 +86,9 @@ void  camera_init(Camera *cam);
 void  camera_set_active(Camera *cam);
 Camera *camera_get_active(void);
 int   camera_set_type(Camera *cam, int type);
-/* (2001) cam->up from cam->roll = the ROM's cam+0x98 and the view direction;
+/* (2001) cam->up from the ROM's angles cam+0x90 / +0x94 / +0x98;
  * roll 0 = (0, 1, 0).  HH_CAM_ROLL=0 = always upright (alt). */
-void camera_set_roll(Camera *cam, float roll, const float dir[3]);
+void camera_set_roll(Camera *cam, float pitch, float yaw, float roll);
 void  camera_look_at(Camera *cam, const float pos[3], const float target[3], const float up[3]);
 void  camera_set_perspective(Camera *cam, float fov_y, float aspect, float near_clip, float far_clip);
 void  camera_update(Camera *cam, float dt);

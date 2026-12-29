@@ -870,6 +870,25 @@ void particle_fx_stop(const GameObject *owner, const AobEmitter *e)
     }
 }
 
+/* (2007) FUN_8c0cace2, on every start: idle (+0x14 == 0) = all anew (the draw
+ * sets it up); still alive but done emitting (+0x1c == 0) = emit again from
+ * frame 0; emitting = nothing.  The port ignored a start while the emitter
+ * ran and let a finished one fall to its old end state at once, so a
+ * burnout gave one puff and no smoke.  HH_PFX_RESTART_OLD=1 = alt. */
+void particle_fx_start(const GameObject *owner, const AobEmitter *e)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_PFX_RESTART_OLD"); old = v && v[0] == '1'; }
+    if (old || !pfx_sim_on()) return;
+    for (int i = 0; i < PFX_MAXSYS; i++) {
+        PfxSys *S = &g_sys[i];
+        if (S->owner != owner || S->e != e) continue;
+        if (!S->active) memset(S, 0, sizeof *S);
+        else if (!S->emitting) { S->frame = 0; S->emitting = 1; S->orphan = 0; }
+        return;
+    }
+}
+
 int particle_fx_finished(const GameObject *owner, const AobEmitter *e)
 {
     for (int i = 0; i < PFX_MAXSYS; i++)

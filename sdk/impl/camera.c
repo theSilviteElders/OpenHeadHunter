@@ -375,6 +375,13 @@ void camera_frustum_update(void)
     g_frustum_valid = 1;
 }
 
+int camera_frustum_planes(float out[6][4])      /* (2008) left, right, bottom, top, near, far */
+{
+    if (!g_frustum_valid) return 0;
+    memcpy(out, g_frustum, sizeof(g_frustum));
+    return 1;
+}
+
 int camera_frustum_ready(void) { return g_frustum_valid; }
 
 int camera_sphere_visible(const float centre[3], float radius)

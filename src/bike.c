@@ -1796,6 +1796,7 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
             frame++;
             if (frame >= 400 && !(test == 4 && frame >= 520) && !getenv("HH_BIKE_HOLD")) throttle = 1.0f;   /* =4: coast after 520; HH_BIKE_HOLD: stehen */
             steer = 0.0f;
+            if (test == 13 && frame >= 400) brake = 1.0f;          /* (2007) throttle and brake: spin the rear wheel */
             if (test == 1 && frame >= 700 && frame < 760) steer = -1.0f;
             if (test == 11 && frame == (getenv("HH_BIKE_TEST_FRAME") ? atoi(getenv("HH_BIKE_TEST_FRAME")) : 400)) {   /* (1617) frontal auf Verkehrsauto 0 */
                 GameObject *car = traffic_object(0);

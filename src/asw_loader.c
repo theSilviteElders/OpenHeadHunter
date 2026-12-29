@@ -1205,12 +1205,32 @@ static CellNode *s_cell_node;  static int s_cell_nodes;
 static int      *s_cell_first; static int s_cells;          /* s_cells + 1 entries */
 static int      *s_cell_ref;   static int s_cell_refs;      /* registry places, then light indices */
 static int       s_cell_resolved;
+/* (2008) the rest of the cell record: +0x02/+0x08 the objects (registry
+ * places), +0x04/+0x0c the portals (polygons) and +0x10 the cell behind each */
+typedef struct { int n; float *v; int to; } CellPortal;
+typedef struct { int n_obj, *obj, n_portal; CellPortal *portal; int busy; } VisCell;
+static VisCell  *s_vis;     static int s_vis_n;
+static unsigned *s_vis_stamp; static uint8_t *s_vis_known; static int s_vis_slots;
+static float (*s_vis_pos)[3];               /* where each object stood: moved by a script = cone only */
+static unsigned  s_vis_now; static int s_vis_ready, s_vis_active;
+
+static void vis_clear(void)
+{
+    for (int i = 0; i < s_vis_n; i++) {
+        for (int k = 0; k < s_vis[i].n_portal; k++) free(s_vis[i].portal[k].v);
+        free(s_vis[i].portal); free(s_vis[i].obj);
+    }
+    free(s_vis); free(s_vis_stamp); free(s_vis_known); free(s_vis_pos);
+    s_vis_pos = NULL; s_vis = NULL; s_vis_stamp = NULL; s_vis_known = NULL;
+    s_vis_n = s_vis_slots = s_vis_ready = s_vis_active = 0;
+}
 
 static void cells_clear(void)
 {
     free(s_cell_node); free(s_cell_first); free(s_cell_ref);
     s_cell_node = NULL; s_cell_first = NULL; s_cell_ref = NULL;
     s_cell_nodes = s_cells = s_cell_refs = s_cell_resolved = 0;
+    vis_clear();
 }
 
 static void cells_begin(int n)
@@ -2089,12 +2109,19 @@ int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)
     geo->coll_polys = (BspgCollPoly *)calloc(poly_count, sizeof(BspgCollPoly));
     if (!geo->coll_polys) return -1;
     cells_begin(poly_count);
+    vis_clear();
+    s_vis = (VisCell *)calloc(poly_count, sizeof(VisCell));
+    s_vis_n = s_vis ? poly_count : 0;
 
     for (int pi = 0; pi < (int)poly_count; pi++) {
         if (pos + 2 > size) goto truncated;
         uint16_t n_obj;
         memcpy(&n_obj, data + pos, 2); pos += 2;
         if (pos + n_obj * 2 > size) goto truncated;
+        if (s_vis && n_obj && (s_vis[pi].obj = (int *)malloc((size_t)n_obj * sizeof(int)))) {     /* (2008) */
+            for (int q = 0; q < n_obj; q++) s_vis[pi].obj[q] = data[pos + 2 * q] | data[pos + 2 * q + 1] << 8;
+            s_vis[pi].n_obj = n_obj;
+        }
         pos += n_obj * 2;
 
         if (pos + 2 > size) goto truncated;
@@ -2136,6 +2163,17 @@ int bspg_parse(const uint8_t *data, int size, BSPGGeometry *geo)
         }
         // n_sub_polys × u16 extra data
         if (pos + (int)n_sub * 2 > size) goto truncated;
+        if (s_vis && n_sub && (s_vis[pi].portal = (CellPortal *)calloc(n_sub, sizeof(CellPortal)))) {   /* (2008) */
+            s_vis[pi].n_portal = n_sub;
+            for (int q = 0; q < (int)n_sub; q++) {
+                const BspgSubPoly *sp = &cp->sub_polys[q];
+                CellPortal *P = &s_vis[pi].portal[q];
+                P->to = data[pos + 2 * q] | data[pos + 2 * q + 1] << 8;
+                if (sp->verts && sp->vert_count >= 3 && sp->vert_count <= 32 && (P->v = (float *)malloc((size_t)sp->vert_count * 12))) {
+                    memcpy(P->v, sp->verts, (size_t)sp->vert_count * 12); P->n = sp->vert_count;
+                }
+            }
+        }
         pos += (int)n_sub * 2;
     }
 
@@ -3494,6 +3532,123 @@ static void asw_report_walk(const uint8_t *data, int file_size)
 static int g_docks_night;     /* E4_DOCKS_NIGHT.ASW is loaded: the level S69_DN */
 /* (1998) G_8c23fcc0, FUN_8c04d58c: 8000 in S69_DN, else 20000 (five savestates) */
 static float asw_draw_distance(void) { return g_docks_night ? 8000.0f : 20000.0f; }
+
+/* ---- (2008) Portal visibility, FUN_8c1158e0 .. FUN_8c012060 -----------
+ * From the camera's cell (FUN_8c012024) through the portals: each cell's
+ * objects against the current planes and the far plane (FUN_8c0121d8), each
+ * portal clipped by them (FUN_8c01220e / FUN_8c01227a, eps 0.01), the planes
+ * through the eye and the edges of what is left (FUN_8c012348: b x a) bound
+ * the view into the next cell.  Runs in all savestates (0x8c14b498 bit 2,
+ * 32..68 fixed objects a frame).  HH_PORTAL_OLD=1 = view cone only. */
+#define VIS_V 48
+static float s_vis_eye[3], s_vis_far[4];
+static int   s_vis_steps, s_vis_seen;
+
+static int vis_clip(const float pl[4], const float *in, int n, float *out)
+{
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        const float *a = in + 3 * ((i + n - 1) % n), *b = in + 3 * i;
+        float da = pl[0] * a[0] + pl[1] * a[1] + pl[2] * a[2] + pl[3];
+        float db = pl[0] * b[0] + pl[1] * b[1] + pl[2] * b[2] + pl[3];
+        if (((da > 0.01f && db < -0.01f) || (da < -0.01f && db > 0.01f)) && m < VIS_V) {
+            float t = da / (da - db);
+            for (int k = 0; k < 3; k++) out[3 * m + k] = a[k] + (b[k] - a[k]) * t;
+            m++;
+        }
+        if (db >= -0.01f && m < VIS_V) { memcpy(out + 3 * m, b, 12); m++; }
+    }
+    return m < 3 ? 0 : m;
+}
+
+static void vis_walk(ObjectManager *mgr, int cell, const float (*pl)[4], int npl)
+{
+    if (cell < 0 || cell >= s_vis_n || ++s_vis_steps > 20000) return;
+    VisCell *C = &s_vis[cell];
+    C->busy = 1;
+    for (int i = 0; i < C->n_obj; i++) {
+        int sl = C->obj[i];
+        if (sl < 0 || sl >= s_vis_slots || s_vis_stamp[sl] == s_vis_now) continue;
+        const GameObject *o = objman_get(mgr, sl);
+        if (!o) continue;
+        const float *c = o->bounds; int in = 1;
+        for (int k = 0; k <= npl && in && c[3] > 0.0f; k++) {
+            const float *p = k < npl ? pl[k] : s_vis_far;
+            if (!(p[0] * c[0] + p[1] * c[1] + p[2] * c[2] + p[3] > -c[3])) in = 0;
+        }
+        if (in) { s_vis_stamp[sl] = s_vis_now; s_vis_seen++; }
+    }
+    for (int i = 0; i < C->n_portal; i++) {
+        const CellPortal *P = &C->portal[i];
+        if (P->n < 3 || P->to >= s_vis_n || s_vis[P->to].busy) continue;
+        float A[VIS_V * 3], B[VIS_V * 3]; int n = P->n;
+        memcpy(A, P->v, (size_t)n * 12);
+        for (int k = 0; k <= npl && n; k++) {
+            n = vis_clip(k < npl ? pl[k] : s_vis_far, A, n, B);
+            memcpy(A, B, (size_t)n * 12);
+        }
+        if (!n) continue;
+        float np[VIS_V][4]; int m = 0;
+        for (int k = 0; k < n; k++) {
+            const float *q = A + 3 * ((k + n - 1) % n), *r = A + 3 * k;
+            float a[3] = { q[0] - s_vis_eye[0], q[1] - s_vis_eye[1], q[2] - s_vis_eye[2] };
+            float b[3] = { r[0] - s_vis_eye[0], r[1] - s_vis_eye[1], r[2] - s_vis_eye[2] };
+            float x = b[1] * a[2] - b[2] * a[1], y = b[2] * a[0] - b[0] * a[2], z = b[0] * a[1] - b[1] * a[0];
+            float l = sqrtf(x * x + y * y + z * z);
+            if (l < 1e-3f) continue;                  /* two points in one line with the eye: no edge */
+            np[m][0] = x / l; np[m][1] = y / l; np[m][2] = z / l;
+            np[m][3] = -(np[m][0] * s_vis_eye[0] + np[m][1] * s_vis_eye[1] + np[m][2] * s_vis_eye[2]);
+            m++;
+        }
+        vis_walk(mgr, P->to, (const float (*)[4])np, m);
+    }
+    C->busy = 0;
+}
+
+void asw_visibility_update(ObjectManager *mgr, const float eye[3], const float dir[3])
+{
+    static int old = -1, tr = -1;
+    if (old < 0) { const char *e = getenv("HH_PORTAL_OLD"); old = e && e[0] == '1'; tr = getenv("HH_PORTAL_TRACE") ? 1 : 0; }
+    s_vis_active = 0;
+    if (old || !mgr || !s_vis_n || !s_cell_nodes) return;
+    if (!s_vis_ready) {                               /* registry place -> object slot, once per level */
+        s_vis_ready = 1; s_vis_slots = mgr->count;
+        s_vis_stamp = (unsigned *)calloc((size_t)s_vis_slots + 1, sizeof(unsigned));
+        s_vis_known = (uint8_t *)calloc((size_t)s_vis_slots + 1, 1);
+        s_vis_pos   = (float (*)[3])calloc((size_t)s_vis_slots + 1, sizeof(*s_vis_pos));
+        if (!s_vis_stamp || !s_vis_known || !s_vis_pos) { s_vis_slots = 0; return; }
+        for (int k = 0; k < s_vis_slots; k++) { const GameObject *o = objman_get(mgr, k); if (o) memcpy(s_vis_pos[k], o->bounds, 12); }
+        for (int c = 0; c < s_vis_n; c++)
+            for (int k = 0; k < s_vis[c].n_obj; k++) {
+                int r = s_vis[c].obj[k], sl = r < g_registry_count ? g_registry[r].obj_index : -1;
+                if (sl >= s_vis_slots) sl = -1;
+                s_vis[c].obj[k] = sl;
+                if (sl >= 0) s_vis_known[sl] = 1;
+            }
+    }
+    float fr[6][4];
+    int cell = asw_cell_at(eye);
+    if (!s_vis_slots || cell < 0 || !camera_frustum_planes(fr)) return;
+    if (!s_vis[cell].n_portal && !s_vis[cell].n_obj) return;      /* solid space (a free camera): cone only */
+    float l = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]), D = asw_draw_distance();
+    if (l < 1e-6f) return;
+    for (int k = 0; k < 3; k++) { s_vis_eye[k] = eye[k]; s_vis_far[k] = -dir[k] / l; }
+    s_vis_far[3] = (dir[0] * eye[0] + dir[1] * eye[1] + dir[2] * eye[2]) / l + D;
+    if (++s_vis_now == 0) s_vis_now = 1;
+    s_vis_steps = s_vis_seen = 0;
+    vis_walk(mgr, cell, (const float (*)[4])fr, 4);
+    s_vis_active = 1;
+    static int n = 0;
+    if (tr && n++ % 50 == 0) fprintf(stderr, "[portal] Zelle %d: %d Objekte sichtbar, %d Zellenbesuche\n", cell, s_vis_seen, s_vis_steps);
+}
+
+int asw_slot_visible(int slot)
+{
+    if (!s_vis_active || slot < 0 || slot >= s_vis_slots || !s_vis_known[slot] || s_vis_stamp[slot] == s_vis_now) return 1;
+    const GameObject *o = objman_get(objman_get_global(), slot);
+    return o && (fabsf(o->bounds[0] - s_vis_pos[slot][0]) > 1.0f || fabsf(o->bounds[1] - s_vis_pos[slot][1]) > 1.0f ||
+                 fabsf(o->bounds[2] - s_vis_pos[slot][2]) > 1.0f);
+}
 
 int asw_lod_select_by_depth(const float eye[3], const float fwd[3], float reference)
 {

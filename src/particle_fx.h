@@ -157,6 +157,7 @@ int  particle_fx_expired(const AobEmitter *e, int age_frames);
  * sobald die Simulation selbst aus ist (FUN_8c0cbc2e); sim_active = die
  * Simulation laeuft ueberhaupt (sonst gilt particle_fx_expired). */
 void particle_fx_stop(const struct GameObject *owner, const AobEmitter *e);
+void particle_fx_start(const struct GameObject *owner, const AobEmitter *e);   /* (2007) */
 int  particle_fx_finished(const struct GameObject *owner, const AobEmitter *e);
 int  particle_fx_emitting(const struct GameObject *owner, const AobEmitter *e);
 int  particle_fx_sim_active(void);

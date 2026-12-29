@@ -779,6 +779,8 @@ extern AswLightData g_asw_lights;
  * lists for it, as indices into g_asw_lights in the ROM's order. -1 = the
  * level has no cells. */
 int  asw_cell_at(const float p[3]);
+void asw_visibility_update(ObjectManager *mgr, const float eye[3], const float dir[3]);   /* (2008) */
+int  asw_slot_visible(int slot);
 int  asw_cell_lights(int cell, const int **list);
 void asw_clear_lights(void);
 

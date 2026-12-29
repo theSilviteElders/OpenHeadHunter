@@ -4454,6 +4454,7 @@ static void render_agd_markers(void)
 /* (1449) the sky between the opaque and the translucent lists */
 static void level_pre_trans_hook(void)
 {
+    skidmark_draw();          /* (1321) FUN_8c0d0c12; (2007) before the translucent list, so the smoke lies over it */
     if (asw_backdrop_late()) return;
     if (kmyNightVision()) glColorMask(GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE);   /* (1137) */
     render_backdrop_sky();
@@ -4469,7 +4470,6 @@ static void level_post_render_hook(void)
     render_agd_markers();     /* .AGD paths/doors/items/dyno/loat — O key */
     asb_laser_render();       /* (903) FUN_8c092d38, Laservisiere */
     tracer_draw();            /* (1317) FUN_8c0f19a8, Leuchtspuren */
-    skidmark_draw();          /* (1321) FUN_8c0d0c12, Reifenspuren */
     decal_draw();             /* (1089) 0x8c054a04, Einschussloecher */
     glow_draw();              /* (1144) FUN_8c095ba8: the glow pool on its LMAP receivers */
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -4597,6 +4597,8 @@ static void level_scene_render(void)
     /* (558) Der Sichtkegel wird EINMAL je Bild aus der frisch angewandten
      * Kameramatrix gebildet; `objman_render_all()` fragt ihn je Objekt. */
     camera_frustum_update();
+    {   float vd[3] = { g_cam.target[0] - g_cam.pos[0], g_cam.target[1] - g_cam.pos[1], g_cam.target[2] - g_cam.pos[2] };
+        asw_visibility_update(objman_get_global(), g_cam.pos, vd); }   /* (2008) */
     camera_frustum_selftest();
     asw_cola_tick();            /* (1357) FUN_8c113f14: COLA-Farbbaenke ueber die Zeit */
     { extern void hud_sprite_cola_tick(void); hud_sprite_cola_tick(); }   /* (1903) */

@@ -115,6 +115,7 @@ void  camera_invalidate_world_matrices(void);
  * todo.md (558). */
 void camera_frustum_update(void);
 int  camera_frustum_ready(void);
+int  camera_frustum_planes(float out[6][4]);
 int  camera_sphere_visible(const float centre[3], float radius);
 /* HH_FRUSTUM_TEST=1 */
 void camera_frustum_selftest(void);

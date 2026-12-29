@@ -27997,6 +27997,7 @@ static void asb_emitter_start_index(int handle, int idx, const char *woher)
     GameObject *obj = asb_resolve_obj(handle);
     if (!obj || !obj->aob_model) return;
     if (idx < 0 || idx >= obj->aob_model->emitter_count) return;
+    particle_fx_start(obj, &obj->aob_model->emitters[idx]);   /* (2007) */
     if (asb_emitter_slot(handle, idx) >= 0) return;          /* laeuft schon */
     if (g_running_emitter_count >= ASB_MAX_RUNNING_EMITTERS) return;
     g_running_emitters[g_running_emitter_count].owner   = handle;
@@ -28120,6 +28121,7 @@ int asb_emitter_start_named(int handle, const char *name)
                     obj ? obj->name : "?");
         return -1;
     }
+    particle_fx_start(obj, &obj->aob_model->emitters[idx]);   /* (2007) */
     if (asb_emitter_slot(handle, idx) >= 0) return 0;  /* already running */
     if (g_running_emitter_count >= ASB_MAX_RUNNING_EMITTERS) {
         static int full = 0;

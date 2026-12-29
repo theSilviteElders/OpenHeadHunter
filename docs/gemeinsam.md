@@ -508,3 +508,7 @@ Disc 2, Index 59: Adam1 hat jetzt einen hellen Schimmer um den Körper. Stärke 
 ## Pausenmenü (todo (2002), (2003)) -- offen
 
 STAT ist mit dem Original abgeglichen. Für MAP, CASIO VM und ITEM je einen Spielstand mit geöffnetem Reiter in Flycast anlegen, dann lassen sich auch diese Seiten vergleichen. Außerdem Sonnenbrille oder Nachtsichtgerät aufsetzen: Feld „Objekt“ zeigt das Bild.
+
+## Portalsichtbarkeit (todo (2008)) -- offen
+
+Beim Spielen auf Wände, Häuser oder Gegenstände achten, die plötzlich fehlen oder erst spät auftauchen, besonders an Türen und Straßenecken. Gegenprobe mit `HH_PORTAL_OLD=1`.

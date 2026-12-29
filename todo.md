@@ -82183,3 +82183,19 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 ## (2006) Vorgabe für `fov_degrees` ist 51,28 statt 60
 
 - **ROM:** Brennweite 640 · 0,78125 = 500 (0x8c04c0b6, 0x8c04e928), bei 640×480 also 51,28° senkrecht. Auf Wunsch des Nutzers in `config.c` und in der eigenen `headhunter.cfg` übernommen.
+
+## (2007) Durchdrehendes Hinterrad raucht wieder
+
+- **Gefunden** im Vergleichsvideo Stadt (54): Flycast voller Rauch, Port nur die Reifenspur.
+- **ROM** `FUN_8c0cace2`, bei jedem Start eines Emitters: aus → ganz neu; lebt noch, stößt aber nicht mehr aus (`+0x1c == 0`) → Ausstoß ab Bild 0 von vorn. Der Motorradtakt startet alle paar Bilder neu.
+- **Port:** ein Start bei laufendem Emitter tat nichts, ein Start nach dem Ende fiel über den alten Endzustand sofort wieder aus. Es blieb bei einem Rauchstoß.
+- **Gebaut:** `particle_fx_start()`, gerufen aus beiden Startwegen; gilt für alle Emitter. Reifenspuren jetzt vor den durchscheinenden Flächen, also unter dem Rauch. `HH_PFX_RESTART_OLD=1` = alt. Test: `HH_BIKE_TEST=13` (Gas und Bremse).
+
+## (2008) Portalsichtbarkeit: Stadt von 36 auf 174 Bilder/s
+
+- **Anlass:** im selben Video 11 bis 16 Bilder/s, sobald die Straße ins Bild kommt (bis 9500 Zeichenaufrufe).
+- **ROM** (0x8c115950.., `FUN_8c012060`): Zelle der Kamera suchen (`FUN_8c012024`), ihre Objekte gegen Kegel und Fernebene (20000, S69_DN 8000) prüfen, jeden Durchlass am Kegel beschneiden (`FUN_8c01220e`), durch Auge und Restkanten neue Ebenen legen (`FUN_8c012348`) und in die Nachbarzelle weitergehen. **Berichtigung:** Ältere Zeilen nennen das „vermutlich toten Code“. In den Spielständen läuft es: 32 bis 68 feste Objekte je Bild.
+- **Port:** zeichnete alles im Kegel. Durchlässe wurden als „collision polygons“ gelesen, Objektlisten und Nachbarn verworfen.
+- **Gebaut:** `asw_visibility_update()` / `asw_slot_visible()`. Nur feste Levelobjekte; vom Skript verschobene und Figuren weiter nur mit dem Kegel. `HH_PORTAL_OLD=1` = alt, `HH_PORTAL_TRACE=1`, `HH_DRAW_TRACE=<n>`.
+- **Gemessen** (Index 54, 23000/−47000): 8225 → 1456 Aufrufe, 36 → 174 Bilder/s, Bild pixelgleich. Garage 55 sichtbare Objekte, Original 50. Zehn von elf Referenzbildern gleich; in c1 fehlen zwei ferne Masten hinter den Häusern.
+- **Regression:** 12, 15, 20, 27, 51, Disc 2 59 und 63, Levelkette 54 → 12 → 20 → 13 → 54.

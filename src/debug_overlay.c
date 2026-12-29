@@ -1,3 +1,5 @@
+#include "camera.h"
+#include <stdlib.h>
 #include "debug_overlay.h"
 #include "kamui2.h"
 #include "object.h"
@@ -106,6 +108,14 @@ void debug_overlay_draw(void)
     if (w <= 0) w = 640;
     if (h <= 0) h = 480;
 
+    {   /* (2008) HH_DRAW_TRACE=<n>: draw calls and triangles every n-th frame, with the eye */
+        static int every = -1, k = 0;
+        if (every < 0) { const char *e = getenv("HH_DRAW_TRACE"); every = e ? atoi(e) : 0; }
+        const Camera *c = camera_get_active();
+        if (every > 0 && ++k % every == 0 && c)
+            fprintf(stderr, "[draws] Bild %u: %d Aufrufe, %d Dreiecke, %d fps, Auge (%.0f %.0f %.0f) Blick (%.0f %.0f)\n", (unsigned)kmyGetFrameCount(),
+                    kmyGetDrawCallCount(), kmyGetTriCount(), kmyGetFPS(), c->pos[0], c->pos[1], c->pos[2], c->target[0] - c->pos[0], c->target[2] - c->pos[2]);
+    }
     /* Always-on one-line status strip, top-left. */
     char status[120];
     /* Only mention the texture filter when it is NOT in the correct

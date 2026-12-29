@@ -149,6 +149,7 @@ static int16_t *decode_adp_buffer(const uint8_t *data, int sz,
     if (out_channels) *out_channels = 1;
     if (!data || sz < 48) return NULL;
 
+    int bits8 = 0;                                 /* (2010) */
     /* Abtastrate aus dem `fmt `-Block. Die Archivklaenge liegen bei 22050,
      * die Stroeme unter `STREAMS/` bei 44100 -- wer das fest verdrahtet,
      * spielt die eine Sorte doppelt so schnell ab. */
@@ -164,6 +165,13 @@ static int16_t *decode_adp_buffer(const uint8_t *data, int sz,
              * unten kennt nur einen Praediktor -- wer sie trotzdem als Mono
              * durchreicht, bekommt die doppelte Laenge und Rauschen. */
             if (out_channels && (ch == 1 || ch == 2)) *out_channels = (int)ch;
+            /* (2010) FUN_8c02c628: the bit width comes from the header too;
+             * 8-bit samples are plain PCM moved by 0x80 (26 archive sounds,
+             * mostly Angela's footsteps).  HH_ADP_RATE_OLD=1 = alt. */
+            unsigned short bw = 0;
+            if (j + 24 <= sz) memcpy(&bw, data + j + 22, 2);
+            const char *old = getenv("HH_ADP_RATE_OLD");
+            bits8 = bw == 8 && ch == 1 && !(old && old[0] == '1');
             break;
         }
     }
@@ -180,6 +188,15 @@ static int16_t *decode_adp_buffer(const uint8_t *data, int sz,
     }
 
     if (data_offset == 0 || data_size < 2) return NULL;
+
+    if (bits8) {
+        if (data_size > sz - data_offset) data_size = sz - data_offset;
+        int16_t *p8 = (int16_t *)malloc((size_t)data_size * sizeof(int16_t));
+        if (!p8) return NULL;
+        for (int k = 0; k < data_size; k++) p8[k] = (int16_t)((data[data_offset + k] - 0x80) * 256);
+        *out_samples = data_size;
+        return p8;
+    }
 
     // Decode ADPCM to PCM (1 byte = 2 ADPCM samples)
     int max_samples = data_size * 2;
@@ -199,12 +216,12 @@ static int16_t *decode_adp_buffer(const uint8_t *data, int sz,
     return pcm;
 }
 
-static int16_t *load_adp_from_ahf(const char *path, int *out_samples)
+static int16_t *load_adp_from_ahf(const char *path, int *out_samples, int *out_rate)
 {
     *out_samples = 0;
     if (!game_ahf_find_entry(path)) return NULL;
     return decode_adp_buffer((const uint8_t *)game_ahf_entry_data(),
-                             game_ahf_entry_size(), out_samples, NULL, NULL);
+                             game_ahf_entry_size(), out_samples, out_rate, NULL);
 }
 
 int16_t *audio64_decode_adp_file(const char *fs_path, int *out_samples, int *out_rate,
@@ -390,7 +407,19 @@ int a64LoadSound(const char *ahf_path)
     }
 
     int samples = 0;
-    int16_t *pcm = load_adp_from_ahf(ahf_path, &samples);
+    int rate = SAMPLE_RATE;
+    int16_t *pcm = load_adp_from_ahf(ahf_path, &samples, &rate);
+    if (pcm && rate > 0 && rate < SAMPLE_RATE) {   /* (2010) the mixer runs at 44100 */
+        int step = SAMPLE_RATE / rate;
+        int16_t *up = (int16_t *)malloc((size_t)samples * step * sizeof(int16_t));
+        if (up) {
+            for (int k = 0; k < samples; k++) {
+                int nx = k + 1 < samples ? pcm[k + 1] : pcm[k];
+                for (int q = 0; q < step; q++) up[k * step + q] = (int16_t)(pcm[k] + (nx - pcm[k]) * q / step);
+            }
+            free(pcm); pcm = up; samples *= step;
+        }
+    }
     if (!pcm) {
         fprintf(stderr, "[audio64] failed to load: %s\n", ahf_path);
         return -1;
@@ -486,7 +515,7 @@ void acSetTransferMode(int m) { (void)m; }
 // ------------------------------------------------------------------
 // Public PCM decode helper (used by positional_audio.c for OpenAL)
 // ------------------------------------------------------------------
-int16_t *audio64_decode_adp(const char *ahf_path, int *out_samples)
+int16_t *audio64_decode_adp(const char *ahf_path, int *out_samples, int *out_rate)
 {
-    return load_adp_from_ahf(ahf_path, out_samples);
+    return load_adp_from_ahf(ahf_path, out_samples, out_rate);
 }

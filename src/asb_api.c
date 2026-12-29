@@ -22856,10 +22856,22 @@ static int focus_prompt_old(void)
 }
 static void focus_hero_visible(int on) { asb_hero_show(on); }
 
+/* (2011) FUN_8c0d6a64(0, 1.0, *0x8c240120, 0, 4): Misc\PickupItem with the
+ * plate going -- after each item but the last (0x8c0a74a0) and at the end
+ * (0x8c0a7502).  HH_PICKUP_SND_OLD=1 = alt (silent). */
+static void focus_pickup_sound(void)
+{
+    const char *e = getenv("HH_PICKUP_SND_OLD");
+    if (e && e[0] == '1') return;
+    int h = pos_audio_emitter_start("Misc\\PickupItem", 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0, 0);
+    fprintf(stderr, "[focus] Aufhebeklang Misc\\PickupItem -> %d, Bild %ld\n", h, (long)kmyGetFrameCount());
+}
+
 /* Begin step `n`, or finish the sequence when there is none. */
 static void asb_focus_enter_step(int n)
 {
     if (n >= g_focus_count) {
+        if (g_focus_count > 0 && !g_focus_abort) focus_pickup_sound();
         /* The DC's own teardown at 0x8c0a7506..0x8c0a7524: dismiss the prompt
          * with a 10-frame fade, camera back to the slot snapshotted at
          * 0x8c25ab90, player control back on, and -- API[260] only -- run the
@@ -23006,6 +23018,7 @@ static void asb_focus_step_frame(void)
             use_prompt_hide(g_focus_icon, 0);
             g_focus_icon = -1;
         }
+        if (g_focus_step + 1 < g_focus_count) focus_pickup_sound();
     } else {
     if (g_focus_icon >= 0 && g_focus_icon != icon)
         use_prompt_hide(g_focus_icon, ASB_FOCUS_HIDE_FRAMES);

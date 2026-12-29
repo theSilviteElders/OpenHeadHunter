@@ -282,17 +282,23 @@ static ALuint buffer_for(const char *adp_path)
         return 0;
     }
 
-    int      n_samples = 0;
-    int16_t *pcm       = audio64_decode_adp(adp_path, &n_samples);
+    int      n_samples = 0, rate = 44100;
+    int16_t *pcm       = audio64_decode_adp(adp_path, &n_samples, &rate);
     if (!pcm || n_samples <= 0) {
         fprintf(stderr, "[pos_audio] decode failed: %s\n", adp_path);
         free(pcm);
         return 0;
     }
 
+    /* (2010) The rate is the file's own (FUN_8c02c628 -> 0x8c1faae4): 117
+     * archive sounds are 22050 Hz -- every spoken comment among them -- and 42
+     * are 11025; at a fixed 44100 they ran two and four times too fast and
+     * one and two octaves too high.  HH_ADP_RATE_OLD=1 = alt. */
+    { const char *old = getenv("HH_ADP_RATE_OLD"); if (old && old[0] == '1') rate = 44100; }
+    if (getenv("HH_ADP_TRACE")) fprintf(stderr, "[adp] '%s' %d Hz, %.2f s\n", adp_path, rate, (double)n_samples / rate);
     PosBuffer *pb = &s_buffers[s_buffer_count];
     alGenBuffers(1, &pb->buf);
-    alBufferData(pb->buf, AL_FORMAT_MONO16, pcm, n_samples * 2, 44100);
+    alBufferData(pb->buf, AL_FORMAT_MONO16, pcm, n_samples * 2, rate);
     free(pcm);
     snprintf(pb->path, sizeof(pb->path), "%s", adp_path);
     s_buffer_count++;

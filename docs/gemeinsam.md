@@ -467,11 +467,11 @@ Die Granate verlässt die Hand jetzt später (kurz vor Ende der Wurfbewegung). M
 
 Die Hand umschließt jetzt die Waffe. Ansehen: mit gewechselten Waffen (MP5, Schrotflinte), ohne Waffe und beim Faustschlag.
 
-## Hall und Lautstärke der Raumklänge (todo (1990)) -- offen
+## Hall und Lautstärke der Raumklänge (todo (1990)) -- in der Kanalisation (20) vom Nutzer bestätigt (2026-12-29)
 
 Mit Flycast vergleichen (DSP ist dort eingeschaltet). Tankstelle (12): Raumklänge jetzt hörbar, dort ohne Hall. Sewers (20): kräftiger Hall. Achten auf: Lautstärke gegen die Musik, Stärke und Länge des Halls.
 
-## Links und rechts beim Raumklang (todo (1991)) -- offen
+## Links und rechts beim Raumklang (todo (1991)) -- in der Kanalisation (20) vom Nutzer bestätigt (2026-12-29)
 
 Mit Kopfhörern: Eine Klangquelle im Bild suchen (Getränkeautomat an der Tankstelle) und die Kamera drehen. Der Klang muss auf der Seite liegen, auf der die Quelle im Bild ist. In der Nähe ist der Unterschied zwischen links und rechts klein, das ist im Original auch so.
 
@@ -487,7 +487,7 @@ Mall-Garage (19), Kanalisation (20): Figuren nehmen keine Farbe mehr von Lampen 
 
 Tankstelle (12), brennendes Auto: Er sitzt jetzt am Steuer.
 
-## Statusseite im Pausenmenü (todo (1995), (1996)) -- offen
+## Statusseite im Pausenmenü (todo (1995), (1996)) -- in der Kanalisation (20) vom Nutzer bestätigt (2026-12-29)
 
 Zu Fuß: Jack ist in jedem Level gleich warm und hell beleuchtet. Auf dem Motorrad: Sitzhaltung in der Vorschau ansehen.
 
@@ -509,8 +509,12 @@ Disc 2, Index 59: Adam1 hat jetzt einen hellen Schimmer um den Körper. Stärke 
 
 STAT ist mit dem Original abgeglichen. Für MAP, CASIO VM und ITEM je einen Spielstand mit geöffnetem Reiter in Flycast anlegen, dann lassen sich auch diese Seiten vergleichen. Außerdem Sonnenbrille oder Nachtsichtgerät aufsetzen: Feld „Objekt“ zeigt das Bild.
 
-## Portalsichtbarkeit (todo (2008)) -- in der Stadt (54) vom Nutzer bestätigt (2026-12-29)
+## Portalsichtbarkeit (todo (2008)) -- in der Stadt (54) und der Kanalisation (20) vom Nutzer bestätigt (2026-12-29)
 
 Beim Spielen auf Wände, Häuser oder Gegenstände achten, die plötzlich fehlen oder erst spät auftauchen, besonders an Türen und Straßenecken. Gegenprobe mit `HH_PORTAL_OLD=1`.
 
 ## Motorrad streift Autos (todo (2009)) -- vom Nutzer bestätigt (2026-12-29)
+
+## Tonhöhe der Klänge (todo (2010)) und Aufhebeklang (todo (2011)) -- offen
+
+Gegen Flycast anhören: Jacks Kommentare (Sicherungskasten, verschlossene Türen), Tropfen in der Kanalisation, Türen, Armschwung beim Nahkampf, Angelas Schritte; Klang beim Verschwinden der Gegenstandsbox.

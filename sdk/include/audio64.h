@@ -77,7 +77,7 @@ int      a64LoadSound(const char *ahf_path);
 /* Decode an ADP file from the current AHF archive.
    Returns malloc'd mono int16_t PCM at 44100 Hz; caller must free().
    Returns NULL on failure. */
-int16_t *audio64_decode_adp(const char *ahf_path, int *out_samples);
+int16_t *audio64_decode_adp(const char *ahf_path, int *out_samples, int *out_rate);   /* (2010) */
 
 /* (449) Dieselbe Dekodierung aus einer DATEI statt aus dem Archiv, samt
  * Abtastrate aus dem Kopf. Die Cutscene-Tonrufe liegen lose unter

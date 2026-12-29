@@ -82210,3 +82210,21 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Gemessen** (`HH_BIKE_TEST=14`, Seitentreffer mit bis zu 200 km/h): a folgt jetzt 1 − Winkel/90 (4° 0,96; 16° 0,81; 40° 0,55). Vollstopps bei 4 bis 24°: alt 38 von 48, neu 5 von 45. Ab etwa 27° stoppt auch das ROM (a < 0,7).
 - **Weiter angenähert:** Die Geschwindigkeit des anderen Autos geht nicht ins Urteil ein (siehe (1617)); bei stehenden Autos ohne Belang.
 - **Regression:** 11, 15, 27, 51, 54, Disc 2 59.
+
+## (2010) Archivklänge mit eigener Abtastrate und Bitbreite: Jacks Kommentare waren eine Oktave zu hoch
+
+- **Gemeldet:** Beim Benutzen (Sicherungskasten) spricht Jack im Port zu hoch.
+- **ROM** `FUN_8c02c628`: liest Rate und Bitbreite aus dem `fmt `-Block (Tabelle 0x8c1faae4, Schritt 0x18). 8-Bit-Daten werden um 0x80 verschoben.
+- **Port:** spielte jeden Archivklang als 4-Bit-ADPCM mit festen 44100 Hz.
+- **Ausgezählt (560 Dateien mit RIFF-Kopf, samt `STREAMS/`):** 117 Mono-Dateien mit 22050 Hz (darunter alle gesprochenen Kommentare), 42 mit 11025 Hz, 26 mit 8 Bit.
+- **Wirkung vorher:** doppelte bis vierfache Geschwindigkeit, ein bis zwei Oktaven zu hoch; 8-Bit-Klänge waren Rauschen (`ARMWOOSH` Pegel 20021 statt 1522, Angelas Schritte 6257 statt 242).
+- **Gebaut:** `audio64_decode_adp(.., &rate)`, 8-Bit-Zweig in `decode_adp_buffer()`, auch im 2D-Mischer. `HH_ADP_RATE_OLD=1` = alt, `HH_ADP_TRACE=1` druckt Rate und Dauer.
+- **Folge:** Viele Tropf-, Tür-, Umgebungs- und Gegnerklänge klingen jetzt tiefer und länger. Hörvergleich steht in `docs/gemeinsam.md`.
+
+## (2011) Aufheben: Klang am Ende fehlte
+
+- **Gemeldet:** Das Einsammeln der Mine hat im Original am Ende einen Klang.
+- **ROM:** `FUN_8c0d6a64(0, 1.0, *0x8c240120, 0, 4)` = `Misc\PickupItem`, nach jedem Gegenstand außer dem letzten (0x8c0a74a0) und am Ende (0x8c0a7502).
+- **Gebaut:** `focus_pickup_sound()` in `asb_api.c`, gilt für alle Gegenstände dieses Ablaufs. `HH_PICKUP_SND_OLD=1` = alt.
+- **Gemessen** (20, 50 Hz, `HH_USE_GOTO=300:417:60`): Klang in Bild 399, im selben Bild verschwindet die Mine. Der Fall mit mehreren Gegenständen ist nicht im Lauf geprüft.
+- **Regression (beide):** 12, 15, 20, 27, 54, Disc 2 59 und 63.

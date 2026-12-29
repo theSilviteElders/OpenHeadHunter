@@ -462,3 +462,7 @@ Tankstelle in Flycast, die Zielschützen etwa 20 s ungestört schießen lassen (
 ## Gegnergranaten bei 50 Hz (todo (1987)) -- offen
 
 Die Granate verlässt die Hand jetzt später (kurz vor Ende der Wurfbewegung). Mit Flycast vergleichen, falls ein Gegner wirft.
+
+## Jacks Hände (todo (1989)) -- offen
+
+Die Hand umschließt jetzt die Waffe. Ansehen: mit gewechselten Waffen (MP5, Schrotflinte), ohne Waffe und beim Faustschlag.

@@ -82015,3 +82015,14 @@ Punkt 4 (Tod) ist (1858).
 - **Kamera zu Fuß** (offen aus (1986)): In allen Fußspielständen des Nutzers ist Kameraplatz 8 (Skriptkamera) aktiv. Die Verfolgerkamera ist im Port nur Notbehelf; nichts geändert.
 - **Sekundendauern** (fps-Flagge 0x8c149f5c, 86 Funktionen): vier ohne Portzitat. `FUN_8c02f670` (Banner) hat keinen Aufrufer, `FUN_8c0d3384` ist der Klangtakt, `FUN_8c0816da` das Schließen der Fenstermeldung, `FUN_8c05d5b2` setzt die Frist `+0x4cb0`. Diese hat Schreiber und Abwärtszähler, aber keinen Leser; nichts zu bauen.
 - Adam 1, Bild 128 (0x8c01a130): Teil von `FUN_8c01a0fa`, auf cd1 tot (siehe dort).
+
+## (1989) Jacks Hände schließen sich um die Waffe: fünf Handformen
+
+- **Fund:** Alle 55 Namen, mit denen das ROM Modellteile sucht (`FUN_8c0ca38c`), gegen den Port gehalten (`.claude/work/teile.py`). Es fehlten `add_on_mod_low` (in keinem Modell vorhanden) und `Wet_Body`. Letzterer führt zu `ctx+0x1a8`, der Körperfläche mit Formgewichten.
+- **ROM:** `FUN_8c0ffd4c`, je Heldentakt (0x8c10657e): alle Gewichte −20, das gewählte +40, begrenzt auf 0..100. Auswahl: Angela (`ctx+0x28`) 0; Waffe in der Hand (`ctx+0x1ac` ≠ 0) 4; ohne Waffe, schlagbereit (`+0xfc` > 0,5) und nicht an der Wand 0; sonst 3. Formen 1 und 2 wählt niemand.
+- **Daten:** `MIXS` der fünf Figurenmodelle: 140 oder 141 Punkte (`MELE`), Angela 143. `BMEL` gilt den BPNT-Punkten der Gelenkglättung, Ruhelage 48 von 48 gleich.
+- **Port vorher:** Die Formen wurden gelesen, aber nie gewichtet. Jacks Finger standen flach neben dem Griff.
+- **Gebaut:** `src/hero_hand.c`, `BMEL` in `aob_loader.c`. `HH_HERO_HAND_OLD=1` = alt, `HH_HERO_HAND_TRACE=1`.
+- **Am Original geprüft:** In sieben Flycast-Ständen mit Waffe 1 oder 2 stehen die Gewichte auf 0/0/0/0/100, also Form 4. Form 3 und 0 sind nicht am Original gemessen.
+- **Bild:** Index 27, `HH_CAM_AT=-11583,640,-420:-11683,620,-300 HH_CAM_FOV=45 HH_SHOT=100:…`: Hand am Griff geschlossen, linke Hand locker gekrümmt.
+- **Regression** 12 (ohne Waffe: Form 3), 51, 27 mit `HH_FUZZ=72`, Disc 2 Index 63, 20 bei 60 Hz: ohne Fehlermeldung.

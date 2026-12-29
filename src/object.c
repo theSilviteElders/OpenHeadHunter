@@ -1,3 +1,4 @@
+#include "hero_hand.h"
 #include "deck_boss.h"
 #include "object.h"
 #include "acm_play.h"
@@ -819,6 +820,7 @@ void objman_update_all(ObjectManager *mgr, float dt)
          * Palme ist statisch und hat keine Knochen, soll sich aber trotzdem
          * biegen (todo.md 548). */
         morph_anim_update(obj, dt);
+        if (i == asb_get_player_slot()) hero_hand_tick(obj, dt);   /* (1989) */
 
         if (model->node_count == 0) continue;
 

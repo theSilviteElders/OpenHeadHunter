@@ -2268,11 +2268,9 @@ static int aob_load_data(const uint8_t *data, int file_size,
                     if (!buf_read(&nt, 2, 1, data, &offset, file_size)) break;
                     if (nt <= AOB_MAX_MORPH_TARGETS) model->morph_target_count = (int)nt;
                 } else if (sub == TAG('M','E','L','E') || sub == TAG('B','M','E','L')) {
-                    /* `BMEL` ist der zweite Zielsatz. Er ist in 5 von 30
-                     * Dateien ueberhaupt belegt (nur `JACK*`/`ANGELA`, genau
-                     * die ohne `.AMA`) und traegt dort 8 bis 16 Eintraege --
-                     * gelesen wird er wie `MELE`, aber NICHT abgelegt,
-                     * solange nichts ihn gewichtet. */
+                    /* `BMEL` ist der zweite Zielsatz, in 5 von 30 Dateien
+                     * belegt (`JACK*`/`ANGELA`).  (1989) Er gilt den BPNT-
+                     * Punkten: Ruhelage 48 von 48 gleich bpnt[Basis + Index]. */
                     int keep = (sub == TAG('M','E','L','E'));
                     offset += 4;
                     uint16_t ntop = 0;
@@ -2285,6 +2283,15 @@ static int aob_load_data(const uint8_t *data, int file_size,
                         memcpy(&subcount, data + offset + 14, 2);
                         offset += 16;
                         int gv = mixs_base + (int)vidx;
+                        int gb = keep ? -1 : model->last_bpnt_start + (int)vidx;
+                        if (gb >= 0 && gb < model->bpnt_count) {
+                            void *q = realloc(model->morph_bp, (size_t)(model->morph_bp_count + 1) * sizeof *model->morph_bp);
+                            if (q) {
+                                model->morph_bp = q;
+                                model->morph_bp[model->morph_bp_count].bp = gb;
+                                memcpy(model->morph_bp[model->morph_bp_count++].rest, model->bpnt[gb], sizeof rest);
+                            } else gb = -1;
+                        } else gb = -1;
                         if (keep && gv >= 0 && gv < model->vertex_count &&
                             morph_reserve_vert(model, model->morph_vert_count + 1)) {
                             const AOBVertex *bv = &model->vertices[gv];
@@ -2305,7 +2312,16 @@ static int aob_load_data(const uint8_t *data, int file_size,
                             memcpy(&tgt, data + offset, 2);
                             memcpy(d, data + offset + 2, 12);
                             offset += 14;
-                            if (!keep) continue;
+                            if (!keep) {
+                                if (gb < 0 || tgt >= (uint16_t)model->morph_target_count) continue;
+                                void *q = realloc(model->morph_bpd, (size_t)(model->morph_bpd_count + 1) * sizeof *model->morph_bpd);
+                                if (!q) continue;
+                                model->morph_bpd = q;
+                                model->morph_bpd[model->morph_bpd_count].bp = gb;
+                                model->morph_bpd[model->morph_bpd_count].target = tgt;
+                                memcpy(model->morph_bpd[model->morph_bpd_count++].d, d, sizeof d);
+                                continue;
+                            }
                             if (gv < 0 || gv >= model->vertex_count) continue;
                             if (tgt >= (uint16_t)model->morph_target_count) continue;
                             if (!morph_reserve_delta(model, model->morph_delta_count + 1)) continue;
@@ -4377,6 +4393,8 @@ static int morph_reserve_delta(AOBModel *m, int need)
 void aob_morph_free(AOBModel *model)
 {
     if (!model) return;
+    free(model->morph_bp);          model->morph_bp = NULL;  model->morph_bp_count = 0;
+    free(model->morph_bpd);         model->morph_bpd = NULL; model->morph_bpd_count = 0;
     free(model->morph_vert);        model->morph_vert = NULL;
     free(model->morph_vert_rest);   model->morph_vert_rest = NULL;
     free(model->morph_delta_vert);  model->morph_delta_vert = NULL;
@@ -4410,7 +4428,15 @@ int aob_morph_apply(AOBModel *model, const float *weights, int count)
         model->vertices[v].y = model->morph_vert_rest[i][1];
         model->vertices[v].z = model->morph_vert_rest[i][2];
     }
+    for (i = 0; i < model->morph_bp_count; i++)                  /* (1989) BMEL */
+        memcpy(model->bpnt[model->morph_bp[i].bp], model->morph_bp[i].rest, sizeof model->morph_bp[i].rest);
     if (!weights || count <= 0) return model->morph_vert_count;
+    for (i = 0; i < model->morph_bpd_count; i++) {
+        int t = model->morph_bpd[i].target;
+        if (t < 0 || t >= count) continue;
+        for (int a = 0; a < 3; a++)
+            model->bpnt[model->morph_bpd[i].bp][a] += model->morph_bpd[i].d[a] * weights[t] / AMA_WEIGHT_SCALE;
+    }
 
     for (i = 0; i < model->morph_delta_count; i++) {
         int v = model->morph_delta_vert[i];

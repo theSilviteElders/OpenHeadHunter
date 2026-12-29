@@ -669,6 +669,12 @@ typedef struct {
     /* Anzahl der MELE-Koepfe, deren Ruhelage NICHT zu `vertices[]` passte.
      * Muss 0 sein; alles andere heisst, die Basisregel stimmt nicht. */
     int      morph_rest_mismatch;
+    /* (1989) `BMEL`: the same list for the BPNT points (the joint smoothing's
+     * other half); 5 character models, 8 or 16 points.  Rest = bpnt[] itself. */
+    int      morph_bp_count;                    /* points */
+    struct { int bp; float rest[3]; } *morph_bp;
+    int      morph_bpd_count;                   /* deltas */
+    struct { int bp, target; float d[3]; } *morph_bpd;
 
     int      n_nolk_blocks;
     int      nolk_block_base[AOB_MAX_LINK_BLOCKS];

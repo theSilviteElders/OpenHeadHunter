@@ -58,9 +58,12 @@ int asb_script_fire(asb_script_t *s, uint32_t event, uint32_t arg0, uint32_t arg
      * run a nested loop there, and FUN_8c0dc278 is called from inside
      * it). */
     s->sleep_remaining = 0;
+    uint8_t *saved_api = s->api_pc;
+    s->api_pc = NULL;
     s_depth++;
     asb_script_run_fired_handler(s);
     s_depth--;
+    s->api_pc = saved_api;
 
     if (s->yielded || !s->active) {
         /* The handler reached its YIELD (or ran off the end of the file,
@@ -98,7 +101,15 @@ int asb_script_fire(asb_script_t *s, uint32_t event, uint32_t arg0, uint32_t arg
     if (!saved_yld && saved_act) {
         if (s->cont_count < (int)(sizeof(s->cont) / sizeof(s->cont[0]))) {
             struct asb_cont *c = &s->cont[s->cont_count++];
-            c->pc              = saved_pc;
+            /* (2005) Fired from the body's own CALL_API (API[162] at itself):
+             * the PC still stands ON the call, the VM steps past it only when
+             * the handler came back at once.  Parked like that the call ran a
+             * second time with an empty stack -- S48_HQ_2 after its scene:
+             * four underflows and an event 0 to itself.
+             * HH_FIRE_REPEAT_OLD=1 = alt. */
+            static int rep = -1;
+            if (rep < 0) { const char *e = getenv("HH_FIRE_REPEAT_OLD"); rep = e && e[0] == '1'; }
+            c->pc              = (!rep && saved_api && saved_api == saved_pc) ? saved_pc + 8 : saved_pc;
             c->arg0            = saved_arg0;
             c->arg1            = saved_arg1;
             c->stack_top       = saved_top;

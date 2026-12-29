@@ -78,6 +78,7 @@ typedef struct asb_script {
         int      active;
     } cont[4];
     int cont_count;
+    uint8_t *api_pc;      /* (2005) the CALL_API this script is inside of, or NULL */
 } asb_script_t;
 
 /* Script manager */

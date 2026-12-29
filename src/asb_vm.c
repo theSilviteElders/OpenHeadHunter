@@ -764,7 +764,10 @@ void asb_script_run_handler(asb_script_t *s)
             if (arg < 619 && g_asb_api_table[arg]) {
                 s_asb_current_api_index = (int32_t)arg;
                 s_asb_current_api_script = s->name;
+                uint8_t *outer = s->api_pc;
+                s->api_pc = s->pc;
                 g_asb_api_table[arg](s);
+                s->api_pc = outer;
                 s_asb_current_api_index = -1;
             } else
                 fprintf(stderr, "[asb] CALL_API %u out of range\n", arg);

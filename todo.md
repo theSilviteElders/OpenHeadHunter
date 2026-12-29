@@ -82170,3 +82170,11 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - In beiden Motorradständen ist `ctx+0x1ac` (Waffe) 0; das Original zeigt im Menü nur den Lebensbalken, der Port zeigte Pistole und Munition.
 - **Gebaut:** `player_hp_shown_weapon()` (nur Anzeige; die Waffe bleibt für das nächste Level erhalten). `HH_BIKE_WEAPON_HUD=1` = alt.
 - **Geprüft:** Stand 9 (CASIO VM, Ziel) gleich dem Original; Kette 51 → SXX_MALL_SEWER zeigt die Waffe wieder. Dieselbe Seite bestätigt: Überschriften liegen außer in STAT über der Platte.
+
+## (2005) Skript wiederholte seinen Aufruf nach einer Szene
+
+- **Gefunden** in der Regression mit ausgespielten Szenen (Level 27, `HH_FUZZ=29`): vier Stapelunterläufe in `S48_HQ_2.ASB`, Befehl 843.
+- **Ursache:** Das Skript schickt mit `API[162](-2, 19, 22, 0)` ein Ereignis an sich selbst, dessen Behandlung eine Szene spielt. `asb_fire.c` parkte den unterbrochenen Rumpf mit dem Zeiger **auf** dem Aufruf. Nach der Szene lief er ein zweites Mal, mit leerem Stapel, also als Ereignis 0 an sich selbst.
+- **Gebaut:** `asb_script_t.api_pc` merkt sich den laufenden Aufruf, geparkt wird der Befehl dahinter. `HH_FIRE_REPEAT_OLD=1` = alt.
+- **Gemessen:** alt 4 Unterläufe, neu 0, übriges Protokoll gleich.
+- **Lehre:** Regressionen mit `HH_ACM_SKIP_AT` sehen solche Fehler nicht; einen Teil der Läufe ohne den Schalter fahren.

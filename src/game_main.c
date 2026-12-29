@@ -1481,6 +1481,17 @@ static void level_spawn_aobs(const char *filter)
 static double g_chase_user_yaw_until = 0.0;
 static int    g_chase_off = -1;
 
+/* (2013) On the motorbike the DC's weapon ctx+0x1ac is 0 ((2004), both bike
+ * savestates): no aim, no shot, no reload.  The port keeps the weapon for the
+ * next level, so the pad has to be cut -- RT is throttle AND aim, and every
+ * press of A while he accelerated fired the pistol.  HH_BIKE_FIRE=1 = alt. */
+static int rider_unarmed(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BIKE_FIRE"); old = e && e[0] == '1'; }
+    return !old && bike_vehicle_handle() >= 0;
+}
+
 static void level_chase_camera(GameObject *player, float dt)
 {
     if (g_chase_off < 0) g_chase_off = getenv("HH_NO_CHASE") ? 1 : 0;
@@ -2608,6 +2619,7 @@ static int level_scene_tick(float dt)
             if (nr < 0) { const char *ne = getenv("HH_FIRE_MASH_NOREFILL"); nr = (ne && ne[0] == '1'); }
             if (fm > 0) { fire_now = ((mf++ / fm) & 1) == 0; if (!nr && hero_weapon_magazine() <= 0) hero_weapon_refill_all(); }
         }
+        if (rider_unarmed()) fire_now = 0;
         if (hero_sim) {   /* (809) aim, fire, weapon, armour: all hero tick */
             hero_weapon_note_fire_held(fire_now && !player_death_active());     /* (804) */
             {   /* (1415) Zeilenbyte +2 == 1 (MP5, NeuroStunner): HALTEN parkt den
@@ -3069,6 +3081,7 @@ static int level_scene_tick(float dt)
                 int aim_held = g_input.gp_trigger_r >= 0.1f ||
                                g_input.keys[SDL_SCANCODE_LCTRL] || g_input.keys[SDL_SCANCODE_RCTRL] ||
                                fire_test || hh_aim_test_now();   /* the probes aim */
+                if (rider_unarmed()) aim_held = 0;                       /* (2013) RT is the throttle there */
                 hero_aim_trigger_note(hero_sim && aim_held);             /* (1872) */
                 /* (1870) 0x8c1065ac..0x8c1065d6: while he reloads (ctx+0x130) or a
                  * shot is parked (ctx+0x128) the gun goes up / stays up without
@@ -3738,9 +3751,9 @@ static int level_scene_tick(float dt)
                     {
                         static int cold = -1;
                         if (cold < 0) { const char *e = getenv("HH_PAD_CROSS_OLD"); cold = (e && e[0] == '1'); }
-                        hero_weapon_note_reload_key(g_input.keys[SDL_SCANCODE_G] ||
+                        hero_weapon_note_reload_key(!rider_unarmed() && (g_input.keys[SDL_SCANCODE_G] ||
                                                     (g_input.gp_buttons & GP_BTN(cold ? SDL_CONTROLLER_BUTTON_DPAD_LEFT
-                                                                                      : SDL_CONTROLLER_BUTTON_DPAD_UP)),
+                                                                                      : SDL_CONTROLLER_BUTTON_DPAD_UP))),
                                                     hero_aim_pose_pending());
                     }
                     if (now && !prev) {

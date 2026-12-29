@@ -82239,3 +82239,11 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Folge:** „Raum geräumt“ (Ereignis 0x22) kommt wie im ROM erst nach dem Verschwinden des letzten Gegners.
 - **Gemessen** (20, `HH_HERO_GOTO=300:-1500:0:27000:0 HH_KILL_ENEMY=450:0`): alt rückt Gegner 0 nach und endet lebend mit flags 0x1 (unsichtbar); neu rückt Gegner 2 nach, flags 0x3. Drei Tote: alt verschwindet einer, neu alle drei.
 - **Regression** mit Zufallstasten: 12, 22, 27, Disc 2 59, je drei Tote, alle verschwunden.
+
+## (2013) Auf dem Motorrad konnte man schießen
+
+- **Gemeldet** (Stadt, 54): Schüsse beim Fahren (`[fire] shot at nothing … Bild 879`).
+- **ROM:** `ctx+0x1ac` (Waffe) ist in beiden Motorradständen 0, siehe (2004); ohne Waffe fällt kein Schuss.
+- **Port:** behält die Waffe für das nächste Level. RT ist Gas **und** Zieltaste, also schoss A bei jedem Druck während der Fahrt; auch Nachladen ging.
+- **Gebaut:** `rider_unarmed()` in `game_main.c` sperrt Zielen, Schießen und Nachladen, solange ein Fahrzeug gesetzt ist. `HH_BIKE_FIRE=1` = alt.
+- **Gemessen** (`HH_STICK=300:700:0:0:1 HH_FIRE_MASH=8`): 54 alt 44 Schüsse, neu 0; Kanalisation 20 zu Fuß 44 wie vorher; nach dem Wechsel 54 → SXX_MALL_SEWER schießt Jack wieder. 51 mit Zufallstasten ohne Schuss und ohne Fehler.

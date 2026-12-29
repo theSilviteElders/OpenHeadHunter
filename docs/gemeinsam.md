@@ -501,6 +501,8 @@ Disc 2, Index 59: Adam1 hat jetzt einen hellen Schimmer um den Körper. Stärke 
 
 ## Geneigte Kameras (todo (2001)) -- offen
 
+**29.12.2026:** Tankstelle (12) vom Nutzer im Port geprüft: „sieht gut aus“. HQ und Labor stehen noch aus.
+
 Über die Hälfte der festen Kameras war leicht schief gestellt gemeint und stand im Port gerade. Beim Spielen auf Stellen achten, die jetzt unerwartet schräg wirken, besonders HQ (15, 27) und Labor (Disc 2).
 
 ## Pausenmenü (todo (2002), (2003)) -- offen

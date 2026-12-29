@@ -11519,12 +11519,23 @@ static const char *asb_enemy_weapon_prefix(const AsbEnemySpawn *e)
 {
     switch (asb_enemy_weapon(e)) { case 2: return "SPAS_"; case 3: return "MP5_"; default: return "GUN_"; }
 }
+/* (1977) FUN_8c067c94 0x8c0680dc..0x8c068200: weapon 1 plays group 1
+ * (0x8c240088) = Phat4_Shot, 2 group 5 = ShotGunShot, 3 group 3 = Mp5_Shot; the
+ * class's init FUN_8c068ca4 loads groups 0, 1, 3 and 5 only.  (664) had GUESSED
+ * GunSilenced_Shot, group 9, which only the hero's silenced pistol plays.
+ * HH_ENEMY_SHOT_SOUND_OLD=1 = alt. */
+static int asb_enemy_shot_sound_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_SHOT_SOUND_OLD"); old = v && v[0] == '1'; }
+    return old;
+}
 static const char *asb_enemy_weapon_sound(const AsbEnemySpawn *e)
 {
     switch (asb_enemy_weapon(e)) {
     case 2:  return "Weapons\\ShotGunShot";
     case 3:  return "Weapons\\Mp5_Shot";
-    default: return "Weapons\\GunSilenced_Shot";
+    default: return asb_enemy_shot_sound_old() ? "Weapons\\GunSilenced_Shot" : "Weapons\\Phat4_Shot";
     }
 }
 
@@ -13204,8 +13215,28 @@ static void asb_enemy_shoot_spread(int i, AsbEnemySpawn *e, GameObject *o, const
     } else
     ps = projectile_spawn_desc(muzzle, dir, wrow, wdmg, 3.0f, 1,
                                spread, e->object);
-    pos_audio_emitter_start(asb_enemy_weapon_sound(e), muzzle[0], muzzle[1], muzzle[2],
-                            200.0f, 4000.0f, 1.0f, 0, 1);
+    if (asb_enemy_shot_sound_old())
+        pos_audio_emitter_start(asb_enemy_weapon_sound(e), muzzle[0], muzzle[1], muzzle[2],
+                                200.0f, 4000.0f, 1.0f, 0, 1);
+    else {
+        /* (1977) 0x8c0680ce: one roll of -30..30 cents a shot; the four emitters
+         * ai+0x2ec.. carry 2000 / 5000 (0x8c068d22..5a).  The Mp5 adds its
+         * mechanism at the muzzle, 200 / 1500, same pitch (0x8c068202). */
+        int cents = dc_rand_range(-30, 30);
+        float pf = powf(2.0f, (float)cents / 1200.0f);
+        int h = pos_audio_emitter_start(asb_enemy_weapon_sound(e), muzzle[0], muzzle[1], muzzle[2],
+                                        2000.0f, 5000.0f, 1.0f, 0, 1);
+        if (h >= 0) pos_audio_emitter_set_pitch(h, pf);
+        int h2 = -1;
+        if (asb_enemy_weapon(e) == 3) {
+            h2 = pos_audio_emitter_start("Weapons\\Mp5_Shot_Mec", muzzle[0], muzzle[1], muzzle[2],
+                                         200.0f, 1500.0f, 1.0f, 0, 1);
+            if (h2 >= 0) pos_audio_emitter_set_pitch(h2, pf);
+        }
+        if (getenv("HH_ENEMY_SHOT_TRACE"))
+            fprintf(stderr, "[asb] enemy %d Schussklang %s (%d), Mechanik %d, %+d Cent, %.0f entfernt\n",
+                    i, asb_enemy_weapon_sound(e), h, h2, cents, d);
+    }
     {   /* (1751) 0x8c067fd0..0x8c06803a: the spot on floor and walls, the
          * flash light; colour, peak, ticks = row +0x2c, +0x38, +0x3c, the same
          * in all three rows */

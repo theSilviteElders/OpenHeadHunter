@@ -189,7 +189,7 @@ int hero_roll_tick(GameObject *jack, int b_down, float sx, float sy, int l_held,
         if (s_frame == 10) roll_shot("f10");
         /* G_8c2e2154 == 5 -- (1068) the GBSP ground's material, not _col's */
         int water = (hero_ground_material(jack, jack->phys_ground_material & 0xfu) & 0xfu) == 5u;
-        if ((s_kind == 37 && s_frame == 4) || (s_kind == 38 && s_frame == 8)) {
+        if ((s_kind == 37 && s_frame == 4) || (s_kind == 38 && s_frame == video_mark(8))) {
             pos_audio_emitter_start("WalkSounds\\BodyFall2", jack->pos[0], jack->pos[1], jack->pos[2],
                                     0.0f, 1000.0f, 0.3f, 0, 1);
             if (water)                                    /* FUN_8c0d686c(group 0x18, 0, 0, 0.28) */

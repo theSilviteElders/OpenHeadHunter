@@ -81889,3 +81889,15 @@ Punkt 4 (Tod) ist (1858).
 - **Gebaut:** `hero_cloth()`, `hero_ladder_step()` in `footsteps.c`; Aufrufe in `hero_action.c` und `crate_push.c`. `HH_BODY_SOUNDS_OLD=1` = alt (stumm).
 - **Gemessen:** Index 26 (`HH_USE_TEST=600:-8:96:35`): fünf Klänge, danach Levelwechsel wie zuvor. Index 12 (`HH_CRATE_TEST="9:0:-z"`): Greifen und Loslassen. Alle melden „spielt“, gehört hat sie noch niemand.
 - Regression (1974)–(1976): 11/13/20/27 ohne Fehlermeldung.
+
+## (1977) Schussklang der Gegner war falsch: `Phat4_Shot` statt schallgedämpfter Pistole, 2000/5000 statt 200/4000
+
+- **Anlass:** Durchsicht aller 296 Klangaufrufe des ROM (`.claude/work/klangrufe.py`) auf Klänge ohne Gegenstück im Port.
+- **ROM** (`FUN_8c067c94`, 0x8c0680dc..0x8c068210): Waffe 1 spielt Gruppe 1 = `Weapons\Phat4_Shot`, 2 `ShotGunShot`, 3 `Mp5_Shot` und zusätzlich `Mp5_Shot_Mec` (200/1500). Je Schuss ein Wurf −30..30 Cent Tonhöhe. Vier Klangquellen im Wechsel mit 2000/5000 (0x8c068d22..0x8c068d5a). `FUN_8c068ca4` lädt für die Klasse nur die Gruppen 0, 1, 3, 5.
+- **Fehler seit (664):** `GunSilenced_Shot` war geraten, ebenso 200/4000. Gegner klangen gedämpft und wurden schon ab 200 Abstand leiser.
+- **Am Original bestätigt** (`.claude/work/schussprobe.py`, sieben Spielstände der Tankstelle): Jede benutzte Schussquelle der Gegner trägt die Probennummer von `Phat4_Shot` mit 2000/5000. Die schallgedämpfte Gruppe ist in keinem der Stände geladen.
+- **Gebaut** in `asb_api.c`; `HH_ENEMY_SHOT_SOUND_OLD=1` = alt, Spur `HH_ENEMY_SHOT_TRACE=1`.
+- **Gemessen:** Index 12, 22, 29: Phat4 mit wechselnder Tonhöhe. Die MP5-Mechanik kam in den kurzen Läufen nicht vor (kein MP5-Gegner im Kampf getroffen), sie ist nur gebaut.
+- **Rolle:** Aufprallgeräusch der Vorwärtsrolle bei Bild 8 mal G (0x8c107cb2), jetzt `video_mark(8)`.
+- **Sonst vollständig:** `EmptyShells`, `UziShot`, Gegnerstimmen (Gruppe 0x29) und Autos (0x2a) lädt das ROM, spielt sie aber nirgends.
+- Regression 11/20 ohne Fehlermeldung.

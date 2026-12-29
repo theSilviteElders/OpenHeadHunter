@@ -11391,6 +11391,20 @@ static int asb_enemy_sense_step(int i, AsbEnemySpawn *e, const GameObject *pl)
  * switch DAT_8c14ad9c, ENEMY OPTIONS, forces every tick).  s_tick30 is the
  * port's DAT_8c14b62c, advanced in asb_enemy_tick. */
 static uint32_t s_tick30, s_tick30_prev;
+/* (1982) The subgoals' waits are cut to the video rate as they are pushed:
+ * trunc(0.5 + n * G), G = 25/30 at 50 Hz -- Do_Nothing FUN_8c0e0e00
+ * (0x8c0e0e7a), Reaction FUN_8c0e0eb0 (0x8c0e0f3e), Wait FUN_8c0e18d4
+ * (0x8c0e1956).  The port counted them raw at 25 ticks a second, so guards
+ * reacted and waited 20 % too long at 50 Hz.  HH_SUBGOAL_G_OLD=1 = alt. */
+static int asb_sub_ticks(float n)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_SUBGOAL_G_OLD"); old = v && v[0] == '1'; }
+    int t = old ? (int)(n + 0.5f) : video_ticks(n);
+    if (getenv("HH_SUBGOAL_TRACE")) fprintf(stderr, "[sub] Takt %u: %.0f -> %d Takte = %.2f s\n", s_tick30, n, t, (double)t / video_tick_rate());
+    return t;
+}
+
 static uint32_t s_tick30_now(void) { return s_tick30; }
 /* (1556) the object tick is 30/s at 60 Hz and 25/s at 50 Hz (video_tick_rate,
  * 1542); every counter in DC ticks used a fixed 30.  HH_TICK30_FIXED=1 = alt. */
@@ -13997,7 +14011,7 @@ static int asb_enemy_adam3_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
     }
     for (int t = asb_ai_ticks(); t > 0 && e->ad_state == 1; t--) {
         e->ad_frame++;
-        if (e->ad_frame == 13 && dx*dx + dz*dz < 250.0f * 250.0f &&
+        if (e->ad_frame == asb_sub_ticks(13) && dx*dx + dz*dz < 250.0f * 250.0f &&
             fabsf(asb_wrap_pi(obj_yaw_for_direction(dx, dz) - o->rot[1])) < 0.7854f) {
             e->ad_b = 1.0f;
             a3f_drop(pl);
@@ -14127,7 +14141,7 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
          * kein Ankommen, sondern ein Aufgeben. */
         if (!stuck && !e->wander && e->patrol_halt <= 0 && !e->patrol_halted_here &&
             (pt->link_count == 1 || patrol_halt_is(e->patrol_idx, e->patrol_node))) {
-            e->patrol_halt = PATROL_HALT_FRAMES;
+            e->patrol_halt = asb_sub_ticks((float)PATROL_HALT_FRAMES);   /* 0x8c0636ac, 0x8c0637cc */
             e->patrol_halted_here = 1;
             if (patrol_halt_tracing())
                 fprintf(stderr, "[patrol] Gegner %d haelt an Knoten %d von '%s' "
@@ -15155,7 +15169,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         return -1;
     }
     case 0x11: case 0x2f:                      /* Do Nothing (frames) */
-        return na >= 1 && a[0] > 0 ? a[0] : 0;
+        return na >= 1 && a[0] > 0 ? asb_sub_ticks((float)a[0]) : 0;
     case 0x12: {                               /* Reaction (frames; 0 = the profile's tag 10) */
         /* (1707) The argument is a PERCENTAGE of the profile's tag 10:
          * FUN_8c05c234 (0x8c05c540..0x8c05c556) divides it by 100.0, the push
@@ -15167,7 +15181,7 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
         if (!rtold) {
             int base = e->dir.profile->reaction_frames;
             if (base <= 0) base = 20;
-            return (int)((float)base * (na >= 1 ? (float)a[0] / 100.0f : 1.0f) + 0.5f);
+            return asb_sub_ticks((float)base * (na >= 1 ? (float)a[0] / 100.0f : 1.0f));
         }
         int f = na >= 1 && a[0] > 0 ? a[0] : e->dir.profile->reaction_frames;
         return f > 0 ? f : 20;
@@ -16301,7 +16315,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         e->weapon_ready = 1;
         e->ap_step = 11;
         if (asb_enemy_ap_try_throw(i, e, o, pl, 3)) {        /* Wurf + Do_Nothing 70, Wait 50..70 */
-            e->ap_ticks = 70; e->ap_next = 51; e->ap_step = 50;
+            e->ap_ticks = asb_sub_ticks(70); e->ap_next = 51; e->ap_step = 50;
         }
         return;
     case 11: case 21:                                        /* Fire x n */
@@ -16317,7 +16331,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         if (--e->ap_shots > 0) return;
         if (e->ap_step == 11) {
             if (e->ap_kind == 1) asb_enemy_ap_crouch(e, o, 1);
-            e->ap_ticks = 30 + 40 + dc_rand_range(0, 30);             /* Reload, Wait(40..70) */
+            e->ap_ticks = 30 + asb_sub_ticks((float)(40 + dc_rand_range(0, 30)));             /* Reload, Wait(40..70) */
             e->ap_step = 12;
         } else e->ap_step = 22;
         return;
@@ -16334,7 +16348,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
             e->ap_step = 21; e->ap_fire_cd = 0;
             if (asb_enemy_ap_try_throw(i, e, o, pl, 2)) { e->ap_ticks = 0; e->ap_next = 22; e->ap_step = 50; }
         }
-        else { e->ap_ticks = 30 + 20 + dc_rand_range(0, 50); e->ap_step = 23; }   /* Reload, Wait(20..70) */
+        else { e->ap_ticks = 30 + asb_sub_ticks((float)(20 + dc_rand_range(0, 50))); e->ap_step = 23; }   /* Reload, Wait(20..70) */
         return;
     }
     /* (957) Verhalten 4/8/16/32 = FUN_8c063cbc(e, a, b), LIFO eingereiht:
@@ -16371,11 +16385,11 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         if (e->ap_step == 41) {
             asb_enemy_ap_crouch(e, o, 1);                    /* Haltung 2 */
             e->ap_shots = 8; e->ap_fire_cd = 0; e->ap_step = 44;
-            if (asb_enemy_ap_try_throw(i, e, o, pl, 2)) { e->ap_ticks = 60; e->ap_next = 42; e->ap_step = 50; }
+            if (asb_enemy_ap_try_throw(i, e, o, pl, 2)) { e->ap_ticks = asb_sub_ticks(60); e->ap_next = 42; e->ap_step = 50; }
         } else {
             int a = (e->ap_kind == 4 || e->ap_kind == 8);
             asb_enemy_ap_crouch(e, o, !a);
-            e->ap_ticks = 30 + (e->ap_next == 42 ? 50 + dc_rand_range(0, 20)     /* nach dem Wurf Wait(50..70) */
+            e->ap_ticks = 30 + asb_sub_ticks(e->ap_next == 42 ? 50 + dc_rand_range(0, 20)     /* nach dem Wurf Wait(50..70) */
                                                  : 40 + dc_rand_range(0, 30));   /* Reload, Wait(40..70) */
             e->ap_step = 12;
         }
@@ -16399,7 +16413,7 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         if (e->ap_ticks > 0) return;
         if (e->ap_next == 51) {                              /* Typ 1: senken, hocken, Reload, Wait 50..70 */
             if (e->ap_kind == 1) asb_enemy_ap_crouch(e, o, 1);
-            e->ap_ticks = 30 + 50 + dc_rand_range(0, 20);
+            e->ap_ticks = 30 + asb_sub_ticks((float)(50 + dc_rand_range(0, 20)));
             e->ap_step = 12;
         } else e->ap_step = e->ap_next;
         return;
@@ -16454,7 +16468,7 @@ static void asb_enemy_fire_forever_step(int i, AsbEnemySpawn *e, GameObject *o, 
     e->fire_wait = (float)(e->fire_clip_ticks > 0 ? e->fire_clip_ticks : 5);
     if (asb_enemy_weapon_raw(e) == 3 && ++e->burst_shots >= 10) {   /* FUN_8c01f97a */
         e->burst_shots = 0;
-        e->fire_wait += (float)(5 + dc_rand_range(0, 10));
+        e->fire_wait += (float)asb_sub_ticks((float)(5 + dc_rand_range(0, 10)));   /* 0x8c01f9fa */
     }
     if (getenv("HH_ENEMY_RELOAD_TRACE")) {
         static int n = 0;
@@ -16972,6 +16986,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                 int t = asb_enemy_fall_down_start(e, o);   /* (1534) helper, FUN_8c0de018 */
                 int lie = goal == 7 ? (int)(30.0f * (1.0f + (float)(dc_rand_range(0, 40) - 20) / 100.0f))
                                     : 30 * (25 + dc_rand_range(0, 4) - 2);
+                lie = asb_sub_ticks((float)lie);                 /* 0x8c064774, 0x8c0647f2 */
                 e->dodge_ticks = (t > 0 ? t : 30) + lie;
                 e->lying = 1;
                 static int said = 0;
@@ -17023,7 +17038,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
             e->dodge_state = 1; e->run = 0; e->flee_node = -1;
             asb_enemy_set_walk(e, o, 0);
             asb_enemy_face_point(o, e->danger_pos);
-            e->dodge_ticks = 30 + 15 + (dc_rand_range(0, 10) - 5);
+            e->dodge_ticks = asb_sub_ticks(30) + asb_sub_ticks((float)(15 + dc_rand_range(0, 10) - 5));   /* 0x8c065892, 0x8c0658aa */
             static int said = 0;
             if (said < 6) { said++; fprintf(stderr, "[ai] enemy %d (Avoid_Danger): erstarrt %d Takte vor der Mine\n", i, e->dodge_ticks); }
             return;
@@ -17380,7 +17395,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         int v = (seq_ctr >= 0 && seq_ctr < 8) ? SEQ[seq_ctr] : 0xff;
         seq_ctr++;
         if (v <= 2) { e->gw_ap = v; e->gw_stage = 0; }
-        else { e->gw_ap = -1; e->gw_ticks = 30; seq_ctr = 0; }      /* Wait 30 */
+        else { e->gw_ap = -1; e->gw_ticks = asb_sub_ticks(30); seq_ctr = 0; }      /* Wait 30 */
         if (getenv("HH_GW_AP_TRACE"))
             fprintf(stderr, "[gw-finalpos] enemy %d: Eintrag %d -> %s\n", i, entry,
                     v <= 2 ? (v == 0 ? "Punkt 0" : v == 1 ? "Punkt 1" : "Punkt 2") : "Wait 30");

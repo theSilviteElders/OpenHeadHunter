@@ -81937,10 +81937,22 @@ Punkt 4 (Tod) ist (1858).
 
 ## (1981) Tote Gegner gaben ihren Deckungspunkt nicht frei (`FUN_8c018764`)
 
-- **Anlass:** Von allen im Port nicht zitierten Funktionen, die lebender Spielcode ruft (`.claude/work/rest.py`), blieben elf ohne jede Notiz. Zehn sind Freigabe-, Text- oder Videoroutinen, eine ist diese.
+- **Anlass:** Von allen im Port nicht zitierten Funktionen, die lebender Spielcode ruft (`.claude/work/rest.py`), blieben elf ohne jede Notiz. Eine ist diese; die übrigen sind Freigaben, Sinustabelle, Rücksetztaste, eine Unterziel-Hülle (`FUN_8c01b8b8`) und die schon gebaute Motorradhülle (`FUN_8c042f74`/`FUN_8c0432e8`).
 - **ROM:** Der Gegnermanager `FUN_8c0582f4` ruft `FUN_8c018764`. Jeden 91. Takt verliert ein Gegner, der nicht in Ziel 2 mit Taktik „Action Point“ ist, seinen Punkt (`+0x4c34`), und jeder Punkt, dessen Besitzer ihn nicht hält, wird frei.
 - **Port vorher:** Lebende gaben den Punkt frei (45 Takte außerhalb von Ziel 2), Tote nicht. Ihr Punkt blieb gesperrt, bis der Platz neu besetzt wurde.
 - **Dazu:** `e->ap` war ein Index, 0 hieß zugleich „keiner“ und „Punkt 0“. Jetzt Index + 1 wie der Zeiger im ROM. In den gesehenen Leveln (S48_HQ_4, S27_HQ_3) ist Punkt 0 ein Platzhalter bei (0, 0, 0) ohne Zone, dort folgenlos.
 - **Gebaut:** `asb_ap_sweep()`; `HH_AP_SWEEP_OLD=1`, `HH_AP_ZERO_OLD=1` = alt. Prüfstand `HH_AP_ALWAYS=2` erlaubt Deckung schon bei der ersten Entscheidung.
 - **Gemessen** (Index 29, `HH_AP_ALWAYS=2 HH_KILL_ENEMY=1500:0`): neu „Toter 0 gibt Punkt 8 frei“, alt keine Freigabe.
 - **Wirkung im Spiel klein:** Deckung nehmen nur Profile mit Marke 20 oder Gegner bei einem zweiten Plan im selben Ziel.
+
+## (1982) Gegner reagierten und warteten bei 50 Hz 20 % zu lange: Wartezeiten der Unterziele mal G
+
+- **ROM:** Die Unterziele rechnen ihre Dauer schon beim Anlegen um, `trunc(0,5 + n·G)`, G = 25/30 bei 50 Hz: `Do_Nothing` (`FUN_8c0e0e00`, 0x8c0e0e7a), `Reaction` (`FUN_8c0e0eb0`, 0x8c0e0f3e), `Wait` (`FUN_8c0e18d4`, 0x8c0e1956).
+- **Port vorher:** Er zählte die rohen Werte mit 25 Takten je Sekunde. (1965) hatte nur die Zielgrenze umgerechnet.
+- **Gebaut:** `asb_sub_ticks()` für Reaktion (560 Zeilen in den `.PPF`-Profilen), `Do_Nothing`, Patrouillenhalt, Liegen nach Betäubung und `Pass_out`, Warten in der Deckung, Feuerpause nach 10 MP5-Schüssen, Erstarren vor der Mine, Greywolfs Wait 30. `HH_SUBGOAL_G_OLD=1` = alt, Spur `HH_SUBGOAL_TRACE=1`.
+- **Dazu Adam 3:** Sein Treffer liegt bei Bild 13·G (0x8c0dffe2), bei 50 Hz also 11. In (1975) übersehen. Nicht einzeln gemessen.
+- **Gemessen** (Index 29): Halt 3,00 s (alt 3,60), Reaktion 0,32 s (alt 0,40). 60 Hz unverändert 3,00 s.
+- **Am Original bestätigt** (`.claude/work/wartezeit.py`, Flycast-Stände des Nutzers): `Do_Nothing` steht in vier 50-Hz-Ständen mit 75 Takten im Speicher, also 90·G.
+- **Offen:**
+  - In der Deckung zählt der Port vor dem Warten noch 30 Takte „Reload“. Nach (1534) ist Reload im ROM sofort fertig; nicht untersucht.
+  - Die Laufgrenzen von Go_To, Get_To, Go_Dir und Take_Step (0x8c0e0380..0x8c0e065c) tragen im ROM ebenfalls G, im Port nicht geprüft.

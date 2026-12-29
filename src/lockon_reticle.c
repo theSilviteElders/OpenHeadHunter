@@ -37,6 +37,7 @@
  * The port runs the motion and the echo shift on 30-Hz ticks (the LOAT
  * markers' rate) and draws every frame.  HH_RETICLE=0 = none,
  * HH_RETICLE_NEXT=0 = without the white one (1704). */
+#include "video_mode.h"
 #include "lockon_reticle.h"
 #include "hero_target.h"
 #include "hero_input.h"
@@ -138,7 +139,7 @@ static void motion_tick(void)                     /* FUN_8c07bea0 */
         if (pa && pb && fabsf(ax - bx) > 10.0f) g.to = ax > bx ? 1.5707964f : -1.5707964f;
         else g.to = 0.0f;
     }
-    g.u = clamp01(g.u + 1.0f / 7.0f);              /* 1 / (int)(0.5 + 7 * 1.0) */
+    g.u = clamp01(g.u + 1.0f / (float)(int)(0.5f + 7.0f * video_step_rate() / 30.0f));   /* 0x8c07c07a: 7 * G */
     float e = ease(g.u);
     for (int k = 0; k < 3; k++) g.P[k] = g.A[k] + (g.B[k] - g.A[k]) * e;
     g.angle = g.from + (g.to - g.from) * e;
@@ -155,9 +156,9 @@ static void ring_now(Ring *r)
 
 static void draw_tick(void)                        /* FUN_8c07c896, the state part */
 {
-    g.phase -= 0.2f;
+    g.phase -= 0.2f * 30.0f / video_step_rate();   /* 0x8c07c8aa: * dt */
     if (-1.0f > g.phase) g.phase += 2.0f;
-    if (hero_target_next(NULL, NULL) >= 0) { g.nphase -= 0.1f; if (-1.0f > g.nphase) g.nphase += 2.0f; }
+    if (hero_target_next(NULL, NULL) >= 0) { g.nphase -= 0.1f * 30.0f / video_step_rate(); if (-1.0f > g.nphase) g.nphase += 2.0f; }
     for (int i = 0; i < 3; i++) g.echo[i].a = clamp01(g.echo[i].a - 0.25f);
     g.echo[2] = g.echo[1]; g.echo[1] = g.echo[0];
     ring_now(&g.echo[0]);
@@ -167,7 +168,7 @@ static void draw_tick(void)                        /* FUN_8c07c896, the state pa
 void lockon_reticle_tick(float dt)
 {
     if (!on() || !mode_ok()) return;
-    g.acc += dt * 30.0f;
+    g.acc += dt * video_step_rate();                /* (1984) */
     if (g.acc > 4.0f) g.acc = 4.0f;
     while (g.acc >= 1.0f) { motion_tick(); draw_tick(); g.acc -= 1.0f; }
 }

@@ -1,5 +1,6 @@
 /* licence_test.c -- (677) the licence test frame, API[536]; see licence_test.h. */
 
+#include "video_mode.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -275,7 +276,7 @@ int licence_test_tick(float dt, int nav, int confirm, int cancel)
     if (!g.active) return LICENCE_TEST_NONE;
     if (g.pending) { int p = g.pending; g.pending = 0; return p; }
 
-    g.acc += dt * 30.0f;
+    g.acc += dt * video_step_rate();         /* (1984) */
     int steps = (int)g.acc; if (steps > 4) steps = 4;
     g.acc -= (float)steps;
     for (int s = 0; s < steps; s++) {

@@ -231,7 +231,7 @@ static void screen_flash_draw(void)
     if (g_flash.t == 0 && g_flash.acc == 0.0f)
         fprintf(stderr, "[fade] Blitzflaeche: erstes Bild %u, Deckkraft %d (Blende darueber %d)\n",
                 (unsigned)kmyGetFrameCount(), (int)v, screen_fade_alpha());
-    g_flash.acc += dt * 30.0f;
+    g_flash.acc += dt * video_step_rate();                    /* (1984) */
     while (g_flash.acc >= 1.0f && g_flash.armed) {
         g_flash.acc -= 1.0f;
         if (++g_flash.t >= g_flash.frames) g_flash.armed = 0;   /* 0x8c07122c */

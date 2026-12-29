@@ -1,5 +1,6 @@
 /* vr_menu.c -- (676) Leila's VR menu, see vr_menu.h. */
 
+#include "video_mode.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -475,7 +476,7 @@ void vr_menu_tick(Camera *cam, GameObject *player, float dt, const TitleInput *i
     }
     if (cam) { camera_set_type(cam, CAMERA_CINEMATIC); camera_set_path_hook(vr_camera_hook); }
 
-    g.frame_acc += dt * 30.0f;
+    g.frame_acc += dt * video_step_rate();   /* (1984) */
     int steps = (int)g.frame_acc;
     if (steps > 4) steps = 4;
     g.frame_acc -= (float)steps;

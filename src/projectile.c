@@ -949,7 +949,7 @@ static void step_one(int slot, Projectile *p, float dt)
 
     if (p->motion == PROJ_MOTION_GUIDED && p->speed_tick > 0.0f) {
         /* (966) FUN_8c0d9044, once per 30-Hz tick */
-        p->steer_acc += dt * 30.0f;
+        p->steer_acc += dt * video_step_rate();
         while (p->steer_acc >= 1.0f) { p->steer_acc -= 1.0f; guided_tick(p); }
     }
 
@@ -1205,7 +1205,7 @@ void projectile_update_all(float dt)
 {
     hull_node_check();
     if (dt <= 0.0f) return;
-    s_impact_clock += dt * 30.0f;                          /* (1085) G_8c14a220 */
+    s_impact_clock += dt * video_step_rate();                          /* (1085) G_8c14a220 */
     projectile_whiz_by_camera();                           /* (1099) */
     {   /* (1087) HH_RICOCHET_TEST="<frame>:x:y:z:dx:dy:dz" -- one shot, nobody's */
         static int n = 0, done = 0;
@@ -1435,7 +1435,7 @@ void projectile_set_guided(int slot, int target_obj, float target_h)
     Projectile *p = &s_pool[slot];
     p->target_obj = target_obj;
     p->target_h   = target_h;
-    p->speed_tick = sqrtf(p->vel[0]*p->vel[0] + p->vel[1]*p->vel[1] + p->vel[2]*p->vel[2]) / 30.0f;
+    p->speed_tick = sqrtf(p->vel[0]*p->vel[0] + p->vel[1]*p->vel[1] + p->vel[2]*p->vel[2]) / video_step_rate();
 }
 
 void projectile_set_blast(int slot, float inner, float outer)
@@ -1468,18 +1468,19 @@ static void guided_tick(Projectile *p)
     float T[3] = { t->pos[0], t->pos[1] + p->target_h, t->pos[2] };
     float D[3] = { T[0] - p->pos[0], T[1] - p->pos[1], T[2] - p->pos[2] };
     float V[3] = { p->vel[0], p->vel[1], p->vel[2] };
-    float old_vy = p->vel[1] / 30.0f;
+    const float R = video_step_rate(), g = 30.0f / R;   /* (1984) 0x8c0d9126, 0x8c0d91b8, 0x8c0d91e0: dt = 1.2 at 50 Hz */
+    float old_vy = p->vel[1] / R;
     if (!v_normalise(V) || !v_normalise(D)) return;
     float E[3] = { D[0] - V[0], D[1] - V[1], D[2] - V[2] };          /* FUN_8c0a792c */
-    if (E[0] < -0.03f) E[0] = -0.03f; if (E[0] > 0.03f) E[0] = 0.03f; /* FUN_8c0d79b8 */
-    if (E[2] < -0.03f) E[2] = -0.03f; if (E[2] > 0.03f) E[2] = 0.03f;
+    if (E[0] < -0.03f * g) E[0] = -0.03f * g; if (E[0] > 0.03f * g) E[0] = 0.03f * g; /* FUN_8c0d79b8 */
+    if (E[2] < -0.03f * g) E[2] = -0.03f * g; if (E[2] > 0.03f * g) E[2] = 0.03f * g;
     V[0] += E[0]; V[1] += E[1]; V[2] += E[2];                          /* FUN_8c0a78f0 */
     float l = sqrtf(V[0]*V[0] + V[1]*V[1] + V[2]*V[2]);
     if (l > 0.0f) { V[0] *= p->speed_tick / l; V[1] *= p->speed_tick / l; V[2] *= p->speed_tick / l; }   /* FUN_8c0114e0 */
     float vy = (T[1] - p->pos[1]) * 0.1f;
-    if (vy < -20.0f) vy = -20.0f; if (vy > 20.0f) vy = 20.0f;
+    if (vy < -20.0f * g) vy = -20.0f * g; if (vy > 20.0f * g) vy = 20.0f * g;
     V[1] = old_vy + 0.25f * (vy - old_vy);
-    p->vel[0] = V[0] * 30.0f; p->vel[1] = V[1] * 30.0f; p->vel[2] = V[2] * 30.0f;
+    p->vel[0] = V[0] * R; p->vel[1] = V[1] * R; p->vel[2] = V[2] * R;
     if (getenv("HH_MISSILE_TRACE")) {
         static int n = 0;
         if ((n++ % 4) == 0) {

@@ -81964,3 +81964,13 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen** (Index 29, `HH_AP_ALWAYS=2`): Nach dem Hocken Magazin 8, dann 42/43 Takte Warten. Vom ersten zum zweiten Hocken 175 Takte, alt 205. Die Laufgrenze ist nicht einzeln gemessen.
 - Regression 15/28 ohne Fehlermeldung.
 - **Gegenprobe** (`.claude/work/gmarken.py`): alle 138 Stellen des ROM mit dem 50-Hz-Faktor durchgesehen. Die Stellen ohne Portzitat sind gebaut (Nachladeklänge, Musik in Sekunden), tot (Adam-2-Zähler 0x8c061c10, siehe (1724)) oder Anzeige-/Kameradauern, die hier nur gesichtet und nicht einzeln nachgemessen sind.
+
+## (1984) Feste 30 Schritte/s: rohe Taktzähler laufen bei 50 Hz jetzt mit 25/s
+
+- **Anlass:** Durchsicht aller `dt * 30` im Port. Wo das ROM selbst mit dt (0x8c147b44 = 1,2) rechnet, ist das richtig. Wo es je Takt feste Schritte macht, lief der Port bei 50 Hz 20 % zu schnell.
+- **ROM:** In den Schrittfunktionen kommt weder dt noch G vor: Blitzfläche `FUN_8c0711b4`, Pausen-Wischer `FUN_8c087ff4`/`FUN_8c088210`, Titel, VR-Menü, Lizenztafel, Abspann, Treffer-Posenfolge, Uhr der Einschlagklänge (0x8c14a220, +1 je Takt in `FUN_8c04efe0`).
+- **Gebaut:** `video_step_rate()`, in allen genannten Stellen. `HH_STEP30_OLD=1` = alt. Bei 60 Hz unverändert 30/s.
+- **Zielkreuz** (`lockon_reticle.c`): Bewegung und Nachbilder mit 25/s, Übergang 7·G = 6 Takte (0x8c07c07a). Die Pulse von Kreuz und weißer Klammer rechnen im ROM mit dt (0x8c07c8aa, 0x8c07c6bc) und behalten ihr Tempo.
+- **Lenkrakete** (`FUN_8c0d9044`): 25 Lenkschritte/s, Grenzen 0,03 und 20 mal dt. Die Drehung je Sekunde bleibt gleich, nur die Höhenangleichung (0,25 je Takt) wird etwas träger.
+- **Geprüft:** Regression 12/15, Disc 2 Index 63, 60 Hz Index 12 ohne Fehlermeldung. **Nicht gemessen:** Rakete im Flug (im Aufbau aus (966) wird heute kein Ziel erfasst, in beiden Armen gleich) und das Aussehen der einzelnen Anzeigen.
+- **Magazinwechsel der Zielschützen (aus (1963)):** Port 95, Original etwa 99 Takte. Vermutung: Der Anschlag `ai+0xbc` sinkt beim Nachladen und wird neu gehoben (0,2 je Takt = bis zu 5 Takte; 0x8c068538, 0x8c0dde52). Die vorhandenen Mitschnitte enthalten keinen Magazinwechsel mit diesem Feld. Braucht eine Aufnahme, nichts gebaut.

@@ -3581,7 +3581,7 @@ void pause_menu_tick(float dt)
     int steps;
     if (per_frame) steps = 1;
     else {
-        acc += dt * 30.0f;
+        acc += dt * video_step_rate();       /* (1984) */
         steps = (int)acc;
         if (steps > 4) { steps = 4; acc = 0.0f; } else acc -= (float)steps;
     }

@@ -1,4 +1,5 @@
 /* hero_hit.c -- (722) Jack's reaction to a hit.  See hero_hit.h. */
+#include "video_mode.h"
 #include "root_motion.h"
 #include "hero_mine.h"
 #include "hero_action.h"
@@ -393,7 +394,7 @@ void hero_hit_tick(struct GameObject *pl, float dt)
     if (s_cry_lock > 0.0f) s_cry_lock -= dt * 30.0f;
     if (!total_old()) {
         static float acc = 0.0f;
-        acc += dt * 30.0f;
+        acc += dt * video_step_rate();
         if (acc >= 0.999f) { acc -= (float)(int)(acc + 0.001f); if (acc < 0.0f) acc = 0.0f; g_total = 0.0f; }
     }
     {   /* (1022) HH_FLINCH_TEST=<bild>[:h] -- ein leichter Treffer (Art 1,
@@ -409,12 +410,12 @@ void hero_hit_tick(struct GameObject *pl, float dt)
         }
     }
     if (s_seq_on || s_seq_env > 0.0f) {          /* once a hero tick, 30 Hz */
-        s_seq_acc += dt * 30.0f;
+        s_seq_acc += dt * video_step_rate();   /* (1984) */
         while (s_seq_acc >= 1.0f) { s_seq_acc -= 1.0f; seq_step(); }
     }
     if (g_left <= 0.0f || !pl) return;
     if (s_turn_on && s_rm_clip >= 0 && pl->anim_clip == s_rm_clip) {   /* (1677) je Takt */
-        s_turn_acc += dt * 30.0f;
+        s_turn_acc += dt * video_step_rate();
         while (s_turn_acc >= 1.0f) {
             s_turn_acc -= 1.0f;
             float d = s_turn_target - pl->rot[1];

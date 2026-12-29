@@ -743,7 +743,7 @@ void title_screen_tick(Camera *cam, GameObject *player, float dt, const TitleInp
     /* The DC's game frame is rate/2 = 30 Hz (DAT_8c147b30 counts them;
      * the Game Over timers are (rate/2)*seconds, (667)), so the 62/20/44
      * above are 30-Hz frames -- as are screen_fade.c's. */
-    g.frame_acc += dt * 30.0f;
+    g.frame_acc += dt * video_step_rate();   /* (1984) */
     int steps = (int)g.frame_acc;
     if (steps > 4) steps = 4;
     g.frame_acc -= (float)steps;

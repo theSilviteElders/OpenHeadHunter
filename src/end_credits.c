@@ -1,3 +1,4 @@
+#include "video_mode.h"
 #include "end_credits.h"
 #include "game_stats.h"
 #include "game_mode.h"
@@ -224,5 +225,5 @@ void end_credits_tick(float dt)
         c.shown += dt;
         if (e && c.shown >= atof(e)) edge = 1;
     }
-    for (c.acc += dt * 30.0f; c.acc >= 1.0f && c.on && c.state < 2; c.acc -= 1.0f) { tick(edge); edge = 0; }
+    for (c.acc += dt * video_step_rate(); c.acc >= 1.0f && c.on && c.state < 2; c.acc -= 1.0f) { tick(edge); edge = 0; }
 }

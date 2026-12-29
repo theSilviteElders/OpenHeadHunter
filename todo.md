@@ -82120,3 +82120,10 @@ Punkt 4 (Tod) ist (1858).
 - **ROM** `FUN_8c02eaac`: Versatz = ppr · (2π − Kamera+0x94), und Kamera+0x94 = atan2(x, z). Der Port nimmt die Gier von −z und rechnete 2π + Gier; richtig ist π + Gier. Nachgerechnet an zwei Ständen: 2890 bei 1,5532 und 3174 bei 1,0898, beide auf den Bildpunkt. `HH_BACKDROP_HALF_OLD=1` = alt.
 - **Höhe:** Der Tiefenwert 0x8c23fcc0 ist 20000 und nur in S69_DN 8000 (`FUN_8c04d58c`); der Port hatte es vertauscht (auch in der Notiz zu (433)). Folge: Horizont bei geneigter Kamera einige Bildpunkte zu tief. `HH_BACKDROP_8000=1` = alt.
 - **Regression:** 12, 51, Disc 2 63 mit `HH_FUZZ`.
+
+## (1999) Der Schatten des Motorrads lag über Jacks Bein
+
+- **Gefunden** am selben Bild: Hosenbein im Port (16; 16; 17), im Original (25; 26; 27); in der Zeichenliste des Originals fehlt Fahrer und Motorrad das Schattenbit.
+- **ROM:** `FUN_8c0a16b0` (setzt 0x1020 an allen Flächen eines Modelltyps) wird außer von `API[51]` und dem Lader der Schattenwerfer auch beim Übernehmen einer Figur (0x8c0caa98) und beim Setzen des Fahrzeugs (0x8c0caaf6) gerufen. `JackOnBike` wirft selbst keinen Schatten und fiel im Port durch.
+- **Gebaut:** `shadow_volume_receives()` nimmt Spielfigur und Fahrzeug aus. `HH_SHADOW_RIDER_OLD=1` = alt. **Danach:** (25; 26; 27), gleich dem Original.
+- **Falle:** Mein Baufilter suchte nur nach „error“, die Meldungen sind deutsch; ein fehlgeschlagener Bau blieb unbemerkt. Jetzt `.claude/work/bau.sh` (prüft den Rückgabewert).

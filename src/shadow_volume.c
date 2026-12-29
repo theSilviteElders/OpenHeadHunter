@@ -257,6 +257,14 @@ int shadow_volume_receives(const GameObject *obj)
     const ObjTypeRecord *t;
     if (!obj) return 1;
     if (obj->aob_model && obj->aob_model->shadow_len > 0) return 0;
+    {   /* (1999) taking over a figure (0x8c0caa98) and setting the vehicle
+         * (0x8c0caaf6) also call FUN_8c0a16b0 on its type: JackOnBike casts
+         * nothing and got the bike's shadow across his leg.
+         * HH_SHADOW_RIDER_OLD=1 = alt. */
+        static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_SHADOW_RIDER_OLD"); old = e && e[0] == '1'; }
+        if (!old && (bike_is_vehicle(obj) || obj == objman_get(objman_get_global(), asb_get_player_slot()))) return 0;
+    }
     t = obj->type_handle > 0 ? objtype_get(obj->type_handle, obj->type_space) : NULL;
     return !(t && t->no_modvol);
 }

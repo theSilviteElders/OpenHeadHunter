@@ -81983,3 +81983,14 @@ Punkt 4 (Tod) ist (1858).
 - **Am Original bestätigt** (`feuer_lab2_20261203.txt`, 50 Hz, 1381 Takte): Anschlag in Schritten von 0,24; Zielgenauigkeit im Mittel 0,0053 je Takt, Treffer senkt um 0,18; Pegel 0,230 / 0,581 / 0,873. Die neue Formel ergibt 0,230 / 0,580 / 0,873, die alte 0,160 / 0,416 / 0,659.
 - **Nicht am Original gemessen:** Drehung, Gangwechsel und Kopfblick; dort nur nach dem ROM.
 - **Magazinwechsel, Berichtigung zu (1963)/(1984):** 20 Wechsel gemessen (Index 12, zwei Schützen, neu und alt): 3,73 bis 3,97 s, Mittel 3,82 und 3,88 s. Der Originalwert von etwa 3,96 s liegt in dieser Streuung (Feuerverzögerung ±3 Takte). Eine Abweichung ist damit nicht belegt; die 5 Takte aus (1963) waren ein Vergleich zu weniger Werte.
+
+## (1986) Motorradkamera folgte 2,4-mal zu straff: der Nachlauf zählt je Spieltakt, nicht je 60-Hz-Bild
+
+- **ROM:** `FUN_8c037f24` läuft einmal je Spieltakt, seine Faktoren (rs 0,05; Auge 2,6 rs / 2 rs, 0x8c0382e6, 0x8c038180) tragen kein dt. Also 25 oder 30 Schritte/s. „Takt = 60-Hz-Bild“ in (1437) war eine Annahme.
+- **Gebaut** (`level_chase_camera`): `video_tick_rate()`; Faktor je Bild t / (t + (1−k)/k), damit der Rückstand bei jeder Bildrate gleich bleibt. `HH_BIKE_CAM_60=1` = alt.
+- **Am Original gemessen** (`todos/2026-11-30 08-44-21.mp4`, Blinkerabstand am Heck, Bildbreite 640): 0 km/h 121, 113 km/h 67, 150 km/h 63, 181 km/h 45.
+- **Port bei 170 km/h:** neu 48, alt 76. Original bei 170 dazwischengerechnet etwa 50. Bild `docs/bike_kamera_1986.png` (oben alt/neu, unten Original 150 km/h und Stand).
+- **Wirkung:** Bei hohem Tempo ist Jack kleiner und mehr Straße sichtbar; beim Beschleunigen zieht das Motorrad sichtbar davon.
+- **Offen:**
+  - Im Stand am Levelanfang ist das Original näher dran (121 gegen 82 im Port bei 7 km/h). Vermutlich steht die Kamera dort noch von der Einstellung davor; nicht untersucht.
+  - Zu Fuß nutzt der Port dieselbe Annahme (`CHASE_TARGET_LAG`, 0,05 je 60-Hz-Bild, 0x8c03807c). Dort fehlt eine Messung am Original, nicht geändert.

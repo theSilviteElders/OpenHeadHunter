@@ -1517,15 +1517,22 @@ static void level_chase_camera(GameObject *player, float dt)
         if (r > 2.0f) r = 2.0f;
         if (r < 0.2f) r = 0.2f;
         r *= 0.1f * 0.9f;
-        float ticks = dt * 60.0f;
+        /* (1986) FUN_8c037f24 runs once a GAME tick and its factors carry no dt
+         * (0x8c0382e6, 0x8c038180): 25 or 30 a second, not 60.  t / (t + (1-k)/k)
+         * is the factor for t ticks with the same trailing distance at any
+         * picture rate; at t = 1 it is k.  HH_BIKE_CAM_60=1 = alt. */
+        static int c60 = -1;
+        if (c60 < 0) { const char *e = getenv("HH_BIKE_CAM_60"); c60 = e && e[0] == '1'; }
+        float ticks = dt * (c60 ? 60.0f : (float)video_tick_rate());
         float look[3] = { player->pos[0], player->pos[1] + 100.0f, player->pos[2] };
         float jx = want[0] - bc_eye[0], jz = want[2] - bc_eye[2];
         if (!bc_valid || jx * jx + jz * jz > 2000.0f * 2000.0f) {
             memcpy(bc_eye, want, sizeof bc_eye); bc_rs = r; bc_valid = 1;
         } else {
             bc_rs += (r - bc_rs) * (1.0f - powf(1.0f - 0.05f, ticks));
-            float kxz = 1.0f - powf(1.0f - fminf(2.6f * bc_rs, 1.0f), ticks);
-            float ky  = 1.0f - powf(1.0f - fminf(2.0f * bc_rs, 1.0f), ticks);
+            float fxz = fminf(2.6f * bc_rs, 1.0f), fy = fminf(2.0f * bc_rs, 1.0f);
+            float kxz = c60 ? 1.0f - powf(1.0f - fxz, ticks) : ticks / (ticks + (1.0f - fxz) / fxz);
+            float ky  = c60 ? 1.0f - powf(1.0f - fy, ticks)  : ticks / (ticks + (1.0f - fy) / fy);
             bc_eye[0] += (want[0] - bc_eye[0]) * kxz;
             bc_eye[1] += (want[1] - bc_eye[1]) * ky;
             bc_eye[2] += (want[2] - bc_eye[2]) * kxz;

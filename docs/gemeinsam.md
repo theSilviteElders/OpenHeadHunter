@@ -454,3 +454,8 @@ Nur nach Werten gebaut, noch nicht gehört. Mit Flycast vergleichen:
 Nach 20 Messungen im Port liegt der Originalwert in der Streuung, siehe (1985).
 
 Tankstelle in Flycast, die Zielschützen etwa 20 s ungestört schießen lassen (nicht pausieren), dabei zeichne ich `ai+0x164`, `+0xbc`, `+0xd8`, `+0x324` auf.
+
+## Motorradkamera: neuer Abstand (todo (1986)) -- offen
+
+`./headhunter --ahf-index 51 --video-hz 50`: Bei hohem Tempo bleibt die Kamera weiter zurück als bisher. Mit Flycast vergleichen, auch Kurven, Bremsen und Losfahren.
+

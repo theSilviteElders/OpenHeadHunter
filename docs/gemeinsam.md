@@ -515,6 +515,10 @@ Beim Spielen auf Wände, Häuser oder Gegenstände achten, die plötzlich fehlen
 
 ## Motorrad streift Autos (todo (2009)) -- vom Nutzer bestätigt (2026-12-29)
 
-## Tonhöhe der Klänge (todo (2010)) und Aufhebeklang (todo (2011)) -- offen
+## Tonhöhe der Klänge (todo (2010)) und Aufhebeklang (todo (2011)) -- in der Kanalisation (20) vom Nutzer bestätigt (2026-12-29)
 
 Gegen Flycast anhören: Jacks Kommentare (Sicherungskasten, verschlossene Türen), Tropfen in der Kanalisation, Türen, Armschwung beim Nahkampf, Angelas Schritte; Klang beim Verschwinden der Gegenstandsbox.
+
+## „Die dritte war da, aber unsichtbar“ (Kanalisation, 2026-12-29) -- offen
+
+Vermutlich eine Mine; Rückfrage läuft. Im Test nicht nachgestellt: Gegenstandsmine (auch nach Wechsel zu `S37_39_MALL_SEWER_B`) und drei gelegte Minen werden gezeichnet. Eine scharfe Mine ist nach (964) stark durchscheinend (ALPA 32 bis 128 von 255), nicht gegen Flycast verglichen.

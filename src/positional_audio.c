@@ -1104,6 +1104,13 @@ void pos_audio_tick(void)
     sfx_level_step();
 
     if (!s_enabled) return;
+    {   /* HH_SND_DUMP=<frame>: every source once, to match the DC's pool (.claude/work/klangvgl.py) */
+        static long at = -2; if (at == -2) { const char *e = getenv("HH_SND_DUMP"); at = e ? atol(e) : -1; }
+        if (at >= 0 && (long)kmyGetFrameCount() >= at) { at = -1;
+            for (int i = 0; i < MAX_POS_SOURCES; i++) { const PosSource *q = &s_sources[i]; if (!q->in_use) continue;
+                fprintf(stderr, "[snd] %d|%s|%.0f|%.0f|%.0f|%.0f|%.0f|%.3f|%.3f|%d|%d|%d|%d\n", i, q->name, q->pos[0], q->pos[1], q->pos[2],
+                        q->ref_dist, q->max_dist, q->vol_a, q->vol_b, q->world, q->layer, q->loop, pos_audio_emitter_playing(i)); } }
+    }
     {   /* HH_PAN_TEST="<name>:<right>:<ahead>:<max>" -- (1991) test aid: a loop that many
          * units to the right of the PICTURE and ahead of the camera, frame after frame */
         static int h = -2; static float rt, ah, mx; static char nm[64];

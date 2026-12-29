@@ -82062,3 +82062,10 @@ Punkt 4 (Tod) ist (1858).
 - **Gemessen:** Boden 527,4 + 33,3 = Hüfte 560,7. Im Bild sitzt er am Steuer.
 - **Nebel** an der Tankstelle gegen die Chipregister geprüft (`.claude/work/pvr_state.py`): Farbe e3bf9f, Stärke 2..140 von 255, gleich.
 - Schnelle Bildläufe ohne Bremse: `.claude/work/lauf/sv.sh` (rund 230 Bilder/s).
+
+## (1993) Klangquellen am Original verglichen; Gegnerschritte zu laut
+
+- **Vergleich** (`.claude/work/klangvgl.py <Stand> <Lauf>`, Portseite `HH_SND_DUMP=<Bild>`): Name, Ort, Reichweite, Lautstärke, Ebene und Laufzustand aller Quellen. Tankstelle im Freien 31 von 31 Umgebungsklängen gleich, Mall-Garage 99 gleich, Mall-Kanalisation einschließlich der Tropffolgen gleich. Restliche Abweichungen sind Spielstand (Pause, im Laden, schon gelöste Ereignisse).
+- **Schritte:** Lautstärke `Phase je Takt · (Takte/s · 120 / 212,5) · 0,5` (0x8c0fc616). Der Port nahm fest 30 Takte: 0,173 statt 0,144; im Spielstand 0,13 bis 0,14 beim Gehen. `HH_ENEMY_STEP_30=1` = alt.
+- **Ort der Schritte** an der Hüfte (`enemy+0x5c`, `ctx+0x50`) statt am Boden, bei Gegnern und Held.
+- **Objekte** in Mall-Kanalisation (20), Mall-Garage (19) und S14_AP_OUT (51) mit `.claude/work/objvgl.py` verglichen: keine fehlenden oder versetzten Spielobjekte.

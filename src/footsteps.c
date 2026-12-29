@@ -1,4 +1,6 @@
 /* (658) Jack's footsteps -- see footsteps.h. */
+#include "hero_crouch.h"
+#include "video_mode.h"
 #include "footsteps.h"
 #include "hero_gait.h"
 #include "positional_audio.h"
@@ -344,12 +346,15 @@ int footsteps_tick_hero(const GameObject *o, int moving, unsigned material)
          * 0 with no triangle under him.  HH_STEP_MATERIAL_COL=1 = alt. */
         if (getenv("HH_FOOTSTEP_LOG")) fprintf(stderr, "[steps] Ausloeser %s Phase %.3f\n", c->name, p);
         material = hero_ground_material(o, material);
-        float rate = 1.0f / (n - 1.0f);                       /* one pass per cycle */
+        float rate = (float)c->fps / 30.0f / (n - 1.0f);      /* one pass per cycle, in 1/30 s */
         if (o->anim_rate > 0.0f && hero_gait_on())            /* (1849) the real step a tick, S[0x4ac] */
             rate = o->anim_rate * (float)c->fps / n / 30.0f;
         float gain = rate * (30.0f * 120.0f / 190.0f) * 0.5f; /* 0x8c106940, fps>>1 = 30 */
         if (gain > 1.0f) gain = 1.0f;
-        play_step(material, o->pos, gain);
+        {   /* (1993) ctx+0x50 is the hip: 624 over the road's 527 in the savestates */
+            float at[3] = { o->pos[0], o->pos[1] + hero_hip_height(), o->pos[2] };
+            play_step(material, at, gain);
+        }
         extra_step(material, o->pos);
         /* (1070) in water (G_8c2e2154 == 5) each footfall also starts a
          * splash on the hero model (0x8c106b46/0x8c106c2c): ctx+0x3fc
@@ -436,7 +441,13 @@ void footsteps_tick_enemy(int slot, const GameObject *o, int behaviour)
         aquadome_snd(which == 0 ? dc_rand_range(10, 11) : dc_rand_range(9, 11));
         return;
     }
-    float gain = (1.0f / (n - 1.0f)) * (30.0f * 120.0f / 212.5f) * 0.5f;
+    /* (1993) the 120 is multiplied by the game ticks a second (0x8c0fc616: fps
+     * flag >> 1), 25 at 50 Hz with the 25-fps takes: 0.144 for a walk, as in the
+     * savestates (0.13..0.14); the fixed 30 gave 0.173.  The sound sits at
+     * enemy+0x5c, the hip, not on the floor.  HH_ENEMY_STEP_30=1 = alt. */
+    static int s30 = -1;
+    if (s30 < 0) { const char *e = getenv("HH_ENEMY_STEP_30"); s30 = e && e[0] == '1'; }
+    float gain = (1.0f / (n - 1.0f)) * ((s30 ? 30.0f : (float)video_tick_rate()) * 120.0f / 212.5f) * 0.5f;
     if (gain > 1.0f) gain = 1.0f;
     static const int full[7] = { 1, 2, 3, 5, 6, 7, 8 };
     char name[96];
@@ -452,7 +463,7 @@ void footsteps_tick_enemy(int slot, const GameObject *o, int behaviour)
         if (v == 0) return;
         snprintf(name, sizeof(name), "Hero\\%sFootsWalkConcrete%d", walker(2), v);
     }
-    int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1], o->pos[2],
+    int h = pos_audio_emitter_start(name, o->pos[0], o->pos[1] + (s30 ? 0.0f : 98.0f), o->pos[2],
                                     step_range_old() ? 150.0f : 300.0f, step_range_old() ? 1200.0f : 1000.0f, gain, 0, 1);
     static int lg = -1;
     if (lg < 0) lg = getenv("HH_FOOTSTEP_LOG") ? 1 : 0;

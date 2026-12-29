@@ -12156,7 +12156,7 @@ static int asb_enemy_aim_acc_on(void)
 static void asb_enemy_acc_lower(AsbEnemySpawn *e, float a, float floor_)   /* FUN_8c0faf9c */
 {
     if (e->aim_acc > floor_) {
-        e->aim_acc -= a;
+        e->aim_acc -= a * video_enemy_dt();                 /* 0x8c0fafc8 */
         if (e->aim_acc < floor_) e->aim_acc = floor_;
     }
 }
@@ -12173,7 +12173,7 @@ static void asb_enemy_acc_tick(int i, AsbEnemySpawn *e, float ticks)
     t -= 0.2f * m;
     if (t < 0.0f) t = 0.0f;
     if (t > 1.0f) t = 1.0f;
-    float step = ticks / ((float)((DAT_8c149f5c ? 60 : 50) / 2) * 9.0f);
+    float step = ticks * video_enemy_dt() / ((float)((DAT_8c149f5c ? 60 : 50) / 2) * 9.0f);   /* 0x8c0fa6ac */
     if (t > e->aim_acc) { e->aim_acc += step; if (e->aim_acc > t) e->aim_acc = t; }
     else                { e->aim_acc -= step; if (e->aim_acc < t) e->aim_acc = t; }
     static int tr = -1;
@@ -12314,6 +12314,7 @@ static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
             e->gait_clip[k][n] = 0;
         }
     }
+    ticks *= video_enemy_dt();                           /* (1985) 0x8c0fbac6, 0x8c0fbb1c, 0x8c0fd616: * dt */
     int b = asb_enemy_gait_base(e, o);
     float t = 0.0f;
     if (b == 2) t = e->behaviour == 3 ? 0.5f : 0.55f;     /* intent 1.55; the gladiator's charge 1.5 (0x8c01be5e) */
@@ -12432,6 +12433,7 @@ static void asb_enemy_wiggle_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
         e->wig_phase = p >= 1.0f ? p - 1.0f : p;
     }
     /* +0xa4, then +0x9c */
+    ticks *= video_enemy_dt();                           /* (1985) 0x8c0fb9ca, 0x8c0fba08 */
     e->wig_run += (run ? 0.3f : -0.3f) * ticks;
     e->wig_run = e->wig_run < 0.0f ? 0.0f : e->wig_run > 1.0f ? 1.0f : e->wig_run;
     if (asb_enemy_gait_mix_on() && e->behaviour == 0) e->wig_run = e->gait_wr;   /* (1700) the same +0xa4 */
@@ -12529,7 +12531,7 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
     if (e->aim_hold && (e->dir.goal != e->aim_hold_goal || e->dead)) e->aim_hold = 0;   /* (1818) PORT: the goal handlers' own clears */
     /* FIRE_FOREVER raises it in asb_enemy_fire_forever_step (once a tick) */
     if (e->aim_layered && !e->fire_forever && ((e->fire_frame >= 0.0f && e->sees_player) || e->aim_req || e->aim_hold)) {   /* (1712), (1818) */
-        e->aim_up += 0.2f * ticks;                       /* 0x8c06851e: +0x324 holds it up */
+        e->aim_up += 0.2f * ticks * video_enemy_dt();                       /* 0x8c06851e: +0x324 holds it up */
         if (e->aim_up > 1.0f) e->aim_up = 1.0f;
     }
     /* (1818) the pitch goes to gegner+0xb0, the best perception record; the
@@ -12872,7 +12874,7 @@ static void asb_enemy_turn(AsbEnemySpawn *e, GameObject *o, float dt)
         sc  = g_asb_enemy_profiles[e->profile].ppf.pair[2][0];
         deg = g_asb_enemy_profiles[e->profile].ppf.pair[2][1];
     }
-    float T = dt * asb_tick_hz();                               /* logic ticks this frame */
+    float T = dt * asb_tick_hz() * video_enemy_dt();            /* logic ticks this frame, each worth dt (0x8c0fb438, 0x8c0fb44c; (1985)) */
     float k = sc * T; if (k < 0.0f) k = 0.0f; if (k > 1.0f) k = 1.0f;
     float rate = deg * T * 0.01745329f;
     float d = asb_wrap_pi(tgt - e->yaw_mid);
@@ -16465,7 +16467,7 @@ static void asb_enemy_fire_forever_step(int i, AsbEnemySpawn *e, GameObject *o, 
          * steps 0.2 a tick and snaps onto 1.0, +0xbc follows it at once:
          * up in exactly 5 ticks (0x8c06851e).  FUN_8c0fb6f0 fires only at
          * +0xbc == 1.0 (0x8c0fbf1c).  HH_ENEMY_FIRE_AIM=0 = alt. */
-        e->aim_up += 0.2f * (float)asb_ai_ticks();
+        e->aim_up += 0.2f * (float)asb_ai_ticks() * video_enemy_dt();
         if (e->aim_up > 1.0f) e->aim_up = 1.0f;
     } else if (e->fire_wait_seen) return;
     e->fire_wait_seen = 1;
@@ -17333,7 +17335,7 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         if (gaim_old < 0) { const char *v = getenv("HH_GW_AIM_OLD"); gaim_old = (v && v[0] == '1'); }
         if (!gaim_old) {
             e->target_latch = 1;
-            e->aim_up += 0.2f * (float)asb_ai_ticks();
+            e->aim_up += 0.2f * (float)asb_ai_ticks() * video_enemy_dt();
             if (e->aim_up > 1.0f) e->aim_up = 1.0f;
         }
         if (e->gw_stage == 1) {                                /* state 10: the shot runs */
@@ -17982,7 +17984,7 @@ void asb_enemy_tick(void)
         }
         asb_enemy_aim_tick(i, e, o, asb_resolve_obj(g_asb_player_slot));   /* (1102) */
         if (!e->sees_player && !e->aim_req && !e->aim_hold && e->aim_up > 0.0f) {       /* (1098) 0x8c06855e: down at 0.2 a tick */
-            e->aim_up -= 0.2f * projectile_last_dt() * asb_tick_hz();
+            e->aim_up -= 0.2f * projectile_last_dt() * asb_tick_hz() * video_enemy_dt();
             if (e->aim_up < 0.0f) e->aim_up = 0.0f;
         }
         e->aim_req = 0;
@@ -18069,7 +18071,7 @@ void asb_enemy_tick(void)
      * HH_ADAM_HEAD_OLD=1 = alt */
     for (int i = 0; i < g_enemy_spawn_count && !getenv("HH_ADAM_HEAD_OLD"); i++)
         if (g_enemy_spawns[i].behaviour == 5 || g_enemy_spawns[i].behaviour == 6) enemy_head_set(g_enemy_spawns[i].object, 0, NULL, -1);
-    enemy_head_tick(dt * asb_tick_hz());        /* (719) one solver step for every head */
+    enemy_head_tick(dt * asb_tick_hz() * video_enemy_dt());        /* (719) one solver step for every head */
 }
 
 /* (733) Der lautlose Angriff auf dem Weg des DC: `FUN_8c05cb50` setzt im

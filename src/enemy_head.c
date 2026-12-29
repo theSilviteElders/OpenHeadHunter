@@ -1,6 +1,7 @@
 /* enemy_head.c -- (719) the enemy's head.  See enemy_head.h for the ROM
  * addresses; the solver is the hero's (head_look.c) with the enemy's own
  * 6-degree step cap. */
+#include "video_mode.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -123,7 +124,7 @@ void enemy_head_tick(float g)
         else if (h->mode == 4) {
             idle = 1;
             if (h->idle_timer <= 0) {
-                h->idle_timer = 60.0f + frand() * 30.0f;   /* (826) ticks, 2-3 s */
+                h->idle_timer = (60.0f + frand() * 30.0f) * video_enemy_dt() * video_enemy_dt();   /* (1985) 0x8c0fe392: ticks * dt; g is worth dt a tick */   /* (826) ticks, 2-3 s */
                 h->idle_blend = 0.0f;
                 h->idle_pitch = -DEG(20) + frand() * DEG(50);
                 /* (1584) Muenzwurf = FUN_8c0b6c4c() & 1 (0x8c0fe3b0 jsr,

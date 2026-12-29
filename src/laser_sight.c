@@ -1,4 +1,5 @@
 /* (903) Laservisiere der Gegner -- siehe laser_sight.h fuer die ROM-Grundlage. */
+#include "video_mode.h"
 #include "laser_sight.h"
 #include "kamui2.h"
 #include <GL/gl.h>
@@ -49,7 +50,7 @@ static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi 
 /* FUN_8c0fa6f4(val, vel, ziel, a, k) mit dt = 1 (ein 30-Hz-Takt). */
 static void laser_spring(LaserDetect *d, float target, float a, float k)
 {
-    k = clampf(k, 0.0f, 1.0f);
+    k = clampf(k * video_enemy_dt(), 0.0f, 1.0f); a *= video_enemy_dt();   /* (1985) dt = 1.2 at 50 Hz */
     if (target > d->vel) { d->vel += a; if (d->vel > target) d->vel = target; }
     else                 { d->vel -= a; if (d->vel < target) d->vel = target; }
     d->val += k * (d->vel - d->val);
@@ -101,7 +102,7 @@ void laser_sight_draw(LaserMuzzleFn muzzle, LaserTrimFn trim)
     if (getenv("HH_LASER") && getenv("HH_LASER")[0] == '0') return;   /* Kontrollarm */
 
     /* Der DC ruft den Zeichner je Bild seines 30-Hz-Takts. */
-    g_pulse_acc += kmyGetDeltaTime() * 30.0f;
+    g_pulse_acc += kmyGetDeltaTime() * video_step_rate();   /* (1984) */
     if (g_pulse_acc > 4.0f) g_pulse_acc = 4.0f;
     while (g_pulse_acc >= 1.0f) { laser_pulse_step(); g_pulse_acc -= 1.0f; }
 

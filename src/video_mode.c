@@ -85,6 +85,12 @@ static int marks_old(void)
     if (old < 0) { const char *e = getenv("HH_HERO_MARKS30"); old = e && e[0] == '1'; }
     return old;
 }
+float video_enemy_dt(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ENEMY_DT_OLD"); old = e && e[0] == '1'; }
+    return old ? 1.0f : 30.0f / (float)video_tick_rate();
+}
 float video_step_rate(void)
 {
     static int old = -1;

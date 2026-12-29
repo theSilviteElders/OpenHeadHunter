@@ -81974,3 +81974,11 @@ Punkt 4 (Tod) ist (1858).
 - **Lenkrakete** (`FUN_8c0d9044`): 25 Lenkschritte/s, Grenzen 0,03 und 20 mal dt. Die Drehung je Sekunde bleibt gleich, nur die Höhenangleichung (0,25 je Takt) wird etwas träger.
 - **Geprüft:** Regression 12/15, Disc 2 Index 63, 60 Hz Index 12 ohne Fehlermeldung. **Nicht gemessen:** Rakete im Flug (im Aufbau aus (966) wird heute kein Ziel erfasst, in beiden Armen gleich) und das Aussehen der einzelnen Anzeigen.
 - **Magazinwechsel der Zielschützen (aus (1963)):** Port 95, Original etwa 99 Takte. Vermutung: Der Anschlag `ai+0xbc` sinkt beim Nachladen und wird neu gehoben (0,2 je Takt = bis zu 5 Takte; 0x8c068538, 0x8c0dde52). Die vorhandenen Mitschnitte enthalten keinen Magazinwechsel mit diesem Feld. Braucht eine Aufnahme, nichts gebaut.
+
+## (1985) Gegner drehten, zielten und wechselten den Gang bei 50 Hz 17 % zu träge: Glättungen mal dt
+
+- **ROM:** Die Glättungen der Gegner rechnen je Takt mit dt (0x8c147b44 = 1,2 bei 50 Hz): Drehung `FUN_8c0fb41e` (0x8c0fb438, 0x8c0fb44c), Anschlag `FUN_8c065cd0`, Erfassungspegel `FUN_8c0fa6f4`, Zielgenauigkeit `FUN_8c0fa688`/`FUN_8c0faf9c`, Gehen/Laufen (0x8c0fb9ca, 0x8c0fbac6), Hangneigung (0x8c0fd616), Kopfblick `FUN_8c0fe1a4`.
+- **Port vorher:** seit (1556) roh mit 25 Takten/s, also ohne den Ausgleich. Das Gegenstück zu (1984).
+- **Gebaut:** `video_enemy_dt()` an allen genannten Stellen. Der Leerlaufblick hält 2,4–3,6 s (Takte mal dt, 0x8c0fe392). Laserpuls (`FUN_8c092916`) roh mit 25/s nach (1984). `HH_ENEMY_DT_OLD=1` = alt. 60 Hz unverändert.
+- **Am Original bestätigt** (`feuer_lab2_20261203.txt`, 50 Hz, 1381 Takte): Anschlag in Schritten von 0,24; Zielgenauigkeit im Mittel 0,0053 je Takt, Treffer senkt um 0,18; Pegel 0,230 / 0,581 / 0,873. Die neue Formel ergibt 0,230 / 0,580 / 0,873, die alte 0,160 / 0,416 / 0,659.
+- **Nicht am Original gemessen:** Drehung, Gangwechsel und Kopfblick; dort nur nach dem ROM.

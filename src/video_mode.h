@@ -65,6 +65,9 @@ static inline float video_g(void) { return video_60hz() ? 1.0f : 25.0f / 30.0f; 
 /* (1984) steps the ROM takes raw once a tick (no dt, no G): 25 a second at
  * 50 Hz.  HH_STEP30_OLD=1 = the fixed 30 a second of before. */
 float video_step_rate(void);
+/* (1985) the ROM's dt, 0x8c147b44: 1.0 at 60 Hz, 1.2 at 50 Hz -- what one tick
+ * of an ENEMY smoothing is worth.  HH_ENEMY_DT_OLD=1 = 1.0 always. */
+float video_enemy_dt(void);
 static inline int video_ticks(float n) { return (int)(0.5f + n * video_g()); }
 /* (1964) the hero's clip frame counters: the rate they run at and a mark in
  * them.  At 50 Hz the loader hands out the shorter 25-fps take, so both change.

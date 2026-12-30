@@ -648,6 +648,9 @@ void font2d_draw(const Font2DFont *f, float x, float y, float scale,
     glBindTexture(GL_TEXTURE_2D, f->tex);
     glColor4ub(r, g, b, a);
 
+    static int left_old = -1;
+    if (left_old < 0) { const char *e = getenv("HH_FONT_LEFT_OLD"); left_old = e && e[0] == '1'; }
+
     float cx = x;
     float ch = (float)f->cell_h * scale;
     float tw = (float)f->tex_w, th = (float)f->tex_h;
@@ -660,16 +663,19 @@ void font2d_draw(const Font2DFont *f, float x, float y, float scale,
         if (slot < 0) { cx += f->space_advance * scale; continue; }
 
         const Font2DGlyph *gl = &f->glyphs[slot];
-        float gw = (float)(gl->x1 - gl->x0 + 1);
+        /* (2055) FUN_8c0e8460 0x8c0e8738..0x8c0e87a4: the quad runs from the
+         * pen to pen + width, the texture from the cell's left edge.  x0 is
+         * px_on's and skips black texels, so it cut the outline's left side.
+         * HH_FONT_LEFT_OLD=1 = old. */
+        int gx0 = left_old ? gl->x0 : 0;
+        float gw = (float)(gl->x1 - gx0 + 1);
 
-        float u0 = (float)(gl->cell_x + gl->x0) / tw;
+        float u0 = (float)(gl->cell_x + gx0) / tw;
         float u1 = (float)(gl->cell_x + gl->x1 + 1) / tw;
         float v0 = (float)(gl->cell_y + gl->draw_y0) / th;
         float v1 = (float)(gl->cell_y + gl->draw_y1) / th;
 
-        /* the quad sits where the DC puts it: the ink starts x0 in from
-         * the cell's left edge, which is where the pen is */
-        float px1 = cx + (float)gl->x0 * scale, px2 = px1 + gw * scale;
+        float px1 = cx + (float)gx0 * scale, px2 = px1 + gw * scale;
         float py1 = y + (float)gl->draw_y0 * scale;
         float py2 = y + (float)gl->draw_y1 * scale;
         (void)ch;

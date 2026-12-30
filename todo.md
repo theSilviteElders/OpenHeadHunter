@@ -82696,3 +82696,15 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **(2054) vom Nutzer bestätigt (2026-12-30):** Die Gegner rollen richtig.
 - **(2044) vom Nutzer bestätigt (2026-12-30):** Lüftungsgitter in der Mall: in der Szene ohne Pistole, danach wieder mit.
 - **(2027) und (2037) vom Nutzer bestätigt (2026-12-30):** Kamera nach Greywolfs Film und Farbverlauf des Boss-Balkens.
+
+## (2055) Schrift links abgeschnitten (`HH_FONT_LEFT_OLD`), Listenmenüs ohne Steuerkreuz (`HH_LIST_CROSS_OLD`)
+
+**Meldung des Nutzers:** Motorradrennen (45), Bild `ahf_45_font.png`: Die Zeitanzeige ist links abgeschnitten. Und: Pausenmenü → VERLASSEN geht nicht, das Rennen lässt sich nur wiederholen.
+- **Schrift, ROM:** `FUN_8c0e8460` (0x8c0e8738..0x8c0e87a4) spannt das Viereck von der Stiftposition bis Stift + Breite auf, die Textur beginnt am linken Zellenrand.
+- **Port vorher:** Er begann beim ersten Texel, das `px_on` als belegt zählt. Schwarze Texel zählen dort nicht, also fehlte links der schwarze Umriss (Counter30, Font_EstileSmall). Rechts war das seit (1713) richtig.
+- **Listen, ROM:** `FUN_8c11dca0` fragt für hoch 9 und 13, für runter 10 und 14 ab (0x8c11de60..0x8c11df3a), also Stick und Steuerkreuz.
+- **Port vorher:** Lizenzlisten (Pause, bestanden, nicht bestanden) und Game Over kannten nur den Stick. Die Auswahl blieb auf der ersten Zeile, A hieß also WEITER bzw. ERNEUT VERSUCHEN.
+- **Gebaut:** `font2d_draw()` ab Zellenrand; `list_cross()` in `game_main.c` für beide Stellen. Neue Testhilfe `HH_PAD_BTN="<Bild>:<Knopf>[:<Bilder>],..."` (SDL-Namen: back, dpdown, a …).
+- **Gemessen:** Index 45, back, 2 × dpdown, a: alt WEITER, neu VRMenu. Game Over (Index 11, `HH_DIE_TEST=500`), dpdown, a: alt Continue, neu EXIT → MainMenu. Aus dem VRMenu führt B weiter nach LEILA_OFFICE. Zeitanzeige im Bild mit vollem Umriss; VR-Menü, Pausenmenü und Game Over ohne Auffälligkeit.
+- Regression 11/15/27: err=0.
+- **(2039) vom Nutzer bestätigt (2026-12-30):** Startgitter, Startsperre, rote Gitter, Pfeil.

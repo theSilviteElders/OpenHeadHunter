@@ -582,7 +582,7 @@ Beim Spielen darauf achten: Schiffsbrücke (Disc 2), Zweibergs Kamin, Rechnersch
 
 Bei Greywolf (Index 16) oder Adam: Der Balken oben verläuft von Rot nach Orange wie Jacks eigener.
 
-## Motorradrennen der Lizenztests (todo (2039)) -- offen
+## Motorradrennen der Lizenztests (todo (2039)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 `./headhunter --ahf-index 45`: grünes Startgitter um das Motorrad, während des Countdowns kein Losfahren, rote Gitter an den Kontrollpunkten, der Pfeil bleibt auch bei hohem Tempo an seinem Platz.
 
@@ -626,3 +626,7 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 ## Startbefehl Greywolf (Index 16, todo (2027), (2037)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 `env HH_ENEMY_HURT_AT=1500:0:40:0 ./headhunter --ahf-index 16`: Szene 18 s, dann Kampf mit vollem Balken; ab Bild 1500 (rund 50 s bei 30 Bildern/s) hat Greywolf nur noch 40 von 300 Leben. Zu prüfen: Verlauf des Balkens, nach dem Film Kamera sofort hinter Jack an der Dachkante.
+
+## Zeitanzeige und Pausenmenü im Rennen (todo (2055)) -- offen
+
+`./headhunter --ahf-index 45`: Die Ziffern haben links einen vollständigen schwarzen Rand. Start, mit dem Steuerkreuz auf VERLASSEN, A: Es folgt das L.E.I.L.A-Menü. Dasselbe Kreuz wählt auch nach Jacks Tod zwischen WEITER und VERLASSEN.

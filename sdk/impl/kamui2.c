@@ -230,6 +230,28 @@ static void input_poll(void)
             } else if (frame == sev[i].at + sev[i].len) {
                 g_input.gp_left_x = g_input.gp_left_y = g_input.gp_trigger_r = 0.0f;
             }
+        /* HH_PAD_BTN="<frame>:<button>[:<frames>],..." -- (2055) pad buttons
+         * by SDL name ("a", "b", "start", "back", "dpdown", ...), held for
+         * <frames> polls (default 1); what HH_KEYS cannot tell from a key */
+        static int bparsed = 0, bn = 0;
+        static struct { int at, len; uint32_t bit; } bev[32];
+        if (!bparsed) {
+            bparsed = 1;
+            const char *bspec = getenv("HH_PAD_BTN");
+            if (bspec) {
+                char buf[512]; snprintf(buf, sizeof(buf), "%s", bspec);
+                for (char *tok = strtok(buf, ","); tok && bn < 32; tok = strtok(NULL, ",")) {
+                    char name[32] = {0}; int at = 0, len = 1;
+                    if (sscanf(tok, "%d:%31[^:]:%d", &at, name, &len) < 2) continue;
+                    int b = SDL_GameControllerGetButtonFromString(name);
+                    if (b >= 0) { bev[bn].at = at; bev[bn].len = len; bev[bn].bit = 1u << b; bn++; }
+                    else fprintf(stderr, "[kamui2] HH_PAD_BTN: unknown button '%s'\n", name);
+                }
+            }
+        }
+        for (int i = 0; i < bn; i++)
+            if (frame >= bev[i].at && frame < bev[i].at + bev[i].len) g_input.gp_buttons |= bev[i].bit;
+            else if (frame == bev[i].at + bev[i].len) g_input.gp_buttons &= ~bev[i].bit;
         {   /* (1876) HH_FUZZ: random pad input (src/hero_fuzz.c); weak, the tools link without it */
             extern int hero_fuzz_pad(long, float *, float *, float *, float *, uint32_t *) __attribute__((weak));
             float lx, ly, tl, tr; uint32_t bt;

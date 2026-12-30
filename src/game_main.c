@@ -907,6 +907,16 @@ static void browser_load_aoa_for_path(const char *aob_path)
     }
 }
 
+/* (2055) The list widget FUN_8c11dca0 takes the stick and the cross: up =
+ * inputs 9 / 13, down = 10 / 14 (0x8c11de60..0x8c11df3a).  Game Over and the
+ * licence lists only had the stick.  HH_LIST_CROSS_OLD=1 = old. */
+static int list_cross(int button)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_LIST_CROSS_OLD"); old = e && e[0] == '1'; }
+    return !old && (g_input.gp_buttons & ((uint32_t)1u << button)) != 0;
+}
+
 static int browser_scene_update(float dt)
 {
     g_last_browser_dt = dt;
@@ -3572,8 +3582,8 @@ static int level_scene_tick(float dt)
             {
                 static int prev_nav = 0, prev_ok = 0;
                 int nav = 0;
-                if (g_input.keys[SDL_SCANCODE_UP]   || g_input.keys[SDL_SCANCODE_W] || g_input.gp_left_y < -0.5f) nav = -1;
-                if (g_input.keys[SDL_SCANCODE_DOWN] || g_input.keys[SDL_SCANCODE_S] || g_input.gp_left_y >  0.5f) nav = 1;
+                if (g_input.keys[SDL_SCANCODE_UP]   || g_input.keys[SDL_SCANCODE_W] || g_input.gp_left_y < -0.5f || list_cross(SDL_CONTROLLER_BUTTON_DPAD_UP)) nav = -1;
+                if (g_input.keys[SDL_SCANCODE_DOWN] || g_input.keys[SDL_SCANCODE_S] || g_input.gp_left_y >  0.5f || list_cross(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) nav = 1;
                 int ok = g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_E] ||
                          (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_A));
                 /* (722) the hit reaction gives the walk clip back when it is over */
@@ -3621,8 +3631,8 @@ static int level_scene_tick(float dt)
             if (licence_test_active()) {
                 static int prev_nav = 0, prev_ok = 0, prev_b = 0;
                 int nav = 0;
-                if (g_input.keys[SDL_SCANCODE_UP]   || g_input.keys[SDL_SCANCODE_W] || g_input.gp_left_y < -0.5f) nav = -1;
-                if (g_input.keys[SDL_SCANCODE_DOWN] || g_input.keys[SDL_SCANCODE_S] || g_input.gp_left_y >  0.5f) nav = 1;
+                if (g_input.keys[SDL_SCANCODE_UP]   || g_input.keys[SDL_SCANCODE_W] || g_input.gp_left_y < -0.5f || list_cross(SDL_CONTROLLER_BUTTON_DPAD_UP)) nav = -1;
+                if (g_input.keys[SDL_SCANCODE_DOWN] || g_input.keys[SDL_SCANCODE_S] || g_input.gp_left_y >  0.5f || list_cross(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) nav = 1;
                 int ok = g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_E] ||
                          (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_A));
                 int bb = g_input.keys[SDL_SCANCODE_BACKSPACE] || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_B));

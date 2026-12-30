@@ -82332,3 +82332,27 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Lücke im Originalnetz:** `FACTORYAREA_COL` Polygon 8646 hat eine leicht gekippte Ebene (fast fluchtende Eckpunkte) und wird nie Kontakt, auch mit den Ebenen aus dem Flycast-Speicher (`.claude/work/ebenen.py`). Man kann dort durch die Wand rutschen.
 - **Portregeln:** Innenecken verwirft der Löser wie im ROM; ein Schritt, der von allen berührten Wänden wegführt, wird zugelassen. Wer 3 s mit Gas oder Bremse völlig festsitzt, kommt über `FUN_8c0f2e90` auf die Straße zurück. Ob das Original an diesen Stellen klemmt, ist nicht geprüft.
 - **Regression:** 11, 12, 19, 27, 51, Disc 2 63 und 54 bei 60 Bildern/s, mit Zufallstasten, ohne Absturz.
+
+## (2022) Alle SDK-Funktionen zugeordnet (Katana R10.1), Ähnlichkeitssuche über die nicht umgesetzten Spielfunktionen, Oberkörper von Greywolf und Ramirez (`HH_CLASS_STACK_OLD`)
+
+**Unbekannte Funktionen (ab 0x8c120000):** vorher 644 von 1545.
+- Das Spiel ist mit dem Katana SDK R10.1 gelinkt, die Baustempel stimmen sekundengenau. `tools/sdk_linkmap.py` baut daraus die Linkerkarte (`docs/sdk_linkmap.csv`): 2019 benannte Adressen, 336 109 Byte erkannt, kein Widerspruch. 878 Namen sind zusätzlich von einer anderen Stelle aus belegt.
+- 184 lokale Funktionen sind nur mit Objekt und Versatz bekannt (im ELF kein Symbol).
+- 135 gehören zu keiner Bibliothek: vor allem der zugekaufte Filmspieler für `.4XM`, gelesen und mit ffmpegs `4xm.c` verglichen (`docs/funktionen_sdk.md`).
+- 104 Ghidra-Namen weichen ab. Es gilt die Karte.
+- Von 334 Funktionen, die Ghidra nie angelegt hat, haben 318 dadurch einen Namen; dazu 0x8c053cd0 (Decal-Testmenü) und 0x8c0ce1fc (Discprüfung).
+
+**Nicht umgesetzte Spielfunktionen:** 837, davon 139 nahezu Kopien umgesetzter Funktionen, meist je Modul wiederholte Helfer (`tools/similar_functions.py`, Auswertung in `docs/funktionen_zuordnung.md`). Eine echte Lücke kam heraus:
+
+**ROM, Oberkörper der Klassen 1 und 2** (FUN_8c06ae24 Greywolf, FUN_8c06d9fc Ramirez), Stapel wie Klasse 0, aber ohne WIGGLE:
+- Puffer = Gangpose; darauf die Zielclips (Zeile +0x0c, gemischt mit +0x08/+0x10 nach `|ai+0x23c|`) mit `ai+0xbc`, Teile 0..34 (0x8c06dc26..0x8c06ddbc).
+- Puffer über den Gang mit `ai+0xb0`, dann Teil 2 ausgeglichen und Teile 3..34 mit `ai+0x88` (0x8c06ddea..0x8c06deda). Teile 0 und 1 behalten den Gang.
+- Beim reinen Seitwärtsgehen (|`+0x9c`| < 0,1, |`+0x98`| > 0,1) wird die Objektmatrix um −1,3·|`+0x98`|·(1 − `+0xb0`) verschoben. **Nicht gebaut**, höchstens 1,3 Einheiten.
+
+**Port vorher:** Ohne WIGGLE-Clip griff der alte Weg. Er legte den Zielclip auch auf Wurzel und Becken und endete bei Teil 14.
+
+**Gebaut:** eigener Zweig in `asb_enemy_pose_bone()`; `HH_CLASS_STACK_OLD=1` = alt, `HH_CLASS_STACK_TRACE=1` = Spur.
+
+**Gemessen** (Index 16, Greywolf, 12 s, volles Zielen, Gier < 5° neben Jack): Lauf neben Jack im Stand 2,8° ± 2,8 (alt 2,3° ± 3,2), im Gehen ± 0,1 (alt ± 1,7, nur 7 und 8 Bilder). Teil 2 weicht in einzelnen Bildern bis 33° vom Zielclip ab, das ist der Ausgleich für das Becken. Die Wirkung ist klein. Ramirez nicht gemessen (kein Ziel ohne Spieler). Regression 11/15/27: err=0.
+
+**Offen:** Überlagerungsclip `+0x13c` der Klassen 3 und 4 am Bildschirm nicht verglichen.

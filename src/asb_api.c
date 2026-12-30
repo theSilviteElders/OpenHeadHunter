@@ -12957,6 +12957,41 @@ void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, 
             *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
             return;
         }
+        /* (2022) CLASSES 1 AND 2 (Greywolf FUN_8c06ae24, Ramirez FUN_8c06d9fc):
+         * the class-0 stack without WIGGLE.  buf = the gait pose, the FIRE clips
+         * on it with +0xbc (0x8c06dc26..ddbc), and buf over the gait with +0xb0
+         * by the same split as class 0 (0x8c06ddea..deda): slots 0/1 keep the
+         * gait, slot 2 makes up for it.  Slots 0..0x22, not 0..14.  They fell
+         * into old_stack below, which turned the pelvis as well.
+         * HH_CLASS_STACK_OLD=1 = alt. */
+        static int cls = -1;
+        if (cls < 0) { const char *v = getenv("HH_CLASS_STACK_OLD"); cls = !(v && v[0] == '1'); }
+        if (slot == 0 && (e->behaviour == 1 || e->behaviour == 2) && e->aim_up >= 1.0f && getenv("HH_CLASS_STACK_TRACE")) {
+            float mS[3], mF[3]; int ps = asb_get_player_slot();      /* last frame's barrel against the way to the hero */
+            const GameObject *h = ps >= 0 && ps < mgr->count ? mgr->slots[ps] : NULL;
+            if (h && asb_enemy_muzzle(e, obj, mS, mF))
+                fprintf(stderr, "[klasse] Bild %u Gegner %d Klasse %d Gang %s: Lauf %.1f Grad neben Jack, Gier %.1f\n",
+                        (unsigned)kmyGetFrameCount(), i, e->behaviour,
+                        obj->anim && obj->anim_clip >= 0 && obj->anim_clip < obj->anim->clip_count ? obj->anim->clips[obj->anim_clip].name : "-",
+                        asb_wrap_pi(atan2f(mF[0], mF[2]) - atan2f(h->pos[0] - mS[0], h->pos[2] - mS[2])) * 57.29578f,
+                        asb_wrap_pi(obj_yaw_for_direction(h->pos[0] - obj->pos[0], h->pos[2] - obj->pos[2]) - obj->rot[1]) * 57.29578f);
+        }
+        if (cls && (e->behaviour == 1 || e->behaviour == 2) && e->aim_layered && pose_split_on()) {
+            float b0 = laser_detect_level(i);
+            if (slot > 34) return;
+            e->aim_posed = e->aim_up;
+            if (b0 > 0.0f && e->aim_up > 0.0f) {
+                float base[4] = { *qx, *qy, *qz, *qw }, L[4], out[4], h = e->aim_height;
+                const char *other = h < 0.0f ? e->aim_clip[0] : e->aim_clip[2];
+                memcpy(L, base, sizeof L);
+                pose_aim_layer(obj, slot, e->aim_clip[1], other[0] ? other : NULL, fabsf(h),
+                               e->fire_frame > 0.0f ? e->fire_frame : 0.0f, e->aim_up, &L[0], &L[1], &L[2], &L[3]);
+                asb_enemy_extra_layers(obj, slot, e, L, &b0);
+                pose_split_upper(slot, base, L, 1.0f, b0 * (1.0f - e->other_w), e->split_cache, out);
+                *qx = out[0]; *qy = out[1]; *qz = out[2]; *qw = out[3];
+                return;
+            }
+        }
         if (slot > 14) return;
         e->aim_posed = e->aim_up;                          /* (1822) */
         if (asb_enemy_wiggle_on() && e->wiggle_clip[0]) {   /* (1119) the weapon layer stack */

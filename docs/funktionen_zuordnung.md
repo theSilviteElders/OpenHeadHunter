@@ -69,7 +69,7 @@ Stand 2026-12-29, todo (1974). `tools/count_functions.py --unknown` nannte unter
 | `0x8c0e0208` | Unterziel 68/69: Farbanimation der Vertices an/aus (8c114af4) |
 | `0x8c0e0260` | Unterziel 70 MaintainPositionXZ: x und z festhalten |
 | `0x8c0e059c` | Erzeuger von Unterziel 10 Get_Within_Range (Ablauf n·G + 0,5) |
-| `0x8c01fb8c` | Erzeuger eines Ziels aus festen Punkten (Rufer Zielverteiler 8c059f84) (?) |
+| `0x8c01fb8c` | Ramirez-Ziel 29 (Chickenrun); steht in keinem Profil |
 | `0x8c057fea` | blendet Gegner aus, deren Feld +4 gesetzt ist, sobald sie nicht im Bild sind. **Wirkungslos:** kein Setzer gefunden; in 103 Gegnersätzen aus Spielständen (58 liegend) ist +4 stets 0 |
 | `0x8c05d5b2` | Go_To: Frist von 2 s setzen, wenn keine läuft |
 | `0x8c05b910` | gegner+0x144 lesen (Ziel fertig) |
@@ -79,7 +79,7 @@ Stand 2026-12-29, todo (1974). `tools/count_functions.py --unknown` nannte unter
 | `0x8c060dd4` | blendet fünf Körperteile eines Bosses aus (8c0fb3c0 = Teilsichtbarkeit) |
 | `0x8c06e502` | Höhenwinkel der Waffe, Klassen 2–4: Mündung zum Boden unter Jack. Port: (1712) |
 | `0x8c0fa84e` | Kopfdrehung je Takt annähern (dt) |
-| `0x8c0fec82` | drei Aufrufe von 8c0741b8 (34, 13, 47) beim Anlegen der KI (?) |
+| `0x8c0fec82` | lädt beim Anlegen der KI drei Klanggruppen (8c0741b8): 34 `Enemies_Hit1..5`, 13, 47 `Enemies_BodyFall4` und `AirLossAndSnapNeck`. Der Port lädt Klänge nach Namen |
 | `0x8c01dcba` | gewichtete Zufallswahl aus einer Wahrscheinlichkeitsliste |
 | `0x8c0e62de` `0x8c0e6398` | doppelt verkettete Liste: vorderstes Element / Element umhängen (Wahrnehmungssätze) |
 | `0x8c0ff10c` | Heldenfeld 0x8c2e2614 = 0 |
@@ -244,3 +244,19 @@ Stand 2026-12-29, todo (1974). `tools/count_functions.py --unknown` nannte unter
 | Adresse | Aufgabe |
 |---|---|
 | `0x8c08ed34` | fragt 0x8c14dae0 ab (Rufer: Fehlerbildschirm 8c04ca44) (?) |
+
+## Ähnlichkeit mit umgesetzten Funktionen (2022)
+
+`tools/similar_functions.py` vergleicht jede Spielfunktion, die der Port nicht zitiert (837), mit den umgesetzten: Form (Befehlsdreier ohne Register und Versätze) und Daten (Konstanten, Globale, Strukturversätze, Gerufene).
+
+- **139 sind nahezu Kopien** (Form ≥ 0,9, ab 12 Befehlen). Die nicht zum Skript-API gehörenden sind fast alle Helfer, die der Compiler je Modul neu erzeugt hat, zum Beispiel Winkel falten (8c0fa63a, 14-mal), auf einen Bereich begrenzen (8c0fa5dc, 18-mal; 8c0f2778), einen Wert heranführen (8c0e4190), Sinus und Kosinus (8c038f10). Ihre Wirkung hat der Port unter der Adresse der Schwester.
+- Gleiche Form heißt nicht gleiche Wirkung: Bei den wirkungslosen API-Handlern stimmt nur das Abholen der Argumente überein (Datenähnlichkeit 0,05 bis 0,3).
+- **Oberkörper der Gegnerklassen 1..6** (8c06ae24, 8c06d9fc, 8c0698bc, 8c05e8c8, 8c05faf8, 8c062a00): Schwestern von 8c067100 ohne WIGGLE. 1, 2 und 5 mischen die Zielclips über die Teile 0..34, 3 und 4 kennen nur den Überlagerungsclip (Teile 0..14), 6 hat gar keinen Clip. Port: 5 seit (1724), 1 und 2 seit (2022).
+- **Klassentakte** 2, 3, 4, 6 (8c06e2f4, 8c069c40, 8c05ec4c, 8c062dec): Die Klassen 3, 4 und 6 zielen nicht (kein `+0xbc`).
+
+Von Ghidra nie angelegt, jetzt benannt:
+
+| Adresse | Aufgabe |
+|---|---|
+| `0x8c053cd0` | Takt von Spielmodus 21: Decal-Testmenü der Entwickler |
+| `0x8c0ce1fc` | Discprüfung (`_syBtCheckDisc`, dann `_gdFsReinit`); auf dem PC ohne Gegenstück |

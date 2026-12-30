@@ -650,3 +650,7 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 ## Geparkte Autos am Strand (todo (2062)) -- offen
 
 `./headhunter --ahf-index 72`: Der Geländewagen vor Jack ist dunkelgrau mit rotem Kennzeichen statt knallblau. Fallen beim Fahren noch Autos oder Räder mit falscher Farbe auf?
+
+## Kameraschwenk im Schiffsfrachtraum (todo (2060)) -- offen, braucht Flycast
+
+Disc 2, Übergang vom Schiffsdeck F1 in den Frachtraum („Queen of Hearts B1“), ohne eine Taste zu drücken: Schwenkt die Kamera nach dem Einblenden etwa eine halbe Sekunde, oder steht sie sofort? Ein Savestate kurz vor dem Übergang reicht zum Nachmessen.

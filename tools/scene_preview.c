@@ -125,7 +125,7 @@ int main(int argc, char **argv)
     /* Der Blockallokator zuerst -- `asw_load()` legt je Objekt einen Satz
      * darueber an, und ohne Pool stuerzt `mem_alloc()` ab. `game_init.c`
      * gibt ihm 4 MB; dasselbe hier, sonst passt ein grosses Level nicht. */
-    static uint8_t sys_work[4 * 1024 * 1024];
+    static uint8_t sys_work[16 * 1024 * 1024];
     mem_init(sys_work, (int)sizeof(sys_work));
 
     /* (1670) Ein blosser Archivname ("S22_GS.AHF") kommt aus der Installation

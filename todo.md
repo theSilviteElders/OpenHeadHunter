@@ -82490,3 +82490,11 @@ Beim Neuladen läuft der Leveltakt nicht, die Tastenabfrage hatte also eine Lüc
 ## (2032) Der Gewürgte schaut nicht mehr umher (`HH_THROTTLED_HEAD_OLD`)
 
 Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fcaae) und spielt nur seinen Clip. Im Port klang der Kopfblick noch aus: 22 Bilder ab Gewicht 0,1 (Index 27 und 12). Jetzt sofort aus. Regression 11/15/27: err=0.
+
+## (2033) Alle Levelflächen gegen die Dateien abgeglichen: `tools/asw_surface_audit.py`
+
+- **Anlass:** Der Fehler aus (2025) blieb lange unbemerkt. Das Werkzeug lädt jede ASW über `scene_preview` und vergleicht je Fläche den Texturnamen der Datei mit dem geladenen. Bei TEXA gilt jedes Bild der Animation.
+- **Ergebnis:** 49 299 Flächen in 38 522 Objekten, keine Abweichung. Einziges fehlendes Objekt: eines ohne Namen in MALL_SECONDFLOOR_B (`crap_alpha`), nicht untersucht.
+- **Falscher Alarm unterwegs:** Zuerst fehlten im Fabrikgebiet 277 bis 826 Objekte. Das lag am 4-MB-Topf von `scene_preview`; das Spiel hat 16 MB und meldet keinen Fehlschlag. Vorschau jetzt ebenfalls 16 MB.
+- **Reserve:** Die Nachtstadt belegt im Spiel bis Platz 7795 von `MAX_OBJECTS` 8192.
+- `HH_OBJ_NEAR` druckt jetzt alle Flächen statt der ersten acht.

@@ -5584,7 +5584,7 @@ int asw_load_to_global(const char *path)
                 const AOBModel *m = o->aob_model;
                 fprintf(stderr, "[near] %d '%s' pos (%.0f %.0f %.0f) Flags 0x%x alpha %d Flaechen %d Ecken %d:", i, o->name,
                         o->pos[0], o->pos[1], o->pos[2], (unsigned)o->flags, (int)o->asw_alpha, m->surface_count, m->vertex_count);
-                for (int si = 0; si < m->surface_count && si < 8; si++)
+                for (int si = 0; si < m->surface_count; si++)
                     fprintf(stderr, " [%s a%d t%d alp%d]", m->surf_texture[si], m->surf_additive[si], m->surf_has_alpha[si], (int)AOB_SURF_ALPHA(m, si));
                 fprintf(stderr, "\n");
             }

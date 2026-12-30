@@ -13,6 +13,7 @@
 #include "hero_stairs.h"
 #include "crate_push.h"
 #include "bike.h"
+#include "hero_body.h"
 #include "traffic.h"
 #include "game_mode.h"
 #include "camera_script.h"
@@ -3789,7 +3790,10 @@ static int level_scene_tick(float dt)
                 float sv_yaw;
                 int sv = spider_view_camera(dt, eye, &sv_yaw);      /* (1783) */
                 if (sv) { rot[0] = 0.0f; rot[1] = sv_yaw; rot[2] = 0.0f; fov_h = SPIDER_VIEW_FOV_H; }
-                if (sv || camera_script_frame(dt, player->pos, eye, rot, &fov_h)) {
+                float cam_hero[3] = { player->pos[0], player->pos[1], player->pos[2] };
+                if (hero_sim && !bike_active() && !crate_push_climbing() && !hero_action_no_collision())
+                    hero_walk_preview(player, cam_hero);             /* (2016) */
+                if (sv || camera_script_frame(dt, cam_hero, eye, rot, &fov_h)) {
                     camera_slot_driven(CAMERA_DRIVE_DONE);      /* (1961) */
                     float d[3]; camera_script_forward(rot, d);
                     const float D = 200.0f;

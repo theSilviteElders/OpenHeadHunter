@@ -82265,3 +82265,12 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Gemessen** (20, 50 Hz, Lauf geradeaus, Abstand Auge–Jack waagrecht; Sonde `.claude/work/nachlauf.sh`): bei 25 Bildern/s (ein Bild je Takt wie im Original) 345. Alt bei 60: 384, bei 150: 400; neu bei 60 und 150: 345. Ruck zwischen Folgebildern praktisch gleich.
 - **Nicht gemessen:** kein Vergleich mit laufendem Flycast.
 - **Regression** mit Zufallstasten bei 60 Bildern/s: 11, 12, 15, 22, 27, 54, Disc 2 59 und 63 ohne Absturz. Kamerasprünge in engen Gängen (15, 27) alt 80, neu 73 in je vier Läufen, also schon vorher da.
+
+## (2016) Kamera zuckte, wenn Jack gegen eine Wand rollte
+
+- **Gefunden** beim Prüfen von (2015): In jedem zweiten Bild lag Jack für die Kamera bis zu 30 Einheiten in der Wand.
+- **ROM:** Der Heldentakt bewegt **und** löst die Kollision, danach liest die Kamera die Lage.
+- **Port:** Die Kollision (`hero_walk_sweep` in `objman_update_all`) läuft nach der Kamera. Gezeichnet wurde Jack richtig, die Kamera rechnete mit der Lage davor.
+- **Gebaut:** `hero_walk_preview()` rechnet das Ergebnis der kommenden Kollision ohne Nebenwirkung aus und gibt es der Skriptkamera. `HH_CAM_UNSWEPT=1` = alt.
+- **Gemessen** (15 und 27, Zufallstasten, 60 Bilder/s, je zwei Saaten): Hin-und-her-Bilder 91/100/171/267 → 0; Kamerasprünge über 80 Einheiten 73 → 14. Der Rest gehört zu Kameraschwenks in engen Gängen.
+- **Regression:** 11, 12, 20, 22, 26, 54, Disc 2 59 und 63 ohne Absturz; Abstand beim Laufen (2015) unverändert 345.

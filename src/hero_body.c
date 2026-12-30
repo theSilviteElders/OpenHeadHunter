@@ -264,6 +264,7 @@ int hero_walk_sweep_on(void)
  * ai+0x58, offset ai+0x64; called unconditionally from the enemy tick
  * FUN_8c058dce at 0x8c058e86).  `from` is the object's last resolved
  * position (phys_last_safe_*). */
+static int bvalid = 0; static float bprev[2];   /* the hero's last body point */
 static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
 {
     /* (1277) the hero's body offset ctx+0x40, measured in the running
@@ -273,7 +274,6 @@ static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
      * Enemies (ai+0x64) are not measured: offset 0.  HH_BODY_OFFSET=0 = off. */
     static int use_off = -1;
     if (use_off < 0) { const char *e = getenv("HH_BODY_OFFSET"); use_off = !(e && e[0] == '0'); }
-    static int bvalid = 0; static float bprev[2];
     float ox = 0.0f, oz = 0.0f;
     int hero = (mask == 0x100u);
     if (hero && use_off) { obj_forward_from_yaw(o->rot[1], &ox, &oz); ox *= 20.0f; oz *= 20.0f;
@@ -357,6 +357,24 @@ int walk_sweep_point(const GameObject *self, const float from[3], const float to
 }
 
 void hero_walk_sweep(GameObject *o)  { obj_walk_sweep(o, 0x100u, "Held"); }
+/* (2016) Where the coming sweep will put him, nothing written.  On the DC his
+ * tick moves AND sweeps before the camera looks; the port sweeps after it, so
+ * a roll into a wall gave the camera a hero 30 deep in the wall in every second
+ * picture.  HH_CAM_UNSWEPT=1 = alt. */
+void hero_walk_preview(const GameObject *o, float out[3])
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CAM_UNSWEPT"); old = e && e[0] == '1'; }
+    memcpy(out, o->pos, 3 * sizeof(float));
+    if (old || !hero_walk_sweep_on() || !o->phys_last_safe_valid || !bvalid || !s_boff_set) return;
+    float to[3] = { o->pos[0] + s_boff[0], o->pos[1] + 80.0f, o->pos[2] + s_boff[1] };
+    float from[3] = { bprev[0], to[1], bprev[1] }, res[3];
+    float jx = to[0] - from[0], jz = to[2] - from[2]; int slid = 0;
+    if (jx * jx + jz * jz > 200.0f * 200.0f) return;
+    s_sw_mask = 0x100u;
+    sw_sweep(o, from, to, res, &slid);
+    out[0] = res[0] - s_boff[0]; out[2] = res[2] - s_boff[1];
+}
 void enemy_walk_sweep(GameObject *o) { obj_walk_sweep(o, 0x200u, "Gegner"); }
 int enemy_walk_sweep_on(void)
 {

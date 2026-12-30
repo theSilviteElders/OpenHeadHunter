@@ -82355,7 +82355,7 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 
 **Gemessen** (Index 16, Greywolf, 12 s, volles Zielen, Gier < 5° neben Jack): Lauf neben Jack im Stand 2,8° ± 2,8 (alt 2,3° ± 3,2), im Gehen ± 0,1 (alt ± 1,7, nur 7 und 8 Bilder). Teil 2 weicht in einzelnen Bildern bis 33° vom Zielclip ab, das ist der Ausgleich für das Becken. Die Wirkung ist klein. Ramirez nicht gemessen (kein Ziel ohne Spieler). Regression 11/15/27: err=0.
 
-**Offen:** Überlagerungsclip `+0x13c` der Klassen 3 und 4 am Bildschirm nicht verglichen.
+~~**Offen:** Überlagerungsclip `+0x13c` der Klassen 3 und 4 am Bildschirm nicht verglichen.~~ Entfällt: FUN_8c0fb572 rufen nur THROW_GRENADE (Klasse 0) und der Gladiator (23 Knochen); Adam 1 startet ihn nie. Die Grenze bei Knochen 14 genügt.
 
 ## (2023) Durchsicht der 422 Funktionen mit umgesetztem Rufer: Gangphase, Treffer je Klasse, Ampeln (`HH_GAIT_PHASE_OLD`, `HH_HIT_CLASS_OLD`, `HH_TRAFFIC_LAMP_INIT`)
 
@@ -82504,3 +82504,5 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 5152 Flächen in 1523 `.AOB` (4709 mit Texturname): Anzahl und Name stimmen überall. Gegenproben: um eine Fläche verschobene Namen geben 2287 Abweichungen; der ASW-Prüfer meldet mit `HH_TEXA_SURF_OLD=1` 31.
 
 **Texturdateien:** Von 4086 in ASW und AOB genannten Namen hat jeder eine Datei (einer, `FROGGERGAME`, als `.AVQ`). Der Spielautomat im Tankstellenladen war vor (2025) schwarz, jetzt mit Holz und Aufschrift (Vorschau alt gegen neu).
+
+**Nachtrag zu (2033):** Der ASW-Prüfer vergleicht jetzt auch ADDI, ENVM/ENVS und NFOG je Fläche: 49 300 Markenfolgen vollständig gelesen, keine Abweichung.

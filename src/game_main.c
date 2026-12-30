@@ -4191,7 +4191,14 @@ static int level_scene_tick(float dt)
             int inside = (cx >= xmin && cx <= xmax &&
                           cy >= ymin && cy <= ymax &&
                           cz >= zmin && cz <= zmax);
-            if (inside && !in_zone[zi]) {
+            /* (2052) The boxes are the port's own (API[480] repairs an edge of the
+             * enemies' path graph, FUN_8c028afc): in S27_HQ_3 the box round the
+             * path at door 04 sent "zone 14", and the camera flew off into the
+             * crate room.  A level with a trigger tree gets event 9 from there
+             * (FUN_8c04ec14), so the box stays silent.  HH_PATH_ZONE_EVENT=1 = alt. */
+            static int pze = -1;
+            if (pze < 0) { const char *e = getenv("HH_PATH_ZONE_EVENT"); pze = e && e[0] == '1'; }
+            if (inside && !in_zone[zi] && (pze || !asb_ambience_zone_present())) {
                 /* Determine zone arg from crossing direction:
                  * For a plane-zone at x=thresh (min_x==max_x), crossing from
                  * high x to low x enters the interior (arg0=14); the reverse exits (arg0=13). */

@@ -1787,6 +1787,8 @@ int asb_ambience_zone_classify(const float pos[3])
     return act_zone_query(&g_ambience_zone_tree, pos);
 }
 
+int asb_ambience_zone_present(void) { return g_ambience_zone_loaded; }   /* (2052) */
+
 /* Per-frame ambience-zone event dispatcher (asb_ambience_zone_dispatch_events)
  * is defined further below, once g_asb_manager exists -- see the "ambience
  * zone -> event 9/10 dispatch" block near asb_room_check_triggers.
@@ -31204,6 +31206,9 @@ static void api_480(asb_script_t *s)   /* [480] FUN_8c028afc  repair_path_edge â
      * producers for event 9, one attested and one invented, and the invented
      * one works on boxes spanned by two patrol-graph node positions (with the
      * loop expanding "degenerate" dimensions by +-200 to make them enterable).
+     *
+     * (2052) The box no longer sends event 9 in a level with a trigger tree
+     * (reported camera bug in S27_HQ_3); table and body stay as decided:
      *
      * DECIDED 2026-08-12: asked, and the answer was "leave it". This is a
      * carried state, not an open task -- do not reopen it on the strength of

@@ -377,6 +377,27 @@ int walk_sweep_point(const GameObject *self, const float from[3], const float to
     return dx*dx + dy*dy + dz*dz > 0.001f * 0.001f;
 }
 
+/* (2052) HH_ZONE_MAP="x0:x1:z0:z1:y:step[:hip]": once -- the trigger zone at pelvis height
+ * per grid point (one character: zone 8 = 'A', 9 = 'B' ...; '.' = zone 0, space = no ground). */
+int asb_ambience_zone_classify(const float pos[3]);
+static void zone_map(void)
+{
+    static int done = 0; float x0, x1, z0, z1, y, st, hip = 97.6f;
+    const char *e = done ? NULL : getenv("HH_ZONE_MAP");
+    if (!e || kmyGetFrameCount() < 200) return;
+    done = 1;
+    if (sscanf(e, "%f:%f:%f:%f:%f:%f:%f", &x0, &x1, &z0, &z1, &y, &st, &hip) < 6 || st <= 0.0f) return;
+    for (float z = z0; z <= z1; z += st) {
+        char row[400]; int n = 0;
+        for (float x = x0; x <= x1 && n < 399; x += st) {
+            float g; int sf;
+            if (!asw_ground_probe(x, y, z, &g, &sf)) { row[n++] = ' '; continue; }
+            float c[3] = { x, g + hip, z }; int k = asb_ambience_zone_classify(c);
+            row[n++] = k <= 0 ? '.' : k >= 8 && k <= 33 ? (char)('A' + k - 8) : k >= 34 && k <= 59 ? (char)('a' + k - 34) : (char)('0' + k % 10);
+        }
+        row[n] = 0; fprintf(stderr, "[zonemap] z %6.0f |%s|\n", z, row);
+    }
+}
 /* (2051) HH_STUCK_SCAN="x0:x1:z0:z1:y:step": once -- random walks with the sweep
  * itself; reports where none of 16 directions gets the sphere 10 units away. */
 static void stuck_scan(const GameObject *o)
@@ -408,7 +429,7 @@ static void stuck_scan(const GameObject *o)
     }
     fprintf(stderr, "[stuck] %d Schritte, %d Beruehrungen, %d fest\n", n, touch, bad);
 }
-void hero_walk_sweep(GameObject *o)  { walk_map(o); stuck_scan(o); obj_walk_sweep(o, 0x100u, "Held"); }
+void hero_walk_sweep(GameObject *o)  { walk_map(o); zone_map(); stuck_scan(o); obj_walk_sweep(o, 0x100u, "Held"); }
 /* (2016) Where the coming sweep will put him, nothing written.  On the DC his
  * tick moves AND sweeps before the camera looks; the port sweeps after it, so
  * a roll into a wall gave the camera a hero 30 deep in the wall in every second

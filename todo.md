@@ -82658,3 +82658,13 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Regression** 11, 13, 15, 27, 49: err=0.
 - (2045)/(2046) Rauch und Text nach der Kamerafahrt in der Mall **vom Nutzer bestätigt (2026-12-30)**.
 - **(2051) vom Nutzer bestätigt (2026-12-30):** Jack hängt nicht mehr.
+
+## (2052) HQ F3: Kamera flog vor dem Lampenraum in den Kistenraum (`HH_PATH_ZONE_EVENT`)
+
+- **Gemeldet** (`ahf_15_cam_springt.png`, `ahf_15_diverse_fehler.webm`, Index 15): vor Tür 04 fährt die Kamera quer durch die Räume und bleibt bei der Kiste stehen (0, 66, 72, 129, 131, 202 s).
+- **Ursache:** API[480] legt im Port neben der Kantenreparatur auch Kästen zwischen den zwei Wegpunkten an (Eigenkonstruktion, siehe (182)/(183)). Trat das Kameraziel in einen, ging Ereignis 9 mit 13 oder 14 an die Skripte. In S27_HQ_3 ist 14 die Kamera im Kistenraum.
+- **ROM:** `FUN_8c028afc` repariert nur die Kante. Ereignis 9 kommt allein aus dem Triggerbaum (`FUN_8c04ec14`).
+- **Gebaut:** Hat das Level einen Triggerbaum, schickt der Kasten kein Ereignis. Tabelle und Rumpf bleiben gemäß der Entscheidung vom 2026-08-12. Alle Level mit API[480] (S22_GS, S27_HQ_3, SXX_SHIP_MAIN_F2/F3) laden einen Baum, das Ereignis kommt also in keinem mehr vor.
+- **Gemessen** (Zufallstasten): Kamera 14 fern vom Kistenraum: Saat 2 und 3 alt je 1, neu 0. S22_GS: Kamera 14 innen kommt alt wie neu aus dem Baum.
+- **Weiter nach dem Tod** im selben Level: zwei Läufe, Kameras 11 und 25 danach richtig, err=0.
+- **Regression** 11, 12, 15, 27, Disc 2/75: err=0. Sonde `HH_ZONE_MAP` (`x0:x1:z0:z1:y:schritt[:becken]`).

@@ -610,3 +610,7 @@ Genickgriff aus dem Zielen (2028): vom Nutzer als besser bestätigt (2026-12-30)
 ## Rolltreppe in der Mall (todo (2051)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 Jack soll nicht mehr im Handlauf stecken bleiben. Test: `HH_CONDFLAG=96:32 ./headhunter --ahf-index 22`, auf der Rolltreppe laufen und rollen.
+
+## Kamera vor dem Lampenraum, HQ F3 (todo (2052)) -- offen
+
+`./headhunter --ahf-index 15`: aus dem Raum mit der Hängelampe in den Flur laufen, auch nach einem Tod mit „Weiter“. Die Kamera soll bei Jack bleiben.

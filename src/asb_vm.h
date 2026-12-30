@@ -148,6 +148,7 @@ int           asb_get_audio_listener_override(float *pos, float *fwd, float *up)
 /* Ambience-zone .ACT BSP-tree grid (loaded by API[226]). Returns -1 if no
  * tree is currently loaded, else the classified leaf value for `pos`. */
 int           asb_ambience_zone_classify(const float pos[3]);
+int           asb_ambience_zone_present(void);
 
 /* Per-frame ambience-zone event dispatcher -- classifies `pos` each frame
  * against the same tree and fires ASB event 9 (in-zone, arg=zone id, every

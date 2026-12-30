@@ -566,7 +566,7 @@ HQ (27), leise von hinten an einen Gegner: Der Arm liegt um den Hals, der Gegner
 
 `./headhunter --ahf-index 16`, Greywolf besiegen: Läuft der Film bis zum Ende, auch wenn man A noch drückt? Filme überspringt man jetzt nur noch mit Start (Tastatur: Return oder Escape).
 
-## Kamera nach Greywolfs Film (todo (2027)) -- offen
+## Kamera nach Greywolfs Film (todo (2027)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 `./headhunter --ahf-index 16`: Nach dem Film steht die Kamera sofort hinter Jack an der Dachkante, ohne Fahrt.
 
@@ -578,7 +578,7 @@ Beim Spielen darauf achten: Schiffsbrücke (Disc 2), Zweibergs Kamin, Rechnersch
 
 `./headhunter --ahf-index 30` (auch 73, 74, 76, 77): Das Level muss mit der Kamera hinter Jack beginnen, nicht von der Seite.
 
-## Lebensbalken der Bosse (todo (2037)) -- offen
+## Lebensbalken der Bosse (todo (2037)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 Bei Greywolf (Index 16) oder Adam: Der Balken oben verläuft von Rot nach Orange wie Jacks eigener.
 
@@ -623,6 +623,6 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 
 `env HH_HERO_GOTO=300:2420:850:20080:1.57 ./headhunter --ahf-index 17`: Jack steht nach wenigen Sekunden vor dem Gitter, dann A. In der Szene ohne Pistole, danach wieder mit. Noch einmal A führt in den Wartungsgang.
 
-## Startbefehl Greywolf (Index 16, todo (2027), (2037)) -- offen
+## Startbefehl Greywolf (Index 16, todo (2027), (2037)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 `env HH_ENEMY_HURT_AT=1500:0:40:0 ./headhunter --ahf-index 16`: Szene 18 s, dann Kampf mit vollem Balken; ab Bild 1500 (rund 50 s bei 30 Bildern/s) hat Greywolf nur noch 40 von 300 Leben. Zu prüfen: Verlauf des Balkens, nach dem Film Kamera sofort hinter Jack an der Dachkante.

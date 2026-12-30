@@ -82695,3 +82695,4 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Regression:** Zufallstasten mit Treffern in 15, 20, 22, 27, 29; 11, 12, 17, 18, 30, 49: err=0.
 - **(2054) vom Nutzer bestätigt (2026-12-30):** Die Gegner rollen richtig.
 - **(2044) vom Nutzer bestätigt (2026-12-30):** Lüftungsgitter in der Mall: in der Szene ohne Pistole, danach wieder mit.
+- **(2027) und (2037) vom Nutzer bestätigt (2026-12-30):** Kamera nach Greywolfs Film und Farbverlauf des Boss-Balkens.

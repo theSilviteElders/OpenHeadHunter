@@ -607,6 +607,6 @@ Beim Treppensteigen wechselt die Radarkarte jetzt nach der Hüfthöhe, also etwa
 
 Genickgriff aus dem Zielen (2028): vom Nutzer als besser bestätigt (2026-12-30). Bestätigt in 27: Kamera mit X in der Aufzugnische, Gegner im Türrahmen daneben, Tempo beim Rückwärtslaufen mit X.
 
-## Rolltreppe in der Mall (todo (2051)) -- offen
+## Rolltreppe in der Mall (todo (2051)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 Jack soll nicht mehr im Handlauf stecken bleiben. Test: `HH_CONDFLAG=96:32 ./headhunter --ahf-index 22`, auf der Rolltreppe laufen und rollen.

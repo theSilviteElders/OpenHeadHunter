@@ -82657,3 +82657,4 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Sonden:** `HH_WALK_MAP`, `HH_STUCK_SCAN` (`x0:x1:z0:z1:y:schritt`).
 - **Regression** 11, 13, 15, 27, 49: err=0.
 - (2045)/(2046) Rauch und Text nach der Kamerafahrt in der Mall **vom Nutzer bestätigt (2026-12-30)**.
+- **(2051) vom Nutzer bestätigt (2026-12-30):** Jack hängt nicht mehr.

@@ -82461,3 +82461,11 @@ Regression 11/15/27: err=0.
 - **Port vorher:** Nur das rufende Skript wartete. Jack folgte dem Pad, Gegner, andere Skripte und Uhren liefen weiter, der Regen war unter dem Film zu hören.
 - **Gebaut:** `level_scene_tick()` macht unter einem Film nur den Filmtakt; `pos_audio_film()` hält Schleifen an und beendet Einzelklänge. `HH_FMV_WORLD_RUNS=1` = alt.
 - **Gemessen** (Index 16, Stick vorwärts gehalten): alt läuft Jack unter dem Film von x ≈ -8860 bis -10372, neu keine einzige Weltzeile zwischen Filmstart und Ende. Filmlevel 49, 50, 55, 70: gleiche Filme und gleiche Folgelevel wie alt (nur 50 wechselte in den 13 s Laufzeit). Film 34 läuft bis zum eigenen Ende. Regression 11/15/27: err=0.
+
+### Nachtrag zu (2025), Punkt 1: die übrigen Stellen angesehen (alt gegen neu)
+
+- **Schiffsbrücke** (SHIP_MAIN_F4, Disc 2): alt weiße Flächen statt Instrumententafeln, falsche Texturen an Bildschirmen und Fensterrahmen; neu alles da.
+- **Zweibergs Büro:** alt weißer Kaminrost und braune Kaminwand; neu Marmorkamin mit Rost.
+- **Bank:** alt schwarze Fläche mit Lichtpunkten; neu Rechnerschrank mit Glas und Rahmen. **Musikladen:** Tastatur mit Tasten statt schwarzer Platte.
+- Ohne sichtbaren Unterschied in meinem Bildausschnitt: Labor-Korridor, Funkwand des Schiffs, Laborkeller (zu dunkel), Labor-Aufzug (Kamera stand falsch).
+- Nicht angesehen: Strandwasser (BEACHAREA), Hafen bei Nacht, HQ_3-Fenster, Automat im Tankstellenladen.

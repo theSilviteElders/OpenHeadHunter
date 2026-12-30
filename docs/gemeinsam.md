@@ -567,3 +567,7 @@ HQ (27), leise von hinten an einen Gegner: Der Arm liegt um den Hals, der Gegner
 ## Kamera nach Greywolfs Film (todo (2027)) -- offen
 
 `./headhunter --ahf-index 16`: Nach dem Film steht die Kamera sofort hinter Jack an der Dachkante, ohne Fahrt.
+
+## Texturen an 35 weiteren Stellen (todo (2025), Nachtrag) -- offen
+
+Beim Spielen darauf achten: Schiffsbrücke (Disc 2), Zweibergs Kamin, Rechnerschrank in der Bank, Strandwasser, Automat im Tankstellenladen. Sie waren vorher weiß, schwarz oder falsch.

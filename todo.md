@@ -82750,3 +82750,13 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Reichweite:** `VR_DOOR_LIGHT` und `VR_DOOR_LIGHT_90` sind die einzigen Türmodelle mit Licht und Texturanimation.
 - **Gemessen:** B-4 beim Start rot wie im Video; alle vier Gegner getötet: Tür und Licht grün.
 - Regression 11/15/27/48: err=0.
+
+## (2060) Lizenzen A/AAA und Levelanfänge Disc 2 gegen das Spielvideo
+
+- **Verglichen:** A-1 bis A-4, AAA-1 bis AAA-4 (Index 33 bis 40) und 16 Levelanfänge von Disc 2 (59 bis 62, 64 bis 67, 69 bis 72, 75, 76, 78, 80), jeweils ein frühes Bild. Keine Abweichung außer dem nächsten Punkt.
+- **OFFEN, `SXX_SHIP_CARGO` (Index 72, Video 12737 s):** Im Original schwenkt die Kamera nach dem Einblenden etwa 0,6 s lang in die Stellung von Platz 11, im Port steht sie sofort dort.
+  - Die übrigen sechs geprüften Anfänge schneiden auch im Original hart; das gewöhnliche Aktivieren (`FUN_8c032a72`) setzt Auge und Drehung.
+  - `FUN_8c032a72` kehrt vorher zurück, wenn `0x8c14884c` den Platz schon trägt; `API[143]` schreibt im Modus 14 nur dieses Wort. Ob das hier geschieht, ist nicht belegt.
+  - Ein Gleiten mit 1,0/0,6 gibt es beim Verlassen der Wandkamera (0x8c036c6a). Stick in vier Richtungen, X und Strg beim Start lösen sie im Port an dieser Stelle nicht aus.
+  - Nichts gebaut. Nächster Schritt: `0x8c14884c`, `0x8c2055d0`, `0x8c2055f8` beim Übergang F1 → Frachtraum in Flycast mitlesen.
+- **Geklärt, Lebensbalken beim Levelstart:** kein Fehler. Er steht bei Rüstung > 0 dauernd und nach jeder HP-Änderung 5 s lang ((1781)); beim Direktstart fehlt diese Vorgeschichte.

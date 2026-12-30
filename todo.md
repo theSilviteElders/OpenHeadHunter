@@ -82730,3 +82730,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Geprüft ohne Änderung:** Das ROM zeichnet `OSD\CounterBack` hinter die Uhren. Das Modell liegt in der XZ-Ebene und ist weder im Original noch im Port zu sehen.
 - **Levelwechsel gegen `FUN_8c094e6c`:** Alle Aufrufe und Nullsetzungen noch einmal mit dem Port verglichen; nach (2056) fehlt keine mehr mit sichtbarer Tabelle.
 - Regression 11/15/27: err=0.
+
+## (2058) Lizenz C-4: an der linken Wand fehlten 28 Lichtstreifen (`HH_INOB_LOW_OLD`)
+
+- **Gefunden** im Spielvideo (2090 s) gegen `LICENCE_C04` (Index 48).
+- **Ursache:** Der `INOB`-Zweig in `asw_loader.c` verlangte noch `inob_size >= 4`, aus der Zeit, als die u16 für eine Länge gehalten wurde. Sie ist die Registernummer der Vorlage (`FUN_8c0bade4` Fall 1, (1619)). Kopien der Objekte 0 bis 3 fielen ohne Meldung weg.
+- **Reichweite:** Alle `.ASW` gezählt: nur `LEILA\VRRANGE08.ASW`, 28 von 47 Kopien (Vorlage 2, `Plane01`). Nur C-4 benutzt sie.
+- **Gemessen:** 47 von 47 Marken bearbeitet, alle mit Modell; Bild wie im Video.
+- **Geprüft ohne Fehler:** Beim Start von C-4 steht die Kamera so dicht an der Wand hinter Jack, dass er unter dem Bildrand liegt. Im Video läuft der Spieler schon während der Einblendung los; mit derselben Eingabe stimmt das Bild.
+- Regression 11/15/27/54: err=0.

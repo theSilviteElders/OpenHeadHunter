@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1595 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -174,16 +174,16 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_ASW_CORNER_ARGB` | `src/asw_loader.c:1128` | (1169) The strip corners' colours by their own ARGB index, as the ROM reads them (FUN_8c0b935c) -- not the ARGB entries laid onto the vertices in file order, which put Stern Mansion's baked wall light on the wrong cor… |
 | `HH_ASW_FILT_OLD` | `src/asw_loader.c:160` | (1193) FILT carries a nested mode FourCC, BILI or NONE (FUN_8c0b8e80 strcmp's exactly those two) -- the per-surface texture filter, the same field the AOB reader fills (aob_loader.c). This reader consumed the tag but … |
 | `HH_ASW_GAP` | `src/asw_loader.c:4133` | (395) Verschluckt dieser Aufruf Marken? Alles zwischen `offset` und `after` hat der Hauptlauf nie gesehen. Zaehlen, was dort an OBJS/OBJE steht -- und beim ersten Fall auch, WORAUF der Vorwaertsscan am Anfang von pars… |
-| `HH_ASW_GRIND` | `src/asw_loader.c:4866` | (395) Wo faengt ein Blindlauf an? Aufeinanderfolgende `default`-Treffer bilden eine Strecke, auf der die Schleife in 4-Byte-Schritten ueber Nutzdaten laeuft und jede Marke verfehlt, die nicht zufaellig auf ihrem Raste… |
+| `HH_ASW_GRIND` | `src/asw_loader.c:4870` | (395) Wo faengt ein Blindlauf an? Aufeinanderfolgende `default`-Treffer bilden eine Strecke, auf der die Schleife in 4-Byte-Schritten ueber Nutzdaten laeuft und jede Marke verfehlt, die nicht zufaellig auf ihrem Raste… |
 | `HH_ASW_INMA_DBG` | `src/asw_loader.c:4489`, `src/asw_loader.c:4531` | Welche Marke hat den Unterschilder-Lauf gestoppt? |
 | `HH_ASW_INMA_GEO` | `src/asw_loader.c:4510` | (425) `INMA`-Saetze tragen ihre Geometrie SELBST -- gemessen ueber drei Level: 4 von 4, 7 von 7, 203 von 203 haben hinter dem `MATR` ein `SURF` und ein `POIN`, waehrend `INOB` in 0 von 12, 0 von 33, 0 von 1302 eines h… |
 | `HH_ASW_INOB` | `src/asw_loader.c:4622` | (395) `inob_size` ist KEINE Bytezahl. ROM-Beleg: `FUN_8c0bade4` Fall 1 (INOB ist Eintrag 1 der 27er-Tabelle bei 0x8c13d8c4) liest genau `fread(dst, 2, 1, f)`, setzt zwei Flaggen und laeuft in DERSELBEN Tag-Schleife we… |
 | `HH_ASW_LMAP` | `src/asw_loader.c:551` | HH_ASW_LMAP=0 stellt die alte, geratene Laenge wieder her -- die Kontrollseite der Messung in (395). |
 | `HH_ASW_LODFILE` | `src/asw_loader.c:3742` |  |
-| `HH_ASW_LODGRP` | `src/asw_loader.c:5316`, `src/asw_loader.c:5351` | (417) Woher kommt die Verschiebung um eins? Die ersten Registereintraege ausdrucken -- steht ganz vorn einer, den der DC nicht anlegt? |
+| `HH_ASW_LODGRP` | `src/asw_loader.c:5320`, `src/asw_loader.c:5355` | (417) Woher kommt die Verschiebung um eins? Die ersten Registereintraege ausdrucken -- steht ganz vorn einer, den der DC nicht anlegt? |
 | `HH_ASW_LODNAME` | `src/asw_loader.c:2245` |  |
-| `HH_ASW_LODO` | `src/asw_loader.c:5231` | (409) Anwenden ist **standardmaessig aus**, und das ist kein Zoegern, sondern eine Notwendigkeit: das Teilen setzt voraus, dass `objman_clear()`/`objman_remove()` das `model_shared`-Bit pruefen, und diese beiden Stell… |
-| `HH_ASW_LODO_NAMES` | `src/asw_loader.c:5240` |  |
+| `HH_ASW_LODO` | `src/asw_loader.c:5235` | (409) Anwenden ist **standardmaessig aus**, und das ist kein Zoegern, sondern eine Notwendigkeit: das Teilen setzt voraus, dass `objman_clear()`/`objman_remove()` das `model_shared`-Bit pruefen, und diese beiden Stell… |
+| `HH_ASW_LODO_NAMES` | `src/asw_loader.c:5244` |  |
 | `HH_ASW_NAME_KEEP` | `src/game_main.c:4751` | (1920) |
 | `HH_ASW_NOMATR` | `src/asw_loader.c:757` | `HH_ASW_NOMATR=1`: die MATR-Drehung NICHT anwenden. Grund zum Messen: der DC-Zeichenpfad (FUN_8c0c3b34 -> FUN_8c0cb494 -> FUN_8c0c3fa4) enthaelt **null** `ftrv` und **null** `frchg`, waehrend die SDK-Schicht 33 bzw. 3… |
 | `HH_ASW_STALE_OLD` | `src/asb_api.c:5868` | (1407) Die Meldegrenze galt frueher fuer den ganzen Rumpf: ab dem neunten Aufruf einer Sitzung lud API[56] gar nichts mehr. Jetzt begrenzt sie nur die Meldungen ueber "schon geladen"/"nicht da". static int logged = 0;… |
@@ -199,14 +199,14 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_AVOID` | `src/asb_api.c:14771` |  |
 | `HH_AVT_SHADE` | `src/avt_loader.c:146` | ------------------------------------------------------------------ static AvtFile g_level; static int     g_level_on; void avt_level_set(AvtFile *f) { if (g_level_on) avt_free(&g_level); g_level_on = 0; if (f && f->pl… |
 | `HH_AVT_TEST` | `src/avt_loader.c:211` |  |
-| `HH_BACKDROP_8000` | `src/asw_loader.c:5864` | (1998) |
-| `HH_BACKDROP_ARGB_OLD` | `src/asw_loader.c:5954` | Same depth discipline as the gradient: at the far plane, depth test on, depth writes off, so nothing already drawn is overpainted. |
-| `HH_BACKDROP_DIR_OLD` | `src/asw_loader.c:5917` | (1422) seit der Entspiegelung (661) lief das Panorama GEGEN die Welt: 10 Grad Drehung schoben die Palme 70 px nach rechts, die Haeuser im Panorama 100 px nach links.  HH_BACKDROP_DIR_OLD=1 = alt. |
-| `HH_BACKDROP_HALF_OLD` | `src/asw_loader.c:5924` | (1998) cam+0x94 is atan2(x, z), and the offset ppr * (2pi - that); with the yaw taken here from -z that is pi + yaw.  Two savestates: strip at 2890 for cam+0x94 = 1.5532, at 3173 for 1.0898, both to the pixel. (1422) … |
+| `HH_BACKDROP_8000` | `src/asw_loader.c:5868` | (1998) |
+| `HH_BACKDROP_ARGB_OLD` | `src/asw_loader.c:5958` | Same depth discipline as the gradient: at the far plane, depth test on, depth writes off, so nothing already drawn is overpainted. |
+| `HH_BACKDROP_DIR_OLD` | `src/asw_loader.c:5921` | (1422) seit der Entspiegelung (661) lief das Panorama GEGEN die Welt: 10 Grad Drehung schoben die Palme 70 px nach rechts, die Haeuser im Panorama 100 px nach links.  HH_BACKDROP_DIR_OLD=1 = alt. |
+| `HH_BACKDROP_HALF_OLD` | `src/asw_loader.c:5928` | (1998) cam+0x94 is atan2(x, z), and the offset ppr * (2pi - that); with the yaw taken here from -z that is pi + yaw.  Two savestates: strip at 2890 for cam+0x94 = 1.5532, at 3173 for 1.0898, both to the pixel. (1422) … |
 | `HH_BACKDROP_KEEP` | `src/game_main.c:4750` | (1916) API[57]'s sky stood behind the menus after a level |
-| `HH_BACKDROP_LATE` | `src/asw_loader.c:6185` | (1449) The sky, from the renderer's pre-translucent hook: after the opaque lists (so it only fills what nothing opaque claimed), before the translucent ones (so they blend over it instead of being painted over). |
-| `HH_BACKDROP_STRETCH` | `src/asw_loader.c:5713` | Draw the level's sky gradient from the loaded Backdrop's BCOL colours. `.abd` files carry a `BCOL` block of plain RGB float triples described as sky-gradient colours (format closed and verified 41/41 byte-exact, see A… |
-| `HH_BACKDROP_TRACE` | `src/asw_loader.c:5928` | (1998) cam+0x94 is atan2(x, z), and the offset ppr * (2pi - that); with the yaw taken here from -z that is pi + yaw.  Two savestates: strip at 2890 for cam+0x94 = 1.5532, at 3173 for 1.0898, both to the pixel. (1422) … |
+| `HH_BACKDROP_LATE` | `src/asw_loader.c:6189` | (1449) The sky, from the renderer's pre-translucent hook: after the opaque lists (so it only fills what nothing opaque claimed), before the translucent ones (so they blend over it instead of being painted over). |
+| `HH_BACKDROP_STRETCH` | `src/asw_loader.c:5717` | Draw the level's sky gradient from the loaded Backdrop's BCOL colours. `.abd` files carry a `BCOL` block of plain RGB float triples described as sky-gradient colours (format closed and verified 41/41 byte-exact, see A… |
+| `HH_BACKDROP_TRACE` | `src/asw_loader.c:5932` | (1998) cam+0x94 is atan2(x, z), and the offset ppr * (2pi - that); with the yaw taken here from -z that is pi + yaw.  Two savestates: strip at 2890 for cam+0x94 = 1.5532, at 3173 for 1.0898, both to the pixel. (1422) … |
 | `HH_BACK_RUN_OLD` | `src/game_main.c:3155` | (2049) HH_BACK_RUN_OLD=1 = alt: X held and the stick back, he RAN backwards |
 | `HH_BANKHACK_2D` | `src/bankhack_ui.c:270` |  |
 | `HH_BANKHACK_AUTO` | `src/bankhack_ui.c:145` |  |
@@ -320,9 +320,9 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_BOSS_RESET_OLD` | `src/asb_api.c:35867` | (1898) The bosses' own fields.  FUN_8c056dd8 zeroes ai+0xb0/+0xbc (Adam2's raised arm) and rebuilds the goal.  No visible fault was found with them kept (the goal-0 ticks after the reset cleared the gait and the beam)… |
 | `HH_BOSS_STEP_OLD` | `src/asb_api.c:12348` | (1853) the bosses the same way, .AAD rows 1 (walk) and 6 (run), no weapon walk: Greywolf 174 / 240 (0x8c06a89c, 0x8c06ac1c), Ramirez 108 / 204 (0x8c06d708, 0x8c06d7f4), Adam2 92.8 (0x8c05f8c0).  HH_BOSS_RATE=0 = alt (… |
 | `HH_BRIEFING_OLD` | `src/vr_menu.c:214` | (2056) API[230] = FUN_8c095274 opens AHFDATA\HighPoly.ahf after every level load, VRMENU.ASB before API[529](5,1): VRMENU.AHF has the briefings in English only, the other languages lie there. HH_BRIEFING_OLD=1 = Engli… |
-| `HH_BSPGCOL_TEST` | `src/asw_loader.c:6119` | `HH_BSPGCOL_TEST=1` -- belegt, dass der Cache dieselben Farben liefert wie die Rechnung je Bild. Ein Cache, der schneller ist und anders aussieht, ist keine Beschleunigung, sondern ein Bug mit guter Messung. |
+| `HH_BSPGCOL_TEST` | `src/asw_loader.c:6123` | `HH_BSPGCOL_TEST=1` -- belegt, dass der Cache dieselben Farben liefert wie die Rechnung je Bild. Ein Cache, der schneller ist und anders aussieht, ist keine Beschleunigung, sondern ein Bug mit guter Messung. |
 | `HH_BSPG_DUMP` | `src/asw_loader.c:4284` | BSPG: collision polygon array (FUN_8c0bbaa0). u16 poly_count, then per-polygon: object/shadow/dynamic ref lists, sub-polygons with XYZ vertex data (3×f32 per vertex). bspg_parse() returns the exact byte count consumed… |
-| `HH_BSPG_SOLID` | `src/asw_loader.c:6212` | (1140) The DC never draws its collision mesh.  This solid grey pass dates from before the port drew the real level geometry (1f7062d); since then it sits under the visual mesh -- and where a collision hull is a coarse… |
+| `HH_BSPG_SOLID` | `src/asw_loader.c:6216` | (1140) The DC never draws its collision mesh.  This solid grey pass dates from before the port drew the real level geometry (1f7062d); since then it sits under the visual mesh -- and where a collision hull is a coarse… |
 | `HH_BWGT` | `src/aob_loader.c:3911` |  |
 | `HH_BWGT_TRACE` | `src/aob_loader.c:3932` | (1234) one line per model: entries, weight sums, shift |
 | `HH_CALL_API` | `src/game_main.c:2405` | HH_CALL_API=<n> ruft EINEN Handler direkt auf. Kein erfundener Aufrufort: manche APIs haben ihre einzige Aufrufstelle in `HEADHUNTER.ASB`, dem Bootskript, das dieser Port nie laedt (todo.md 493) -- und ein Handler, de… |
@@ -392,8 +392,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_CLIP_TICKS30` | `src/asb_api.c:14955` | (1948) in TICKS of the running video mode (30 or 25 a second): the clip lasts its real time at 50 Hz too (live: the throttled man 89 ticks of 1/25 s for 104 frames).  HH_CLIP_TICKS30=1 = alt. |
 | `HH_CLOSE_ENEMY_OLD` | `src/hero_aim_pose.c:148` | (1831) FUN_8c10ee2c's head, 0x8c10eec6..0x8c10efee: 90 ahead of his hip a body with a 0x1000 hull (_dec mode 2, then the moving ones).  Is it an ordinary enemy (FUN_8c05b92a, ai+0x28 == 0), ctx+0x29c = him and the fla… |
 | `HH_COLA_ANIM` | `src/asw_loader.c:2655` | (1357) COLA ueber die ZEIT -- FUN_8c113f14, aus den Statikobjekt- zeichnern FUN_8c0c3fa4/FUN_8c0c503c/FUN_8c0c57ec je Bild gerufen (0x8c113f14..0x8c114600 roh gelesen): t = jetzt - start gebunden (+0xd0) und Ausloeser… |
-| `HH_COLA_NAMES` | `src/asw_loader.c:5005` | Und die uebrigen? Ein Namensverzeichnis, damit "34 von 101" nicht als "der Rest ist unbekannt" stehenbleibt. |
-| `HH_COLA_SELFTEST` | `src/asw_loader.c:4919` | (398) Selbsttest der Farbbank: HH_COLA_SELFTEST=<stufe> wendet die Zeile an und druckt WERTE -- die Farbe vorher, die erwartete Farbe aus der Bank und die Farbe nachher. Drei Zahlen, die sich widersprechen koennen; ei… |
+| `HH_COLA_NAMES` | `src/asw_loader.c:5009` | Und die uebrigen? Ein Namensverzeichnis, damit "34 von 101" nicht als "der Rest ist unbekannt" stehenbleibt. |
+| `HH_COLA_SELFTEST` | `src/asw_loader.c:4923` | (398) Selbsttest der Farbbank: HH_COLA_SELFTEST=<stufe> wendet die Zeile an und druckt WERTE -- die Farbe vorher, die erwartete Farbe aus der Bank und die Farbe nachher. Drei Zahlen, die sich widersprechen koennen; ei… |
 | `HH_COLA_TRACE` | `src/asb_api.c:28224`, `src/asb_api.c:28251`, `src/asb_api.c:28968` … | DC: pops 1 float, forwards it to FUN_8c113154 — one of 2 near- identical ~900-line siblings (with API[407] below) that iterate every active object re-blending each vertex's packed ARGB color toward a target, reading a… |
 | `HH_CONDFLAG` | `src/asb_api.c:3286` | The DC array is 194 records. 256 is kept deliberately: the ROM primitives bounds-check nothing, so a bank above 193 would run off the end there, while this port would reject it -- neither is "correct", and the corpus … |
 | `HH_CONDFLAG_CLEAR` | `src/asb_api.c:3295` | (1299) HH_CONDFLAG_CLEAR="bank:bit" gilt als geloescht, z. B. "189:1": die Flagge (0xbd,1), die im Spiel erst VRMENU.ASB loescht und die ein Direktstart in ein Lizenzlevel deshalb gesetzt laesst |
@@ -794,8 +794,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_HERO_WIGGLE` | `src/hero_aim_pose.c:241` | (1119) THE HERO'S WIGGLE.  FUN_8c10fc30 0x8c10fef2..0x8c1101ce builds, over slots 0..14, the WIGGLE pose of the weapon row (+24, table 0x8c15213c) with pose_wiggle's formula: phase ctx+0x110 (= ctx+0x2c + 0.25, 0x8c10… |
 | `HH_HERO_WIGGLE_TRACE` | `src/hero_aim_pose.c:593`, `src/hero_aim_pose.c:693`, `src/hero_aim_pose.c:704` | (1124) THE HERO'S STACK AS THE ROM BUILDS IT (FUN_8c10fc30): L   = WIGGLE -> aim (ctx+0x104) -> RELOAD (fade)     0x8c10fef2..0x8c11046a buf = slerp(pose, L, fc * max(1 - wall, reload, fire))     0x8c110552 buf = 15 %… |
 | `HH_HGT_ABS` | `src/object.c:537` | (1200) Cutscene clips carry HGT_ as an ABSOLUTE world height: CUTY_JACK_1 (Angelas_CutY) has 640.5 = villa floor 542 + hip 98.5, and the hip went to 542 + 640.5 = 1182 -- Jack floated 540 units up.  The DC hangs the r… |
-| `HH_HIDE_OBJ` | `src/asw_loader.c:5537` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
-| `HH_HIDE_OBJ_DUMP` | `src/asw_loader.c:5541` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
+| `HH_HIDE_OBJ` | `src/asw_loader.c:5541` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
+| `HH_HIDE_OBJ_DUMP` | `src/asw_loader.c:5545` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
 | `HH_HIP_OLD` | `src/object.c:2119` | Was `-atan2f(dx, dz)` -- a third, mutually inconsistent spelling of the same facing formula (the other two sites had it unnegated). See obj_yaw_for_direction() in object.h. |
 | `HH_HIT_ABORT_OLD` | `src/hero_hit.c:242` |  |
 | `HH_HIT_ACTION_OLD` | `src/hero_hit.c:301` | (1929) PORT RULE.  On the DC the hit takes hero state 6/7 over (0x8c10ec92), but that state alone gives back the controls it took (FUN_8c08e704(0) at 0x8c10b110) and answers the script: cut off, both would be missing.… |
@@ -839,8 +839,9 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_IMPACT_TRACE` | `src/impact_fx.c:83`, `src/projectile.c:680`, `src/projectile.c:703` … | (1100) the world sounds' locks (G_8c151dc4/dc8/dcc/dd0/dd4) are re-armed only for a shot WITHOUT a shooter (+0x24 == 0, 0x8c0d894a, 0x8c0d8a4e, 0x8c0d8acc, 0x8c0d8b06, 0x8c0d8bcc): an enemy's bullet checks them but le… |
 | `HH_INDICATOR_TEST` | `src/indicator.c:171` | HH_INDICATOR_TEST=<frame>: drive the pool from outside and print what every slot holds, frame by frame. Values, not a verdict -- the alpha ramp, the slot allocation, the pool-full refusal and the release-on-fade-out a… |
 | `HH_IND_TEXT_OLD` | `src/indicator.c:303` | (1911) 0x8c081db2: FUN_8c0e9168 CENTRES the line on x - 2, y + 15. It was drawn from x to the right, 13 units too low. HH_IND_TEXT_OLD=1 = alt. |
-| `HH_INOB_REF` | `src/asw_loader.c:5142` | Einen BUNTEN Platz suchen. Der erste beste ist in diesen Leveln oft reines Grau (ff929292), und dort ist `x > m` nie wahr -- der Test liefe dann nur durch einen der beiden Zweige und saehe einen Fehler im anderen nich… |
-| `HH_INOB_REF_TRACE` | `src/asw_loader.c:5168`, `src/asw_loader.c:5169` | (1619) wohin zeigt die u16 hinter INOB? |
+| `HH_INOB_LOW_OLD` | `src/asw_loader.c:4632` | (2058) `>= 4` came from reading the u16 as a byte count.  It is the template's register index (1619), so every instance of objects 0..3 was dropped -- VRRANGE08's whole left wall of light strips. HH_INOB_LOW_OLD=1 = alt. |
+| `HH_INOB_REF` | `src/asw_loader.c:5146` | Einen BUNTEN Platz suchen. Der erste beste ist in diesen Leveln oft reines Grau (ff929292), und dort ist `x > m` nie wahr -- der Test liefe dann nur durch einen der beiden Zweige und saehe einen Fehler im anderen nich… |
+| `HH_INOB_REF_TRACE` | `src/asw_loader.c:5172`, `src/asw_loader.c:5173` | (1619) wohin zeigt die u16 hinter INOB? |
 | `HH_INSTALL` | `src/vfs.c:298` |  |
 | `HH_INSTALL_DIR` | `src/vfs.c:300` |  |
 | `HH_INTEN_DUMP` | `src/object.c:1654` | The level's real LGTS lights, via the ROM's own shading model -- see lighting.h. This is the path the GAME uses, so it must stay in sync with aob_loader.c's two draw sites. Rotation indices match aob_xform_point's exa… |
@@ -890,7 +891,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_LIGHT_ANIM` | `src/light_anim.c:40` | light_anim.c -- (1750) animated lights, see light_anim.h. FUN_8c05617c (0x8c05617c..0x8c056570) is the twin of the COLA evaluator FUN_8c113f14 (asw_loader.c, (1357)) with one float instead of a colour row, and with a … |
 | `HH_LIGHT_ANIM_TRACE` | `src/grenade_pool.c:147`, `src/light_anim.c:162`, `src/light_anim.c:191` … | FUN_8c0775dc. static void explode(int i) { GrenadeSlot *sl = &s_slots[i]; if (sl->exploded) return; sl->exploded = 1; if (sl->age < 1.0f) sl->age = getenv("HH_GRENADE_FUSE1") ? 1.0f : 2.0f;   /* +0x08 = fps (API[532] … |
 | `HH_LIGHT_CELL_OLD` | `src/lighting.c:453` | (1191) FUN_8c0c7216 0x8c0c7510..0x8c0c756a: every light is attenuated ONCE per object, at the object's origin (obj[0x22c] +0x14/+0x24/+0x34 = the translation of the matrix at obj+8), and the kernel then uses that one … |
-| `HH_LIGHT_DUMP` | `src/asw_loader.c:5641` | (1155) both colours of every light |
+| `HH_LIGHT_DUMP` | `src/asw_loader.c:5645` | (1155) both colours of every light |
 | `HH_LIGHT_NODE` | `src/asb_api.c:32267` | (1226) FUN_8c055c38: pos (x) owner+0x184 + NODE*48 -- the light rides its bone SLOT, not just the object. HH_LIGHT_NODE=0 = object matrix only. |
 | `HH_LIGHT_NO_ROT` | `src/asb_api.c:32257` | (883) mit Drehung und Skala des Besitzers, wie seine Vertices |
 | `HH_LIGHT_NO_SAT` | `src/lighting.c:750` | (1185) FUN_8c01047c stores the maximum unclamped (fmov fr4,@r4 at 0x8c0104d2), and FUN_8c010744 hands it to the TA as the vertex's Base Intensity (float, intensity colour type). The TA saturates that float to 0..1 whe… |
@@ -1006,11 +1007,11 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_OBJ_DUMP_NODES` | `src/hero_fuzz.c:337` | node names and drawn place, to match the DC's objects |
 | `HH_OBJ_EVENT` | `src/game_main.c:4344` | (880) HH_OBJ_EVENT="<namensteil>:<ereignis>[:arg0[:arg1]]" -- dieselbe Sonde fuer OBJEKTskripte (DSO_*): einmal nach 60 Bildern an jedes Objekt, dessen Name den Teil enthaelt (Gross/Klein egal), ueber asb_broadcast_ev… |
 | `HH_OBJ_EVENT_AT` | `src/game_main.c:4346` | (880) HH_OBJ_EVENT="<namensteil>:<ereignis>[:arg0[:arg1]]" -- dieselbe Sonde fuer OBJEKTskripte (DSO_*): einmal nach 60 Bildern an jedes Objekt, dessen Name den Teil enthaelt (Gross/Klein egal), ueber asb_broadcast_ev… |
-| `HH_OBJ_FIND` | `src/asw_loader.c:5510` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
-| `HH_OBJ_FIND_SURF` | `src/asw_loader.c:5523`, `src/asw_loader.c:5527` |  |
+| `HH_OBJ_FIND` | `src/asw_loader.c:5514` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
+| `HH_OBJ_FIND_SURF` | `src/asw_loader.c:5527`, `src/asw_loader.c:5531` |  |
 | `HH_OBJ_FLAGS_OLD` | `src/objectives.c:112` | (1810) the bank half of FUN_8c083658/FUN_8c083772: every write to the table also goes to flag bank 0xc0, which is what saves, checkpoints and level changes carry.  HH_OBJ_FLAGS_OLD=1 = the table alone. |
-| `HH_OBJ_GEOM_DUMP` | `src/asw_loader.c:5564` | (1449) Ecken + Streifen in eine Datei |
-| `HH_OBJ_NEAR` | `src/asw_loader.c:5595` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
+| `HH_OBJ_GEOM_DUMP` | `src/asw_loader.c:5568` | (1449) Ecken + Streifen in eine Datei |
+| `HH_OBJ_NEAR` | `src/asw_loader.c:5599` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
 | `HH_OBJ_POS_EVERY` | `src/game_main.c:4087` | (1628) Verkehr VOR der Knotenrechnung: traffic_tick lief in asb_manager_execute_all, also NACH objman_update_all -- gezeichnet wurde jedes Verkehrsauto an seiner Lage des VORIGEN Bildes (26..45 Einheiten hinter pos), … |
 | `HH_OBJ_TRACE` | `src/objectives.c:393` |  |
 | `HH_OBJ_TRAIL_OLD` | `src/objectives.c:368` | (1344) genau n Zeilen je Eintrag, wie FUN_8c0861b0 sie bekommt (FUN_8c086326: Anzahl `\n` + 1) -- auch die leere hinter dem letzten `\n`. Die alte Schleife endete am Stringende, zeichnete also eine Zeile weniger als g… |
@@ -1246,7 +1247,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_RICOCHET` | `src/projectile.c:886` | (1087) THE RICOCHET, 0x8c0d88ae..0x8c0d8a0c: row byte 3 == 0, material 2 or 7, a grazing hit (\|dir . n\| < 0.2, 0x8c0d88ce), not ricocheted yet (+0x36, here: no bounce yet) and outside VR (flag 0xbd/1): the ricochet … |
 | `HH_RICOCHET_AT` | `src/projectile.c:1227` | B: the renderer's node world matrix (current for non-static objects) if (ni >= 0 && ni < m->node_count) bone_point(m->nodes[ni].world_matrix, m->hull_verts[vi], w1); else memcpy(w1, w0, sizeof w1); for (int k = 0; k <… |
 | `HH_RICOCHET_TEST` | `src/projectile.c:1212` | B: the renderer's node world matrix (current for non-static objects) if (ni >= 0 && ni < m->node_count) bone_point(m->nodes[ni].world_matrix, m->hull_verts[vi], w1); else memcpy(w1, w0, sizeof w1); for (int k = 0; k <… |
-| `HH_ROAS_DUMP` | `src/asw_loader.c:4716` | ROAS: one road-node record (FUN_8c0ba8d8), ground-truthed 2026-07-20 via manual SH4 register-argument tracing (no Capstone available) -- see asw_loader.h's RoasNode comment for the full byte layout and todo.md's road-… |
+| `HH_ROAS_DUMP` | `src/asw_loader.c:4720` | ROAS: one road-node record (FUN_8c0ba8d8), ground-truthed 2026-07-20 via manual SH4 register-argument tracing (no Capstone available) -- see asw_loader.h's RoasNode comment for the full byte layout and todo.md's road-… |
 | `HH_ROLL_FADE_OLD` | `src/hero_roll.c:58` | HH_ROLL_SHOT=<prefix>: a picture as the roll starts and as it ends static void roll_shot(const char *tag) { const char *e = getenv("HH_ROLL_SHOT"); if (!e) return; char p[512]; snprintf(p, sizeof p, "%s_%s.ppm", e, ta… |
 | `HH_ROLL_NEUTRAL_OLD` | `src/hero_roll.c:218` | (1871) |
 | `HH_ROLL_SHOT` | `src/hero_roll.c:28`, `src/hero_roll.c:139` | HH_ROLL_SHOT=<prefix>: a picture as the roll starts and as it ends |
@@ -1276,7 +1277,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_RZ_FBO_ONLY` | `sdk/impl/kamui2.c:795` | SONDE: FBO mit Float-Tiefe, alte Konvention -- trennt FBO- von Z-Wirkung |
 | `HH_SAFE_PUZZLE` | `src/safe_puzzle.c:42` | (1746) safe_puzzle.c -- see safe_puzzle.h. #include <math.h> #include <stdio.h> #include <stdlib.h> #include <string.h> #include <SDL2/SDL.h> #include "safe_puzzle.h" #include "asb_vm.h" #include "asb_level.h" #includ… |
 | `HH_SAFE_PUZZLE_AUTO` | `src/safe_puzzle.c:105` |  |
-| `HH_SAT_SELFTEST` | `src/asw_loader.c:5046` | (413) Selbsttest des Kontrasts. Vier Werte, und zwei davon muessen klemmen: +100 % treibt den hellsten Kanal auf 255 und den dunkelsten auf 0, -100 % zieht alle drei auf den Grauwert zusammen. |
+| `HH_SAT_SELFTEST` | `src/asw_loader.c:5050` | (413) Selbsttest des Kontrasts. Vier Werte, und zwei davon muessen klemmen: +100 % treibt den hellsten Kanal auf 255 und den dunkelsten auf 0, -100 % zieht alle drei auf den Grauwert zusammen. |
 | `HH_SAVE_AT` | `src/game_main.c:3677` | (678) A save from the outside: F5 writes slot 1 (the pause menu's DATA/SAVE page is the DC's way; this is the control), HH_SAVE_AT=<display frame> does the same headless. |
 | `HH_SAVE_AT2` | `src/game_main.c:3682` | (678) A save from the outside: F5 writes slot 1 (the pause menu's DATA/SAVE page is the DC's way; this is the control), HH_SAVE_AT=<display frame> does the same headless. { static int prev_f5 = 0, save_at = -2; if (sa… |
 | `HH_SAVE_DIR` | `src/save_game.c:31` | (796) HH_SAVE_DIR redirects the directory, so a headless test never touches the player's own saves/ |
@@ -1411,7 +1412,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_SUBTITLE_ESTILE` | `src/ui_text.c:683` | (1744) =1: the old font |
 | `HH_SUB_INIT_OLD` | `src/ui_text.c:727` | (1910) S01_04_MOVIE plays L.E.I.L.A.'s lines without any call that hangs the text layer in, and they stayed invisible.  HH_SUB_INIT_OLD=1 = alt. |
 | `HH_SUN_FORCE` | `src/lighting.c:696` | FUN_8c0c7216: a SUN light's scalar comes from the object, not from the attenuation -- see lighting.h.  Applied before the `s <= 0` filter, because that filter is testing the value the ROM would actually have put in th… |
-| `HH_SUN_LEFTOVER_OLD` | `src/asw_loader.c:5625` |  |
+| `HH_SUN_LEFTOVER_OLD` | `src/asw_loader.c:5629` |  |
 | `HH_SUN_OBJ_OLD` | `src/lighting.c:356` |  |
 | `HH_SUN_ONE_OLD` | `src/lighting.c:344` | (1663) EINE Sonne je Objekt.  FUN_8c0c7216 nimmt als Licht 0 immer den eigenen Satz obj+0xf8 -- eine Kopie des gebundenen Satzes *(obj+0x1b0), ohne Bindung Satz 0 der benannten Lichter (FUN_8c09934a, (1654) Nachtrag) … |
 | `HH_SURF_MODE_TRACE` | `src/object.c:1524` | ADDI forces the translucent path even for an opaque texture -- FUN_8c0c3fa4's `tst #16,r0 ; bf` at 0x8c0c4532; see the full three-term condition in aob_loader.c's aob_render_with_matrix(). if (model->surf_additive[si]… |
@@ -1449,7 +1450,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_TITLE_MASK` | `src/title_screen.c:151` | HH_TITLE_MASK=<bits>: show exactly these widgets (W_* order), whatever the state -- the control for a screenshot of one layer. |
 | `HH_TITLE_OPT_TRACE` | `src/title_screen.c:610` | LAB_8c0edd30: rows 0 AUDIO / 1 VIBRATION / 2 SUBTITLE toggle on A or left/right; 3 ADJUST DISPLAY -> 9; 4 LANGUAGE -> 8; 5 INITIALIZE SETTINGS (FUN_8c0f020c: display centre reset, stereo); 6 EXIT -> 6.  B -> 6. if (en… |
 | `HH_TITLE_TEST` | `src/title_screen.c:303` | HH_TITLE_TEST="<frame>:<key>,..." -- the pad from the outside, for a headless walk through the states: keys s(tart) a b u(p) d(own) l(eft) r(ight), frames are this screen's own 30-Hz ticks. |
-| `HH_TL_DUMP` | `src/asw_loader.c:4780` | TL2W/TL3W/TL4W: 2/3/4-way junction lane-connectivity records (FUN_8c0ba718 dispatching to FUN_8c0ba5b8 per lane), ground- truthed 2026-07-20 alongside ROAS above. Real per-lane payload is simple and byte-exact: u32 el… |
+| `HH_TL_DUMP` | `src/asw_loader.c:4784` | TL2W/TL3W/TL4W: 2/3/4-way junction lane-connectivity records (FUN_8c0ba718 dispatching to FUN_8c0ba5b8 per lane), ground- truthed 2026-07-20 alongside ROAS above. Real per-lane payload is simple and byte-exact: u32 el… |
 | `HH_TRACER` | `src/tracer.c:28` |  |
 | `HH_TRACER_TRACE` | `src/tracer.c:49`, `src/tracer.c:94`, `src/tracer.c:137` | tracer.c -- (1317) the bullet tracers, FUN_8c0f17a8..0x8c0f1b1e; see tracer.h for the ROM reading.  Port differences: the step is the head's last displacement (the ROM keeps the spawn velocity, the same thing for a st… |
 | `HH_TRAFFIC_926` | `src/traffic.c:1492`, `src/traffic.c:1873` | (1209) the DC moves +0x38 * 0.9259259 per tick, on the road (0x8c03b69c, FUN_8c0a812a on the heading) and on the junction curve (FUN_8c03ab88's chord target).  HH_TRAFFIC_926=0 = old. |
@@ -1534,7 +1535,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_USE_WHY` | `src/obj_use.c:151` | Ein Kandidat im Sinne von FUN_8c09ddfc: sichtbar, mit Skript und Symbol, und mindestens ein Skript mit Ereignis-6-Handler. Rueckgabe = der Skriptplatz, oder -1. static int candidate_script(const GameObject *o) { {   /… |
 | `HH_UVAN_OFF` | `src/aob_loader.c:1241` |  |
 | `HH_UVAN_TEST` | `src/aob_loader.c:1205` | HH_UVAN_TEST=1: the closed form against a literal transcription of FUN_8c112e14 (pos += 1; at len: pos = 0, and with a play count: plays += 1, if rep <= plays { pos = len - 1; plays -= 1 }). |
-| `HH_VCOL_SELFTEST` | `src/asw_loader.c:5099` |  |
+| `HH_VCOL_SELFTEST` | `src/asw_loader.c:5103` |  |
 | `HH_VEH_HANDLE_OLD` | `src/asb_api.c:7572` | (974) 0x8c023124: FUN_8c0a1914(dir, name) -- dieselbe Registrierung wie API[49] -- und deren Nummer nach 0x8c148938[slot*52]; API[105] gibt genau diese zurueck (>= 95).  Der Port gab slot+1, und diese kleinen Zahlen k… |
 | `HH_VIDEO_TEST` | `src/video_mode.c:41` | DAT_8c14a220 -- der Bildzaehler, aus dem FUN_8c016df8 die Uhr rechnet. static int g_frames; static int g_driven; void  video_clock_advance(void) { g_frames++; g_driven = 1; } unsigned video_frames(void)     { return (… |
 | `HH_VM_0E_OLD` | `src/asb_vm.c:900` | a is pointer, b is integer offset result = av - (uint64_t)(int64_t)(int32_t)(uint32_t)bv; } else { result = (uint64_t)(uint32_t)((int32_t)(uint32_t)av - (int32_t)(uint32_t)bv); } s->stack[s->stack_top++] = result; bre… |
@@ -1580,7 +1581,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 | `HH_WM_ROWVEC` | `src/asw_loader.c:2430` | (1630) An object's world_matrix in the v x M form the bone/node code uses (w = x*m[0] + y*m[4] + z*m[8] + m[3]).  Since (1619) world_matrix holds the MATR transposed for the renderer (rows: w = m[0]x + m[1]y + m[2]z),… |
 | `HH_WOBBLE_TRACE` | `src/object.c:859` | No animation — apply simple idle oscillation as fallback |
 | `HH_WORLD_HUD_ALWAYS` | `src/game_mode_flags.c:123` | (841) FUN_8c04ddb4, the per-frame 2D pass: the world HUD -- indicators FUN_8c081af6, radar FUN_8c0b2758, bike gear FUN_8c030038, gauges FUN_8c07e598/FUN_8c07d2c2, FUN_8c049420, the gadget wheel FUN_8c0ae260, the start… |
-| `HH_WORLD_NORMALS_DUMP` | `src/asw_loader.c:5610` | (1169) which world objects carry normals (= get lit) |
+| `HH_WORLD_NORMALS_DUMP` | `src/asw_loader.c:5614` | (1169) which world objects carry normals (= get lit) |
 | `HH_WORLD_SENSORS` | `src/world_sensors.c:42` | world_sensors.c -- see world_sensors.h. TRIP WIRES.  API[588] (FUN_8c098864) appends a segment; FUN_8c0988c0, once a frame after the object loop (FUN_8c04d830), sends each one through the object query FUN_8c11658c wit… |
 | `HH_WSND_OLD` | `src/positional_audio.c:1344` | (1934) The level's own sounds, WSND, reader FUN_8c0bc45c: entry i of the file is slot i of the pool, and the scripts name it by that number (API[369]/[375]/[379]: the garage's car horn is 91, Leila's door 6 and 7).  "… |
 | `HH_WSND_TRACE` | `src/positional_audio.c:1371` |  |

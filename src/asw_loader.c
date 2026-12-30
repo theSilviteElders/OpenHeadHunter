@@ -4625,7 +4625,11 @@ gbsp_done:
             int inob_bound  = inob_rom ? file_size : inob_end;
             int inob_resume = offset;
 
-            if (inob_size >= 4 && offset + 4 <= inob_bound) {
+            /* (2058) `>= 4` came from reading the u16 as a byte count.  It is the
+             * template's register index (1619), so every instance of objects 0..3
+             * was dropped -- VRRANGE08's whole left wall of light strips.
+             * HH_INOB_LOW_OLD=1 = alt. */
+            if ((inob_size >= 4 || (inob_rom && !getenv("HH_INOB_LOW_OLD"))) && offset + 4 <= inob_bound) {
                 char prop_name[128] = {0};
                 float prop_matr[12] = {1,0,0,0, 0,1,0,0, 0,0,1,0};
                 int got_matr = 0;

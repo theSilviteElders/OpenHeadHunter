@@ -10549,6 +10549,7 @@ typedef struct {
     float aim_up;               /* (1098) aiobj+0xbc, the aim pose 0..1 (velocity +0xc0) */
     RootMotionState clip_rm;    /* (1109) root motion of the non-gait clips */
     int   clip_rm_done;         /* (1118) the clip has wrapped: its path is laid */
+    uint32_t clip_rm_name;      /* (2054) hash of the clip's name: the slot number is reused */
     float yaw_left;             /* (1703) Zielgier - Istgier nach dem Filter (0x8c0fc056) */
     float yaw_cur, yaw_mid;     /* (1114) FUN_8c0fa798's ai+0x74 / ai+0x7c */
     float yaw_pos[2];           /* position at the last filter step (teleport test) */
@@ -12736,13 +12737,58 @@ static void asb_enemy_aim_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObjec
  * the step functions' (1108): for them the state only follows along, so
  * a switch does not jump.  Runs for dead enemies too -- the death fall.
  * HH_ENEMY_CLIP_ROOT=0 = alt. */
+/* (2054) The enemies' rolls and side steps.  Local +x is world (cos, -sin) at
+ * the port's yaw -- the +265 probe side, result 2/4, clip 53 / 39 "LEFT", whose
+ * root goes +x.  The port had that axis the wrong way round, and pushed him 240
+ * there on top of the clip's own root (1109): the left roll slid back over its
+ * own path, the right one (played backwards, its root never applied) went to
+ * the left.  The DC moves him by the clip alone.  HH_ENEMY_ROLL_OLD=1 = alt. */
+static int enemy_roll_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_ENEMY_ROLL_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+static void enemy_side_axis(float yaw, int plus, float d[2])
+{
+    float s = (plus != 0) == !enemy_roll_old() ? 1.0f : -1.0f;
+    d[0] = s * cosf(yaw); d[1] = -s * sinf(yaw);
+}
+static int enemy_clip_root_on(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = getenv("HH_ENEMY_CLIP_ROOT"); on = !(v && v[0] == '0'); }
+    return on;
+}
+/* the push per tick: none when the clip carries him itself */
+static void enemy_roll_push(const GameObject *o, const float dir[2], float dist, int t, float step[2])
+{
+    if (!enemy_roll_old() && enemy_clip_root_on() && o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
+        float r[3];
+        if (root_motion_clip_total(&o->anim->clips[o->anim_clip], r) && fabsf(r[0]) > 10.0f) { step[0] = step[1] = 0.0f; return; }
+    }
+    step[0] = dir[0] * dist / (float)t; step[1] = dir[1] * dist / (float)t;
+}
 static void asb_enemy_clip_root(int i, AsbEnemySpawn *e, GameObject *o)
 {
     static int on = -1;
     if (on < 0) { const char *v = getenv("HH_ENEMY_CLIP_ROOT"); on = !(v && v[0] == '0'); }
     if (!on || !o->anim || o->anim_clip < 0 || o->anim_clip >= o->anim->clip_count) { root_motion_reset(&e->clip_rm); return; }
     const char *n = o->anim->clips[o->anim_clip].name;
-    if (strstr(n, "WALK") || asb_clip_is_run(n) || strstr(n, "STRAFE")) {
+    if (!enemy_roll_old()) {
+        /* (2054) A clip loaded on demand rebuilds the set and can land on the
+         * slot the last one had: the same number, another clip.  Taken for the
+         * old one it had "wrapped" and laid no path -- he rolled on the spot.
+         * The other way round a running clip may only have changed its slot. */
+        uint32_t h = 2166136261u;
+        for (const char *q = n; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+        int f = (int)(o->anim_time * (float)o->anim->clips[o->anim_clip].fps);
+        if (h != e->clip_rm_name) root_motion_reset(&e->clip_rm);
+        else if (e->clip_rm.clip != o->anim_clip && f >= e->clip_rm.frame) e->clip_rm.clip = o->anim_clip;
+        e->clip_rm_name = h;
+    }
+    int sidestep = !enemy_roll_old() && e->dodge_state == 1 && (e->dodge_clip == 39 || e->dodge_clip == 40);   /* (2054) */
+    if (!sidestep && (strstr(n, "WALK") || asb_clip_is_run(n) || strstr(n, "STRAFE"))) {
         const AoaClip *c = &o->anim->clips[o->anim_clip];
         int f = (int)(o->anim_time * (float)c->fps);
         e->clip_rm.clip = o->anim_clip;
@@ -12764,7 +12810,7 @@ static void asb_enemy_clip_root(int i, AsbEnemySpawn *e, GameObject *o)
         if (e->clip_rm_done) { e->clip_rm.clip = o->anim_clip; e->clip_rm.frame = f; return; }
     }
     float b[3] = { o->pos[0], o->pos[1], o->pos[2] };
-    int k = root_motion_step(o, &e->clip_rm, o->anim_reverse ? 1 : 0, RM_X | RM_Z);
+    int k = root_motion_step(o, &e->clip_rm, o->anim_reverse ? (enemy_roll_old() ? 1 : 2) : 0, RM_X | RM_Z);
     if (k && getenv("HH_ENEMY_CLIP_ROOT_TRACE")) {
         static int shown = 0;
         if (shown++ < 60) fprintf(stderr, "[ai] enemy %d Clip %s: (%.0f, %.0f) -> (%.0f, %.0f)\n",
@@ -16636,14 +16682,12 @@ static void asb_enemy_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject
         int side = out ? b : !b;
         float yaw = obj_yaw_for_direction(dx, dz);
         o->rot[1] = yaw;
-        float left[2] = { -cosf(yaw), sinf(yaw) };
-        float d[2] = { side ? left[0] : -left[0], side ? left[1] : -left[1] };
+        float d[2]; enemy_side_axis(yaw, side, d);
         if (e->ap_crouched) { snprintf(e->idle_clip, sizeof(e->idle_clip), "%s", e->ap_saved_idle); e->ap_crouched = 0; }
         int t = asb_enemy_play_index(e, o, 53);
         if (t > 0 && !side) o->anim_reverse = 1;            /* (959) rechts = Clip 53 rueckwaerts */
         if (t <= 0) t = 30;
-        e->ap_roll[0] = d[0] * 240.0f / (float)t;
-        e->ap_roll[1] = d[1] * 240.0f / (float)t;
+        enemy_roll_push(o, d, 240.0f, t, e->ap_roll);
         e->ap_ticks = t;
         e->ap_step = out ? 41 : 43;
         return;
@@ -17093,7 +17137,7 @@ static float dodge_probe(const GameObject *o, const float side[2])
 int asb_enemy_dodge_result(GameObject *o)
 {
     float yaw = o->rot[1];
-    float left[2]  = { -cosf(yaw),  sinf(yaw) };
+    float left[2]; enemy_side_axis(yaw, 1, left);
     float right[2] = { -left[0], -left[1] };
     float L = dodge_probe(o, left), Rr = dodge_probe(o, right);
     if (L < 6400.0f && Rr < 6400.0f) return 1;
@@ -17105,6 +17149,7 @@ int asb_enemy_dodge_result(GameObject *o)
     return (Rr < 70225.0f) ? 4 : 5;
 }
 
+static int s_dodge_force;   /* HH_DODGE_TEST */
 static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int friendly)
 {
     if (e->dodge_state == 0) {
@@ -17115,7 +17160,7 @@ static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int fri
         int s0 = friendly ? dc_rand_range(0, 3) : 0;   /* (1941) 0x8c05db32: four values, not three */
         if (!friendly && dc_rand_range(0, 1) != 0) { enemy_directive_goal_completed(&e->dir); return; }
         float yaw = o->rot[1];
-        float left[2]  = { -cosf(yaw),  sinf(yaw) };       /* forward = (-sin, -cos) */
+        float left[2]; enemy_side_axis(yaw, 1, left);
         float right[2] = { -left[0], -left[1] };
         float L = dodge_probe(o, left), Rr = dodge_probe(o, right);
         int res;
@@ -17131,6 +17176,7 @@ static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int fri
         if (said < 10) { said++;
             fprintf(stderr, "[ai] enemy %d (Shot_Response): frei links %.0f rechts %.0f -> %d\n", i,
                     L >= 9999999.0f ? -1.0f : sqrtf(L), Rr >= 9999999.0f ? -1.0f : sqrtf(Rr), res); }
+        if (s_dodge_force) res = s_dodge_force;
         if (res == 1) { enemy_directive_goal_completed(&e->dir); return; }
         int to_left = (res == 2 || res == 4);              /* Dodge(1, .) = die +265-Seite */
         int longd   = (res == 4 || res == 5);
@@ -17141,8 +17187,7 @@ static void asb_enemy_dodge_tick(int i, AsbEnemySpawn *e, GameObject *o, int fri
         if (t <= 0) t = 30;
         float dist = longd ? 240.0f : 70.0f;
         const float *dir = to_left ? left : right;
-        e->dodge_step[0] = dir[0] * dist / (float)t;
-        e->dodge_step[1] = dir[1] * dist / (float)t;
+        enemy_roll_push(o, dir, dist, t, e->dodge_step);
         e->dodge_ticks = t;
         e->dodge_state = 1;
     }
@@ -17211,6 +17256,26 @@ static void asb_enemy_gw_ap_tick(int i, AsbEnemySpawn *e, GameObject *o, const G
         e->gw_ap = -1;
         enemy_directive_goal_completed(&e->dir);
     }
+}
+
+static int asb_enemy_dodge_test(int i, AsbEnemySpawn *e, GameObject *o)
+{
+    /* (2054) HH_DODGE_TEST="<frame>:<enemy>:<2..5>": that one dodge, once, with
+         * the start, the axis and the end written out */
+        static int on = -1, fr, who, st; static float a[3], y0;
+        if (on < 0) { const char *v = getenv("HH_DODGE_TEST"); on = v && sscanf(v, "%d:%d:%d", &fr, &who, &s_dodge_force) == 3; if (!on) s_dodge_force = 0; }
+        if (on && i == who && st < 2 && (int)kmyGetFrameCount() >= fr) {
+            if (!st) { st = 1; e->dodge_state = 0; memcpy(a, o->pos, sizeof a); y0 = o->rot[1]; fprintf(stderr, "[dodge-test] Beginn, Gegner %d\n", i); }
+            asb_enemy_dodge_tick(i, e, o, 1);
+            if (e->dodge_state == 2) {
+                float dx = o->pos[0] - a[0], dz = o->pos[2] - a[2];
+                fprintf(stderr, "[dodge-test] Gegner %d, Art %d: lokal x %+.0f, z %+.0f (Clip-LINKS = +x)\n", i, s_dodge_force,
+                        dx * cosf(y0) - dz * sinf(y0), dx * sinf(y0) + dz * cosf(y0));
+                st = 2; s_dodge_force = 0;
+            }
+            return 1;
+        }
+        return 0;
 }
 
 static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObject *pl, float dt)
@@ -17340,13 +17405,11 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
                 if (mx*mx + my*my + mz*mz >= 360000.0f) return;
                 int side = e->missile_dodge == 4;
                 float yaw = o->rot[1];
-                float left[2] = { -cosf(yaw), sinf(yaw) };
-                float d[2] = { side ? left[0] : -left[0], side ? left[1] : -left[1] };
+                float d[2]; enemy_side_axis(yaw, side, d);
                 int t = asb_enemy_play_index(e, o, 53);
                 if (t > 0 && !side) o->anim_reverse = 1;
                 if (t <= 0) t = 30;
-                e->dodge_step[0] = d[0] * 240.0f / (float)t;
-                e->dodge_step[1] = d[1] * 240.0f / (float)t;
+                enemy_roll_push(o, d, 240.0f, t, e->dodge_step);
                 e->dodge_ticks = t;
                 e->dodge_state = 5;
                 fprintf(stderr, "[ai] enemy %d (Avoid_Danger): Rakete unter 600 -> rollt %s\n", i, side ? "links" : "rechts");
@@ -17985,6 +18048,7 @@ static void asb_enemy_directive_frame(int i, AsbEnemySpawn *e, GameObject *o, Ga
             asb_enemy_fire_forever_step(i, e, o, pl);   /* (1096) */
         }
     }
+    if (asb_enemy_dodge_test(i, e, o)) return;
     if (run_goal && !e->walk_active) {
         asb_enemy_goal_tick(i, e, o, pl, dt);
         asb_enemy_focus_goal(e);                         /* (1707) */
@@ -35789,7 +35853,7 @@ static void asb_enemy_reset_transients(AsbEnemySpawn *e, const float pos[3])
     R(perc_acc); R(run_goal_last); R(search_idx); R(nav_wp); R(stuck_pos); R(stuck_frames); R(patrol_best); R(patrol_best_node); R(patrol_stuck); R(patrol_halt); R(patrol_halted_here); R(patrol_turn);
     R(still_pos); R(still_ticks); R(back_count); R(idle_age); R(gait_patrol_fr); R(gait_wr); R(slope_steep); R(slope_dir); R(fail_tgt); R(stuck_best_tgt); R(notice_ticks); R(sense_ticks);
     R(ammo); R(reload_n); R(reload_f); R(reload_layered); R(reload_layer_hits); R(flame_t); R(fire_clip_ticks); R(burst_shots); R(fire_wait); R(fire_wait_tick); R(fire_pend_queue);
-    R(last_shot_valid); R(last_shot_tick); R(aim_req); R(aim_posed); R(aim_full); R(aim_hold_goal); R(fire_pend_point); R(aim_up); R(clip_rm); R(clip_rm_done);
+    R(last_shot_valid); R(last_shot_tick); R(aim_req); R(aim_posed); R(aim_full); R(aim_hold_goal); R(fire_pend_point); R(aim_up); R(clip_rm); R(clip_rm_done); R(clip_rm_name);
     R(fire_frame); R(aim_height); R(aim_el_raw); R(aim_el_mid); R(aim_el); R(aim_layered); R(wig_walk); R(wig_run); R(wig_phase); R(flinch_on); R(flinch_up); R(flinch_w);
     R(ov_on); R(ov_n); R(ov_frame); R(ov_n_out); R(ov_w); R(ov_rate); R(other_w); R(other_idx); R(hit_pellets); R(other_cancel);
     R(turn_t); R(turn_last); R(turn_ph); R(turn_init); R(turn_walking); R(focus_on); R(focus_hero); R(focus_pt_on); R(focus_pt); R(focus_prev); R(fire_wait_seen); R(aim_acc);

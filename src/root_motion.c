@@ -61,7 +61,14 @@ int root_motion_step(GameObject *o, RootMotionState *st, int reverse, int axes)
 
     int applied = 0;
     float sum[3] = { 0, 0, 0 };
-    if (reverse) {
+    if (reverse == 2) {
+        /* (2054) time runs forward, the picture is count-1-f (anim_reverse) and
+         * the root is negated: FUN_8c07eb2c + FUN_8c0a7a48, the right roll. */
+        for (int f = st->clip != o->anim_clip ? 0 : st->frame + 1; f <= frame; f++) {
+            float d[3]; root_motion_frame_delta(c, c->frame_count - 1 - f, d);
+            sum[0] -= d[0]; sum[1] -= d[1]; sum[2] -= d[2]; applied++;
+        }
+    } else if (reverse) {
         /* Played backwards (crate_push's CRATE_GRAB_* back to the grab
          * pose): the frames left behind are taken away again. */
         if (st->clip == o->anim_clip && frame < st->frame)

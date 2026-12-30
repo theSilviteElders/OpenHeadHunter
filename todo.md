@@ -82681,3 +82681,15 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen:** Kameras alt 11, 104, 46, neu 11, 104, 46, 8; Jack im Raum, Tür zu, Kampf beginnt.
 - **Regression:** 20 Level je 4 s (11–24, 27, 28, 30, 45, 49, 54) err=0; Mall nach 96:32 alt = neu; LEILA_OFFICE Szene, dann VrMenu wie (1882).
 - **Vom Nutzer bestätigt (2026-12-30):** Dunst im Besprechungsraum (2045). Im selben Video (`ahf_15_nebel.webm`) laufen Szene, Kamera, Kampf und Türknopf nach (2053) richtig.
+
+## (2054) Gegner rollten zur falschen Seite oder auf der Stelle (`HH_ENEMY_ROLL_OLD`)
+
+- **Gemeldet** vom Nutzer: Links- und Rechtsrolle wirken vertauscht.
+- **ROM:** Lokal +x (Sonde +265, Ergebnis 2/4, `FUN_8c05db10`/`FUN_8c0645fc`) ist die Seite, deren Clip LEFT heißt; Clip 53 läuft nach +x. Nach rechts spielt derselbe Clip rückwärts mit negierter Wurzel ((959)). Bewegt wird nur durch die Wurzel des Clips.
+- **Port, drei Fehler:**
+  - Die Seitenachse stand verkehrt herum, `(-cos, sin)` statt `(cos, -sin)`. Damit war auch vertauscht, welche Seite als frei galt.
+  - Der eigene Schub von 240 bzw. 70 lief seit (1109) zusätzlich zur Wurzel des Clips, und zwar dagegen.
+  - Die Wurzel der rückwärts gespielten Rolle wurde nie angewendet.
+- **Dazu:** `asb_enemy_clip_root()` erkannte Clips an der Nummer. Ein nachgeladener Clip kann die Nummer des vorigen bekommen, galt als abgelaufen und bewegte nicht. Jetzt zählt der Name. Betrifft alle Clips mit Weg.
+- **Gemessen** (27, Gegner 1, `HH_DODGE_TEST=1300:1:<art>`, lokal x): Rolle links alt +51, neu +291; Rolle rechts alt +240, neu −245; Schritt links alt −70, neu +59; Schritt rechts alt +70, neu −49. Kampf im Besprechungsraum (15): 16 Ausweichbewegungen, alle zur gewählten Seite.
+- **Regression:** Zufallstasten mit Treffern in 15, 20, 22, 27, 29; 11, 12, 17, 18, 30, 49: err=0.

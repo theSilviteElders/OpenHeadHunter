@@ -614,3 +614,7 @@ Jack soll nicht mehr im Handlauf stecken bleiben. Test: `HH_CONDFLAG=96:32 ./hea
 ## Kamera vor dem Lampenraum, HQ F3 (todo (2052)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 `./headhunter --ahf-index 15`: aus dem Raum mit der Hängelampe in den Flur laufen, auch nach einem Tod mit „Weiter“. Die Kamera soll bei Jack bleiben.
+
+## Gegner rollen (todo (2054)) -- offen
+
+Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusammen. Test: Kampf im Besprechungsraum (15, Befehl oben) oder Level 27.

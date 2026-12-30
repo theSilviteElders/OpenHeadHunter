@@ -82389,7 +82389,7 @@ Regression 11/15/27: err=0.
 - **Gebaut:** Der Rufer in `asb_api.c` lässt Gegner mit `stealth_wait > 0` aus. `HH_STEALTH_PUSH_OLD=1` = alt.
 - **Gemessen** (Abstand in der Mitte des Clips): HQ (27) 32 bis 34 statt 80, Tankstelle (22) 34 statt 80, Index 12 (`FAT_STEALTH_ATTACKED`) 43. Bildfolge: Arm um den Hals, Ruck am Kopf, der Gegner sackt zusammen.
 - Regression 11/15/27: err=0.
-- **Offen:** `obj+0x1e3` = 0 nimmt ihn im ROM auch aus den Kollisionsabfragen (0x8c044e2c, 0x8c0444fe). Im Port nicht geprüft.
+- **Offen:** `obj+0x1e3` = 0 nimmt ihn im ROM auch aus den Kollisionsabfragen (0x8c044e2c, 0x8c0444fe). Im Port nicht geprüft. → (2035)
 
 ## (2025) Dach mit Greywolf (Index 16): nasser Boden, Regen beim Laufen, Kanone trifft
 
@@ -82506,3 +82506,11 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 **Texturdateien:** Von 4086 in ASW und AOB genannten Namen hat jeder eine Datei (einer, `FROGGERGAME`, als `.AVQ`). Der Spielautomat im Tankstellenladen war vor (2025) schwarz, jetzt mit Holz und Aufschrift (Vorschau alt gegen neu).
 
 **Nachtrag zu (2033):** Der ASW-Prüfer vergleicht jetzt auch ADDI, ENVM/ENVS und NFOG je Fläche: 49 300 Markenfolgen vollständig gelesen, keine Abweichung.
+
+## (2035) Der Gewürgte bleibt nicht an Wänden hängen (`HH_THROTTLED_SWEEP_OLD`)
+
+- **ROM:** Der Wandlauf der Gegner FUN_8c044f08 kehrt bei `obj+0x1e3` = 0 sofort zurück (0x8c044f24); FUN_8c058dcc setzt das Feld im Zustand 0x16 auf 0.
+- **Gebaut:** kein `enemy_walk_sweep()` für den Gewürgten.
+- **Gemessen** (Index 27, Gegner 0 und 1, freier Raum): Abstand zu Jack alt und neu gleich (73, dann 35 bis 42). Ein Griff direkt an der Wand ist nicht nachgestellt.
+- **Offen:** Ob andere Körper im Port noch an ihm anstoßen (0x8c0444fe), ist nicht geprüft.
+- Regression 11/15/27: err=0.

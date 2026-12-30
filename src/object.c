@@ -1069,7 +1069,14 @@ void objman_update_all(ObjectManager *mgr, float dt)
              * HH_ENEMY_SWEEP_FRAME=1 = alt (every frame). */
             static int swf = -1;
             if (swf < 0) { const char *e = getenv("HH_ENEMY_SWEEP_FRAME"); swf = (e && e[0] == '1'); }
-            if (!sso && enemy_scene_held(i)) obj->phys_last_safe_valid = 0;
+            /* (2035) FUN_8c044f08 returns at once for a body with +0x1e3 = 0
+             * (0x8c044f24), and FUN_8c058dcc clears it while he is throttled
+             * (state 0x16): the choke clip pulls him onto Jack, wall or not.
+             * HH_THROTTLED_SWEEP_OLD=1 = alt. */
+            extern int asb_enemy_throttled(const struct GameObject *o);
+            static int tso = -1;
+            if (tso < 0) { const char *e = getenv("HH_THROTTLED_SWEEP_OLD"); tso = (e && e[0] == '1'); }
+            if ((!sso && enemy_scene_held(i)) || (!tso && asb_enemy_throttled(obj))) obj->phys_last_safe_valid = 0;
             else if (swf || asb_enemy_tick_this_frame())
                 enemy_walk_sweep(obj);                  /* (1274) FUN_8c044f08, mask 0x200 */
         }

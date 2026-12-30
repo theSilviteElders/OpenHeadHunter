@@ -906,34 +906,73 @@ static float bike_impact_rom(float a, float sa, float dv, float vd, float vx, fl
     return 0.95f + 0.5f * (a - 0.9f);
 }
 
+/* (2021) the outline through the vehicle's matrix, v x Rz x Rx x Ry as it is
+ * drawn (1623): roll, pitch, heading. */
+static int g_wedged;           /* (2021) every sub-step of this frame rejected */
+static int keep_yaw_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_LOCAL_WORLD_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+static float g_hull_rx, g_hull_rz; static int g_hull_have;   /* pitch and roll of the last accepted place */
+static void bike_hull_world(const float hull[9][3], const float at[3], float yaw, float rx, float rz, const GameObject *player, float (*o)[3])
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_LOCAL_WORLD_OLD"); old = e && e[0] == '1'; }
+    static GameObject tmp;
+    if (old) {
+        tmp = *player; tmp.pos[0] = at[0]; tmp.pos[1] = at[1]; tmp.pos[2] = at[2]; tmp.rot[1] = yaw;
+        for (int k = 0; k < 9; k++) obj_local_to_world(&tmp, hull[k], o[k]);
+        return;
+    }
+    float sa = sinf(rx), ca = cosf(rx), sb = sinf(yaw), cb = cosf(yaw), sc = sinf(rz), cc = cosf(rz);
+    for (int k = 0; k < 9; k++) {
+        float x = hull[k][0], y = hull[k][1], z = hull[k][2];
+        float x1 = x * cc - y * sc, y1 = x * sc + y * cc;            /* x Rz */
+        float y2 = y1 * ca - z * sa, z2 = y1 * sa + z * ca;          /* x Rx */
+        o[k][0] = at[0] + x1 * cb + z2 * sb;                         /* x Ry */
+        o[k][1] = at[1] + y2;
+        o[k][2] = at[2] - x1 * sb + z2 * cb;
+    }
+}
+
 static int bike_col_sweep(GameObject *player, const float from[3], float yaw0)
 {
     static const float hull[9][3] = { {-38,50,103},{0,50,110},{21,50,94},{27,50,62},{28,50,-67},{7,50,-100},{0,50,-105},{-7,50,-100},{-28,50,-67} };
     const ActTree *t = asb_collision_tree();
     if (!t) return 0;
-    static GameObject tmp;
     float to[3] = { player->pos[0], player->pos[1], player->pos[2] }, yaw1 = player->rot[1];
     float d[3] = { (to[0] - from[0]) / 10.0f, (to[1] - from[1]) / 10.0f, (to[2] - from[2]) / 10.0f };
     float cur[3] = { from[0], from[1], from[2] };
-    int contact = 0, rejected = 0, moved = 0;
+    int contact = 0, rejected = 0, moved = 0; float cur_yaw = yaw0;
+    const GameObject *veh = bike_obj(g.vehicle);
+    float rx1 = veh ? veh->rot[0] : 0.0f, rz1 = veh ? veh->rot[2] : 0.0f;
+    float rx0 = g_hull_have ? g_hull_rx : rx1, rz0 = g_hull_have ? g_hull_rz : rz1, crx = rx0, crz = rz0;
     for (int i = 1; i <= 10; i++) {
         float tg[3] = { cur[0] + d[0], cur[1] + d[1], cur[2] + d[2] };
-        tmp = *player;
-        tmp.pos[0] = tg[0]; tmp.pos[1] = tg[1]; tmp.pos[2] = tg[2];
-        tmp.rot[1] = yaw0 + (yaw1 - yaw0) * (float)i / 10.0f;
         ActPoly h; h.n = 9;
-        for (int k = 0; k < 9; k++) obj_local_to_world(&tmp, hull[k], h.p[k]);
+        float ty = yaw0 + (yaw1 - yaw0) * (float)i / 10.0f;
+        bike_hull_world(hull, tg, ty, rx0 + (rx1 - rx0) * (float)i / 10.0f, rz0 + (rz1 - rz0) * (float)i / 10.0f, player, h.p);
         float out[3]; int had = 0;
-        if (actv_substep(t, &h, tg, out, &had)) { cur[0] = out[0]; cur[1] = out[1]; cur[2] = out[2]; if (had) moved++; }
+        if (actv_substep(t, &h, tg, keep_yaw_old() ? NULL : d, out, &had)) { cur[0] = out[0]; cur[1] = out[1]; cur[2] = out[2]; cur_yaw = ty;
+            crx = rx0 + (rx1 - rx0) * (float)i / 10.0f; crz = rz0 + (rz1 - rz0) * (float)i / 10.0f; if (had) moved++; }
         else rejected++;
         if (had) contact = 1;
     }
     player->pos[0] = cur[0]; player->pos[2] = cur[2];
+    /* (2021) a rejected sub-step restores the WHOLE matrix (0x8c044cac), and
+     * the heading is read back from the final one (FUN_8c09a570, 0x8c044d8c);
+     * keeping the new heading turned him into the wall, where every later
+     * sub-step is rejected. */
+    if (contact && !keep_yaw_old()) player->rot[1] = cur_yaw;
+    g_wedged = rejected == 10;
+    g_hull_rx = crx; g_hull_rz = crz; g_hull_have = 1;
     static int tr = -1;
     if (tr < 0) tr = getenv("HH_BIKE_COL_TRACE") ? 1 : 0;
     if (tr && contact)
-        fprintf(stderr, "[bike_col] Kontakt: %d verworfen, %d herausgeschoben, Ziel (%.1f %.1f) -> (%.1f %.1f)\n",
-                rejected, moved, to[0], to[2], cur[0], cur[2]);
+        fprintf(stderr, "[bike_col] Kontakt: %d verworfen, %d herausgeschoben, Ziel (%.1f %.1f) -> (%.1f %.1f) Kurs %.2f -> %.2f Nick %.2f Rolle %.2f Tempo %.0f y %.0f\n",
+                rejected, moved, to[0], to[2], cur[0], cur[2], yaw1, cur_yaw, rx1, rz1, g.speed, cur[1]);
     return contact;
 }
 
@@ -965,10 +1004,9 @@ static int bike_cars_on(void)
 static int bike_car_hit(GameObject *player, const GameObject *bike, const float tg[3], float yaw, float out[3])
 {
     static const float hull[9][3] = { {-38,50,103},{0,50,110},{21,50,94},{27,50,62},{28,50,-67},{7,50,-100},{0,50,-105},{-7,50,-100},{-28,50,-67} };
-    static GameObject tmp;
-    tmp = *player; tmp.pos[0] = tg[0]; tmp.pos[1] = tg[1]; tmp.pos[2] = tg[2]; tmp.rot[1] = yaw;
     ActPoly h; h.n = 9;
-    for (int k = 0; k < 9; k++) obj_local_to_world(&tmp, hull[k], h.p[k]);
+    const GameObject *veh = bike_obj(g.vehicle);
+    bike_hull_world(hull, tg, yaw, veh ? veh->rot[0] : 0.0f, veh ? veh->rot[2] : 0.0f, player, h.p);
     ActRec hr; actv_rec_from_poly(&hr, &h);
     ObjectManager *m = objman_get_global();
     static ActRec recs[128];
@@ -1295,6 +1333,7 @@ void bike_cam_params(float *radius, float *elev, float *height)
 void bike_set_vehicle(int handle)
 {
     s_cam_race = 0;                          /* (2020) 0x8c0f9ad6 */
+    g_hull_have = 0;
     g.vehicle = handle;
     g_wh_init = 0;                                   /* (1308) the wheels start at the rider */
     g_spin.have = 0;                                 /* (1312) */
@@ -2152,7 +2191,16 @@ int bike_tick(GameObject *player, float dt, float throttle, float brake, float s
     float car_at[3] = { want_x, player->pos[1], want_z };
     int car_hit = bike_cars_on() && bike_cars_sweep(player, bike, from, yaw_before, car_at);   /* (1617) before `_col`, as 0x8c04d870 */
     float after_car[2] = { player->pos[0], player->pos[2] };
+    g_wedged = 0;
     int wall_hit = bike_col_rom() && bike_col_sweep(player, from, yaw_before);
+    {   /* (2021) PORT: three seconds wedged with a pedal down (between two walls
+         * after slipping through one: FACTORYAREA_COL polygon 8646 has a tilted
+         * plane and is never a contact, with the ROM's own planes too) -> the
+         * ROM's rescue to the road. */
+        static float stuck_s;
+        stuck_s = g_wedged && (throttle > 0.1f || brake > 0.1f) && !keep_yaw_old() ? stuck_s + dt : 0.0f;
+        if (stuck_s > 3.0f) { stuck_s = 0.0f; bike_rescue(player, "wedged"); return 1; }
+    }
     /* (2009) Two verdicts, as the ROM has two callers of FUN_8c041a5c.  The
      * car's (0x8c0419ae) takes the correction from the SUB-STEP's aim
      * (0x8c0418b4), not from the frame's: the sweep ends at the first hit, so

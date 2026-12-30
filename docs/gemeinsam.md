@@ -535,6 +535,10 @@ Die Kamera bleibt beim Laufen näher an Jack als bisher (rund 10 %). In einem la
 
 Mall-Garage (19): Alarm auslösen, verstecken, etwa 40 s warten. Die Gegner zucken mit den Schultern und gehen wieder auf Streife. Wer während des Alarms getötet wird, rückt nach. Im Vergleich mit Flycast ansehen: Wie nah kehrt die Postenwache an ihren Posten zurück?
 
-## Zoomstufen auf dem Motorrad (todo (2020)) -- offen
+## Zoomstufen auf dem Motorrad (todo (2020)) -- vom Nutzer bestätigt (2026-12-30)
 
 Stadt (54): X schaltet die Kamera weiter, Start in der mittleren Stufe, dann weit, dann nah. Mit Flycast vergleichen, auch während der Fahrt.
+
+## Motorrad an Säulen, Wänden und Autos (todo (2021)) -- offen
+
+Stadt (54), Parkplatzausfahrt: seitlich an der gelben Säule vorbeirutschen wie in Flycast. Danach Autos und Hausecken aus schrägen Richtungen anfahren.

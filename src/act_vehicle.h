@@ -22,6 +22,6 @@ int  actv_resolve(const ActPoly *hull_world, const float target[3], const ActRec
 int  actv_contacts(const ActTree *t, const ActPoly *hull_world, ActRec *recs, int max);
 /* One sub-step: the hull placed for `target`; 1 = take `out`, 0 = keep the
  * previous position (the ROM rejects the step) */
-int  actv_substep(const ActTree *t, const ActPoly *hull_world, const float target[3], float out[3], int *had_contact);
+int  actv_substep(const ActTree *t, const ActPoly *hull_world, const float target[3], const float step[3], float out[3], int *had_contact);
 
 #endif

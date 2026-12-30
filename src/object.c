@@ -1985,6 +1985,34 @@ void obj_local_to_world(const GameObject *obj, const float in[3], float out[3])
         out[2] = s * (m2 * x + m6 * y + m10 * z) + obj->pos[2];
         return;
     }
+    /* (2021) A model with nodes is drawn by the skinned path, whose root is
+     * v x M; only a file angle (rot_from_file) is transposed there (1327).
+     * Without this the hull turned AGAINST the drawn object: right at yaw 0
+     * and 180, back to front at 90, across it at 45.  Four savestates have the
+     * bike's outline (0x8c148cf4) equal to v x M to 0.0.
+     * HH_LOCAL_WORLD_OLD=1 = old. */
+    static int lw_old = -1;
+    if (lw_old < 0) { const char *e = getenv("HH_LOCAL_WORLD_OLD"); lw_old = e && e[0] == '1'; }
+    if (!lw_old && obj->rot_from_file == 0 && obj->aob_model && obj->aob_model->node_count > 0) {
+        static int tr = -1;
+        if (tr < 0) tr = getenv("HH_LOCAL_WORLD_TRACE") ? 1 : 0;
+        if (tr && fabsf(sb) > 0.05f) {
+            static const GameObject *seen[64]; static int ns; int k = 0;
+            while (k < ns && seen[k] != obj) k++;
+            if (k == ns && ns < 64) { seen[ns++] = obj;
+                /* the drawn root (node 0's world matrix less its local one) against both readings */
+                const AOBModel *md = obj->aob_model; const float *w = md->nodes[0].world_matrix, *l = md->nodes[0].local_matrix;
+                float rx0 = l[0]*m0 + l[1]*m4 + l[2]*m8, rz0 = l[0]*m2 + l[1]*m6 + l[2]*m10;       /* v x M */
+                float tx0 = l[0]*m0 + l[1]*m1 + l[2]*m2, tz0 = l[0]*m8 + l[1]*m9 + l[2]*m10;       /* M x v */
+                fprintf(stderr, "[ltw]   gezeichnet x-Achse (%.2f %.2f), vxM (%.2f %.2f), Mxv (%.2f %.2f), Flaggen %#x\n", w[0], w[2], rx0, rz0, tx0, tz0, (unsigned)obj->flags);
+                fprintf(stderr, "[ltw] '%s' (%.0f %.0f %.0f) rot %.2f %.2f %.2f Huellen %d\n", obj->name, obj->pos[0], obj->pos[1], obj->pos[2],
+                        obj->rot[0], obj->rot[1], obj->rot[2], obj->aob_model->hull_count); }
+        }
+        out[0] = s * (m0 * x + m4 * y + m8  * z) + obj->pos[0];
+        out[1] = s * (m1 * x + m5 * y + m9  * z) + obj->pos[1];
+        out[2] = s * (m2 * x + m6 * y + m10 * z) + obj->pos[2];
+        return;
+    }
     out[0] = s * (m0 * x + m1 * y + m2  * z) + obj->pos[0];
     out[1] = s * (m4 * x + m5 * y + m6  * z) + obj->pos[1];
     out[2] = s * (m8 * x + m9 * y + m10 * z) + obj->pos[2];

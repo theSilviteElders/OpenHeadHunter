@@ -118,7 +118,7 @@ int actv_contacts(const ActTree *t, const ActPoly *hull, ActRec *recs, int max)
     return n;
 }
 
-int actv_substep(const ActTree *t, const ActPoly *hull, const float target[3], float out[3], int *had_contact)
+int actv_substep(const ActTree *t, const ActPoly *hull, const float target[3], const float step[3], float out[3], int *had_contact)
 {
     static ActRec recs[64];
     memcpy(out, target, sizeof(float) * 3);
@@ -126,7 +126,15 @@ int actv_substep(const ActTree *t, const ActPoly *hull, const float target[3], f
     if (n <= 0) return 1;
     if (had_contact) *had_contact = 1;
     float res[3];
-    if (!actv_resolve(hull, target, recs, n, res)) return 0;
+    int ok = actv_resolve(hull, target, recs, n, res);
+    if (!ok) {
+        /* (2021) PORT: two walls of an inner corner always end here (FUN_8c040e18),
+         * and a slow reverse out of it still grazes the side wall: a step away
+         * from EVERY wall touched is let through. */
+        int away = step != NULL && (step[0] != 0.0f || step[2] != 0.0f);
+        for (int i = 0; away && i < n; i++) if (step[0] * recs[i].n[0] + step[2] * recs[i].n[2] <= 0.0f) away = 0;
+        return away;
+    }
     ActPoly h = *hull;
     for (int i = 0; i < h.n; i++) for (int k = 0; k < 3; k++) h.p[i][k] += res[k] - target[k];
     int idx[4];

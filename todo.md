@@ -82760,3 +82760,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
   - Ein Gleiten mit 1,0/0,6 gibt es beim Verlassen der Wandkamera (0x8c036c6a). Stick in vier Richtungen, X und Strg beim Start lösen sie im Port an dieser Stelle nicht aus.
   - Nichts gebaut. Nächster Schritt: `0x8c14884c`, `0x8c2055d0`, `0x8c2055f8` beim Übergang F1 → Frachtraum in Flycast mitlesen.
 - **Geklärt, Lebensbalken beim Levelstart:** kein Fehler. Er steht bei Rüstung > 0 dauernd und nach jeder HP-Änderung 5 s lang ((1781)); beim Direktstart fehlt diese Vorgeschichte.
+
+## (2061) Motorradkamera bei der Ankunft im Level: 300/30°/100 statt Stufe 1 (`HH_BIKE_ARRIVE_OLD`)
+
+- **Gefunden** im Vergleich der Levelanfänge von Disc 1 mit dem Spielvideo: Im Original ist beim Ankommen das ganze Hinterrad mit Auspuff im Bild, im Port war die Kamera näher.
+- **ROM:** `API[230]` (`FUN_8c095274`, Abschluss des Levelaufbaus) ruft bei 0x8c095352 `FUN_8c037e54`, das im Motorradmodus Abstand 300, 30° und Höhe 100 setzt, also nach dem Motorradaufbau (0x8c0f9ad6) mit seiner Stufe 1.
+- **Berichtigt (2020):** Dort stand, nur das Aufstellen im Rennen setze 300/30°/100. Der zweite Aufrufer war übersehen. Die Stufen auf X bleiben: der erste Druck geht auf Stufe 2 (540), dann 0, dann 1.
+- **Gebaut:** `bike_cam_level_ready()` in `bike.c`, gerufen aus `api_230`.
+- **Gemessen:** Index 57, 72, 60, 78 decken sich im Stand mit dem Video (2440, 9564, 5245, 9890 s); X führt danach auf Stufe 2.
+- Regression 11/15/27/45/54: err=0.

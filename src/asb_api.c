@@ -21766,6 +21766,7 @@ static void api_230(asb_script_t *s)   /* [230] FUN_8c025f94  level_load_complet
     (void)s;
     screen_fade_reveal();
     asb_room_snapshot();     /* (773) FUN_8c06f580: DAT_8c14b410 = current room */
+    bike_cam_level_ready();  /* (2061) 0x8c095352 */
 }
 
 /* ------------------------------------------------------------------ */

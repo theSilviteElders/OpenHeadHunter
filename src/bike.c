@@ -1326,6 +1326,18 @@ void bike_cam_button(int down)
 
 void bike_cam_race_start(void) { s_cam_race = 1; }
 
+/* (2061) FUN_8c095274 (API[230], the end of a level's setup) calls the same
+ * FUN_8c037e54 at 0x8c095352, AFTER the constructor wrote row 1: in the bike
+ * mode every arrival starts at 300 / 30 degrees / 100, until X is pressed.
+ * Row 1 without a press is only for a bike set up later in a level.
+ * HH_BIKE_ARRIVE_OLD=1 = row 1 on arrival as well. */
+void bike_cam_level_ready(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BIKE_ARRIVE_OLD"); old = e && e[0] == '1'; }
+    if (!old && g.vehicle >= 0) s_cam_race = 1;
+}
+
 void bike_cam_params(float *radius, float *elev, float *height)
 {
     if (s_cam_race || bike_cam_zoom_old()) { *radius = 300.0f; *elev = 0.5235988f; *height = 100.0f; return; }

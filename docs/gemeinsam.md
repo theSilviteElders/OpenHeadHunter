@@ -642,3 +642,7 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 ## Lizenztest B-4: Türlicht (todo (2059)) -- offen
 
 `./headhunter --ahf-index 44`: Neben der verschlossenen roten Tür leuchtet Jack rot, neben einer entsperrten grün.
+
+## Motorradkamera bei der Ankunft (todo (2061)) -- offen
+
+`./headhunter --ahf-index 54`: Beim Start steht die Kamera etwas weiter weg als bisher, Hinterrad und Auspuff sind zu sehen. X schaltet wie bekannt weiter (weit, nah, mittel). Fährt es sich so wie in Flycast?

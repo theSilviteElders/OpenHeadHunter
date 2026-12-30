@@ -55,6 +55,7 @@ int   bike_kmh(void);
 int   bike_cam_zoom_old(void);
 void  bike_cam_button(int down);             /* pad X, every frame */
 void  bike_cam_race_start(void);             /* FUN_8c0b0d28 -> FUN_8c037e54 */
+void  bike_cam_level_ready(void);            /* (2061) FUN_8c095274 -> FUN_8c037e54 */
 void  bike_cam_params(float *radius, float *elev, float *height);
 int   bike_gear(void);
 /* (886) FUN_8c030038: rev-bar segment i (1..16) lit at this rpm */

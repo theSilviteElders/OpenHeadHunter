@@ -1,5 +1,12 @@
 /* head_look.c -- see head_look.h for the ground truth. */
 #include "head_look.h"
+#include "hero_grenade.h"
+#include "hero_action.h"
+#include "crate_push.h"
+#include "player_death.h"
+#include "hero_hit.h"
+#include "hero_roll.h"
+#include "hero_mine.h"
 #include "hero_stealth.h"
 #include "object.h"
 #include "acm_play.h"
@@ -366,12 +373,25 @@ void head_look_bone_rotation(const struct GameObject *obj, int slot,
      * both and object.c needs to know about neither. */
     float pitch = s_pitch, yaw = s_yaw, w = s_weight;
     int ps_ = asb_get_player_slot(), enemy = 0;
-    {   /* (2028) states 4/5 clear bit 6 of his override set at once (FUN_8c030592,
-         * 0x8c1083e2): the head is the clip's.  It looked past the man in his
-         * arm, up to 71 degrees.  HH_STEALTH_HEAD_OLD=1 = alt. */
-        static int so = -1;
+    {   /* (2028)/(2031) every hero state but 0 and 1 clears bit 6 of his override
+         * set at its start (FUN_8c030592): mine 2 (0x8c107876), roll 3
+         * (0x8c107b42), push and silent attack 4/5 (0x8c1083e2), use and climb
+         * 6/7 (0x8c108660), throw 9/10 (0x8c107eca), heavy hit 12
+         * (0x8c1092be), death 13 (0x8c109498).  The head is the clip's then.
+         * It looked past the man in his arm, up to 71 degrees.
+         * HH_STEALTH_HEAD_OLD=1 = alt (4/5), HH_STATE_HEAD_OLD=1 = alt (the others). */
+        static int so = -1, oo = -1, tr = -1;
         if (so < 0) { const char *v = getenv("HH_STEALTH_HEAD_OLD"); so = v && v[0] == '1'; }
-        if (!so && hero_stealth_owns() && ps_ >= 0 && objman_get(objman_get_global(), ps_) == obj) return;
+        if (oo < 0) { const char *v = getenv("HH_STATE_HEAD_OLD"); oo = v && v[0] == '1'; }
+        if (tr < 0) tr = getenv("HH_STATE_HEAD_TRACE") ? 1 : 0;
+        if (ps_ >= 0 && objman_get(objman_get_global(), ps_) == obj) {
+            const char *st = hero_stealth_owns() ? "Griff/Stoss" : hero_mine_busy() ? "Mine" : hero_grenade_busy() ? "Wurf" :
+                             hero_roll_active() ? "Rolle" : hero_hit_running() ? "Treffer" : player_death_active() ? "Tod" :
+                             crate_push_climbing() ? "Klettern" : hero_action_active() ? "Aktion" : NULL;
+            if (tr && st) fprintf(stderr, "[kopfsperre] Bild %u %s: Kopfblick %.0f/%.0f Grad, Gewicht %.2f\n", (unsigned)kmyGetFrameCount(), st,
+                                  s_yaw * 57.29578f, s_pitch * 57.29578f, s_weight);
+            if (st && !(hero_stealth_owns() ? so : oo)) return;
+        }
     }
     if (ps_ < 0 || objman_get(objman_get_global(), ps_) != obj) {
         enemy = 1;

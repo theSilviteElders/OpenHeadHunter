@@ -82479,3 +82479,10 @@ Regression 11/15/27: err=0.
 ### Nachtrag zu (2026): Return bei „Continue“ übersprang den Film
 
 Beim Neuladen läuft der Leveltakt nicht, die Tastenabfrage hatte also eine Lücke: Return wählte „Continue“ und brach den Film im ersten Bild ab. Eine beim Filmstart gedrückte Taste gilt jetzt nie als neu. Gemessen (Index 57, Disc 2): vorher Abbruch nach 0 Bildern, jetzt erst beim nächsten Druck (60 Bilder).
+
+## (2031) Kein Kopfblick in Rolle, Wurf, Mine, Treffer, Klettern, Aktion und Tod (`HH_STATE_HEAD_OLD`)
+
+- **Anlass:** (2028). **ROM:** Jeder Heldenzustand außer 0 und 1 löscht zu Beginn Bit 2 und 6 des Knochensatzes (FUN_8c030592): 2 Mine 0x8c107876, 3 Rolle 0x8c107b42, 4/5 0x8c1083e2, 6/7 0x8c108660, 9/10 Wurf 0x8c107eca, 12 Treffer 0x8c1092be, 13 Tod 0x8c109498; dazu 0x8c108c52 und 0x8c10971e (Zustände 8 und 11).
+- **Port vorher:** Der Kopfblick ersetzte die Kopfhaltung auch in diesen Clips. **Gebaut:** gemeinsame Sperre in `head_look_bone_rotation()`.
+- **Gemessen** (Index 27, `HH_FUZZ=7 HH_FUZZ_HITS=60:h HH_STATE_HEAD_TRACE=1`, 20 s): Die Sperre griff in Rolle und Treffer. Die anderen Zustände kamen im Lauf nicht vor. Am Bildschirm nicht verglichen.
+- Regression 11/15/27: err=0.

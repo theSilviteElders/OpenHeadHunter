@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1557 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1559 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -697,14 +697,14 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1557 Variablen.
 | `HH_GW_STRAFE_GAIT` | `src/asb_api.c:12844` | (1566) also Greywolf_KillHero's strafe (FUN_8c0fe930 hands the mixer a facing != path direction); HH_GW_STRAFE_GAIT=0 = alt |
 | `HH_GW_STRAFE_OLD` | `src/asb_api.c:17567` | (1563) FUN_8c0fe930(ai, ai+0x74 - pi/2, 0.8): sideways at 0.8 of the walk, the facing stays on the hero (the gait mixer picks the side clip).  HH_GW_STRAFE_OLD=1 = stand (1562). |
 | `HH_GW_TAUNT_OLD` | `src/asb_api.c:17641` | (1567) FUN_8c0dc278(*0x8c151dec = the level's _AS script, 0xb, 0, 2): S28_30_HQ_4_AS.ASB's event-0xb handler, arg1 == 2, plays 'GreywolfTaunt4' once (flag 189,10).  HH_GW_TAUNT_OLD=1 = alt. |
-| `HH_HEADLOOK_ROM` | `src/head_look.c:102` | (1261) 0x8c07baf0: FUN_8c046e96(*0x8c148ce0 = _dec, ., ., 1, rec) with rec+0x28 = 0x400 (0x8c07bab8) -- the enemy sight line itself (asb_enemy_sight_line).  HH_HEADLOOK_ROM=0 = the old _col test. |
-| `HH_HEAD_ACTION_OLD` | `src/head_look.c:298` |  |
-| `HH_HEAD_ADD_OLD` | `src/head_look.c:390` | (1837) MEASURED on the drawn bone: its x axis points UP, y sideways, z out of the face.  (717) nodded about x and turned about y, i.e. the two were swapped: a look 60 degrees aside bent the head 60 degrees back.  HH_H… |
-| `HH_HEAD_AXES` | `src/head_look.c:390`, `src/head_look.c:408` | (1837) MEASURED on the drawn bone: its x axis points UP, y sideways, z out of the face.  (717) nodded about x and turned about y, i.e. the two were swapped: a look 60 degrees aside bent the head 60 degrees back.  HH_H… |
+| `HH_HEADLOOK_ROM` | `src/head_look.c:109` | (1261) 0x8c07baf0: FUN_8c046e96(*0x8c148ce0 = _dec, ., ., 1, rec) with rec+0x28 = 0x400 (0x8c07bab8) -- the enemy sight line itself (asb_enemy_sight_line).  HH_HEADLOOK_ROM=0 = the old _col test. |
+| `HH_HEAD_ACTION_OLD` | `src/head_look.c:305` |  |
+| `HH_HEAD_ADD_OLD` | `src/head_look.c:410` | (1837) MEASURED on the drawn bone: its x axis points UP, y sideways, z out of the face.  (717) nodded about x and turned about y, i.e. the two were swapped: a look 60 degrees aside bent the head 60 degrees back.  HH_H… |
+| `HH_HEAD_AXES` | `src/head_look.c:410`, `src/head_look.c:428` | (1837) MEASURED on the drawn bone: its x axis points UP, y sideways, z out of the face.  (717) nodded about x and turned about y, i.e. the two were swapped: a look 60 degrees aside bent the head 60 degrees back.  HH_H… |
 | `HH_HEAD_COIN_OLD` | `src/enemy_head.c:134` | (1584) Muenzwurf = FUN_8c0b6c4c() & 1 (0x8c0fe3b0 jsr, 0x8c0fe3b6 tst #1), der GEMEINSAME DC-LCG -- nicht libc-rand. HH_HEAD_COIN_OLD=1 = alt. |
-| `HH_HEAD_LOOK_OLD` | `src/head_look.c:181` | (1836) the branches of FUN_8c1108de the port did not have: crouch and wall pitch, no look-at with the gun up, the look along the wall to its end, the head on the locked target, the idle yaw. HH_HEAD_LOOK_OLD=1 = alt. |
-| `HH_HEAD_LOOK_TEST` | `src/head_look.c:168` | HH_HEAD_LOOK_TEST="<dx>:<dy>:<dz>" -- a fixed world point that far from the hero's feet instead of the LOAT table (the axis check) |
-| `HH_HEAD_LOOK_TRACE` | `src/head_look.c:158` |  |
+| `HH_HEAD_LOOK_OLD` | `src/head_look.c:188` | (1836) the branches of FUN_8c1108de the port did not have: crouch and wall pitch, no look-at with the gun up, the look along the wall to its end, the head on the locked target, the idle yaw. HH_HEAD_LOOK_OLD=1 = alt. |
+| `HH_HEAD_LOOK_TEST` | `src/head_look.c:175` | HH_HEAD_LOOK_TEST="<dx>:<dy>:<dz>" -- a fixed world point that far from the hero's feet instead of the LOAT table (the axis check) |
+| `HH_HEAD_LOOK_TRACE` | `src/head_look.c:165` |  |
 | `HH_HEAD_MODE_OLD` | `src/asb_api.c:15430` | (1536) push FUN_8c0e1814 (mode = a[0], point = a[1..3]), executor 0x8c05a510 case 0x17 -> FUN_8c05d444(enemy, mode, point), done at once.  The corpus pushes only `8 23 , 0 , 5` (1218 rows): mode 5 = selector 2 with th… |
 | `HH_HEALTH_BITS` | `src/asb_api.c:14495` | (948) FUN_8c059384, 0x8c059840..0x8c05988e: +0x4be0 (Treffer) >= .PPF Tag 9 (+0x8640) -> 0x80 (Hitcounter), dazu 0x10000, wenn die Trefferrichtung +0x4bc4 mehr als 90 Grad vom Blick abweicht. 0x8c0599c2..0x8c059a42: h… |
 | `HH_HEAR_ROM` | `src/asb_api.c:19935` | (1265) FUN_8c05cbbe 0x8c05cc72 / FUN_8c05cd38 0x8c05cdca: FUN_8c046e96(_col, at, enemy+0x5c, 1, rec) with rec+0x28 = 64 = 0x40, the SOUND category -- only sound-blocking leaves stop the noise; two-sided walk.  The por… |
@@ -1351,11 +1351,13 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1557 Variablen.
 | `HH_STAIRS_LAYER` | `src/hero_gait.c:88` |  |
 | `HH_STAND_WALL_OLD` | `src/game_main.c:3325` | (1738) FUN_8c10c266, 0x8c10c420..0x8c10c492: standing, the clip table's [2] STAND_WALL lies over [0] STAND with weight ctx+0x328 (the wall contact) -- the port kept the plain STAND.  HH_STAND_WALL_OLD=1 = alt. |
 | `HH_START_KIT` | `src/game_main.c:4765` | (1695) A level started directly (--ahf-index) never runs NEWGAME.ASB, so Jack had no pistol ammo item 79 -- and FUN_8c102ef8 refuses a reload when magazine == reserve, i.e. exactly when the pistol was EMPTY (0 == 0). … |
+| `HH_STATE_HEAD_OLD` | `src/head_look.c:385` | the player's own head, or -- (719) -- an enemy's: the DC applies both on bone 6 (FUN_8c1112a0 / FUN_8c0fe79c), so one hook serves both and object.c needs to know about neither. float pitch = s_pitch, yaw = s_yaw, w = … |
+| `HH_STATE_HEAD_TRACE` | `src/head_look.c:386` | the player's own head, or -- (719) -- an enemy's: the DC applies both on bone 6 (FUN_8c1112a0 / FUN_8c0fe79c), so one hook serves both and object.c needs to know about neither. float pitch = s_pitch, yaw = s_yaw, w = … |
 | `HH_STATS_TRACE` | `src/game_stats.c:10` | HH_STATS_TRACE=1: every count with the running block |
 | `HH_STEADY_OLD` | `src/player_fire.c:74` | (1704) 0x8c0ff530..0x8c0ff54a: max(\|ctx+0xe8\|, ctx+0xe4), the walking weights.  (725) took the trigger factor ctx+0xfc for it, which (792) showed to be AIMING: raising the gun made him unsteady. |
 | `HH_STEALTH_BEHIND` | `src/hero_stealth.c:194` | (1019) HH_STEALTH_BEHIND=<gegner>[:<abstand>[:v]]: Jack in diesem Bild hinter (v = vor) den Gegner stellen, gleiche Hoehe, Blick auf ihn -- ohne Koerperstoss (813) und ohne dass er wegpatrouilliert |
 | `HH_STEALTH_CLIP_OLD` | `src/game_main.c:3894` | (1950) 4/5: begun while walking, the stop put STAND over the clip |
-| `HH_STEALTH_HEAD_OLD` | `src/head_look.c:373` | the player's own head, or -- (719) -- an enemy's: the DC applies both on bone 6 (FUN_8c1112a0 / FUN_8c0fe79c), so one hook serves both and object.c needs to know about neither. float pitch = s_pitch, yaw = s_yaw, w = … |
+| `HH_STEALTH_HEAD_OLD` | `src/head_look.c:384` | the player's own head, or -- (719) -- an enemy's: the DC applies both on bone 6 (FUN_8c1112a0 / FUN_8c0fe79c), so one hook serves both and object.c needs to know about neither. float pitch = s_pitch, yaw = s_yaw, w = … |
 | `HH_STEALTH_LEVEL` | `src/hero_stealth.c:166` | (1019) 0x8c10f14c..0x8c10f15a: \|Heldenboden ctx+0x6c - Boden unter dem Gegner (FUN_8c077d9c(aiobj+0x34))\| < 10 -- dieselbe Ebene.  Im Port stehen beide mit pos[1] auf dem Boden.  HH_STEALTH_LEVEL=0 = ohne. |
 | `HH_STEALTH_NOPRESS` | `src/hero_stealth.c:190` | (1831) =1: only put him there, the fire button does the rest |
 | `HH_STEALTH_PUSH_OLD` | `src/asb_api.c:18262` | (2024) state 0x16, throttled: FUN_8c058dcc leaves his obj+0x1e3 at 0, so he is not in the list.  Jack stands 62 behind him, the push drove them 80 apart and the arm closed on nothing. HH_STEALTH_PUSH_OLD=1 = alt. |

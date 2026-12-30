@@ -82680,3 +82680,4 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** Ein eingeschobener Handler nimmt nur Rümpfe auf, die nach seinem Beginn geparkt wurden; der Absender wartet nur, wenn der Handler selbst noch läuft.
 - **Gemessen:** Kameras alt 11, 104, 46, neu 11, 104, 46, 8; Jack im Raum, Tür zu, Kampf beginnt.
 - **Regression:** 20 Level je 4 s (11–24, 27, 28, 30, 45, 49, 54) err=0; Mall nach 96:32 alt = neu; LEILA_OFFICE Szene, dann VrMenu wie (1882).
+- **Vom Nutzer bestätigt (2026-12-30):** Dunst im Besprechungsraum (2045). Im selben Video (`ahf_15_nebel.webm`) laufen Szene, Kamera, Kampf und Türknopf nach (2053) richtig.

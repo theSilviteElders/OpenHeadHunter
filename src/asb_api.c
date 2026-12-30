@@ -8894,6 +8894,18 @@ static void api_150(asb_script_t *s)   /* [150] set_camera_track_target (tentati
     camera_script_set_band(x, y, z);          /* (709) the mode-13 band: [a, b] and height c */
 }
 
+/* (2027) FUN_8c0339e4 writes more than the anchor: the eye (slot+0x9c, +0x148,
+ * its matrix, 0x8c2055e4) and the look angles (+0x90, +0x154, 0x8c2055f8) --
+ * slot 8 is THERE, it does not glide.  Another active slot keeps its view. */
+static int warp_cam_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_WARP_CAM_OLD"); old = v && v[0] == '1'; }
+    return old;
+}
+static long s_warp_frame = -1;   /* the frame of the last warp whose heading is still to come */
+static void warp_cam_snap(void) { if (camera_slot_get_active() == 8) camera_script_cut(); }
+
 static void api_151(asb_script_t *s)   /* [151] camera_behind_hero(angle_deg) â€” FUN_8c023b18 -> FUN_8c0339e4 */
 {
     /* DC: pops 1 float (rate), scales it by a fixed constant
@@ -8922,6 +8934,7 @@ static void api_151(asb_script_t *s)   /* [151] camera_behind_hero(angle_deg) â€
      * as a world point and the angle as a blend factor; it is gone. */
     float deg = asb_pop_float(s);
     GameObject *pl = asb_resolve_obj(g_asb_player_slot);   /* (709) */
+    if (pl && !warp_cam_old()) { warp_cam_snap(); s_warp_frame = -1; }
     if (pl) camera_script_init_behind(deg * 0.01745329f, pl->pos, pl->rot[1]);
 }
 
@@ -22851,6 +22864,12 @@ static void asb_hero_warp(const float at[3], const char *who)
     h->phys_vel_y = 0.0f;
     h->phys_last_safe_valid = 0;
     hero_turn_reset();
+    /* (2027) FUN_8c0ff994 ends in FUN_8c0339e4(slot 8, 0) (0x8c0ffa80): the
+     * follow camera is put behind him at once, on the heading he has now
+     * (API[256] turns him afterwards).  The port left it where it was, and it
+     * crept after him at 25 a frame: 4 s over the roof after Greywolf's film.
+     * HH_WARP_CAM_OLD=1 = alt. */
+    if (!warp_cam_old()) { warp_cam_snap(); camera_script_init_behind(0.0f, h->pos, h->rot[1]); s_warp_frame = (long)kmyGetFrameCount(); }
     fprintf(stderr, "[asb] %s: hero -> (%.0f, %.0f, %.0f)\n", who, h->pos[0], h->pos[1], h->pos[2]);
 }
 static int api_254_old(void)
@@ -22941,6 +22960,16 @@ static void api_256(asb_script_t *s)   /* [256] FUN_8c025cc0  set_player_heading
     GameObject *player = asb_resolve_obj(asb_get_player_slot());
     if (player) {
         player->rot[1] = angle_deg * (float)M_PI / 180.0f;
+        /* (2027) The warp cleared the aim factor (FUN_8c10bf4c: ctx+0xfc = 0),
+         * so a hero who was aiming leaves camera state 2 on the next tick, and
+         * that runs FUN_8c0339e4 again (0x8c036dc4) -- on the NEW heading.  The
+         * port's world goes on under a film and has forgotten the aim by then:
+         * PORT: always, also for a hero who was not aiming (there the ROM keeps
+         * the view on the old heading). */
+        if (s_warp_frame >= 0 && s_warp_frame == (long)kmyGetFrameCount()) {
+            warp_cam_snap(); camera_script_init_behind(0.0f, player->pos, player->rot[1]);
+        }
+        s_warp_frame = -1;
     }
 }
 

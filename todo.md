@@ -82428,3 +82428,16 @@ Regression 11/15/27: err=0.
 - **Gebaut:** Start (dazu Back wie bei den Szenen (1720), Return und Escape), Tastenstand jedes Bild mitgeführt. Gilt für alle Filme, auch den Vorspann.
 - **Gemessen** (Index 16, `HH_KILL_ENEMY=700:0`): Zufallstasten `HH_FUZZ=3`: alt Abbruch nach 0 Bildern, neu läuft er weiter (420 Bilder bis zum Laufende). Return seit Bild 685 gehalten: alt Abbruch nach 0, neu läuft er. Return frisch im Film: Abbruch wie gewollt.
 - Regression 11/15/27: err=0.
+
+(2026) vom Nutzer bestätigt: Der Film läuft.
+
+## (2027) Versetzter Held: die Kamera ist sofort da (`HH_WARP_CAM_OLD`)
+
+**Meldung des Nutzers:** Nach Greywolfs Film (16) dauert eine Kamerafahrt zu lange.
+- **ROM:** `API[254]`/`[255]` (FUN_8c0ff994) enden in FUN_8c0339e4(Platz 8, 0) (0x8c0ffa80). Das schreibt Auge, Blickwinkel und Filterstand (0x8c2055e4, 0x8c2055f8), die Kamera gleitet nicht. `API[151]` ruft dieselbe Routine.
+- **Port vorher:** Beim Versetzen geschah mit der Kamera nichts, bei `API[151]` wurde nur der Anker gesetzt. Sie kroch mit 25 je Bild über das Dach, 2200 Einheiten in rund 4 s.
+- **Gebaut:** `warp_cam_snap()` (nur wenn Platz 8 aktiv ist) und Anker hinter dem Helden, in beiden Fällen.
+- **Richtung:** Das Skript dreht den Helden erst danach (`API[256]`). Das Versetzen löscht den Zielfaktor (FUN_8c10bf4c), und wer zielte, bekommt die Kamera im nächsten Takt neu hinter sich (0x8c036dc4). Im Port läuft die Welt unter dem Film weiter und hat das Zielen dann vergessen. PORT: `API[256]` im selben Bild setzt die Kamera immer nach. Wer nicht zielte, behält im ROM nach dieser Lesart den Blick der alten Richtung; das ist nicht am Original geprüft.
+- **Gemessen:** Zwei Läufe mit verschiedener Blickrichtung: Kamera im ersten Bild nach dem Film bei (-11085, 1726, -862) und bleibt dort. Bild gegen das Video des Originals: Fässer, Geländer und Tank an derselben Stelle.
+- **Reichweite:** 23 Skripte benutzen `API[254]`/`[255]` (u. a. Tankstelle, Bank, Mall-Garage, Labor, Schiff); nur Index 16 ist angesehen.
+- Regression 11/15/27: err=0.

@@ -560,6 +560,10 @@ HQ (27), leise von hinten an einen Gegner: Der Arm liegt um den Hals, der Gegner
 - Regen: bleibt er beim Laufen, Rollen und Zielen?
 - Greywolf: trifft er? Aus großer Entfernung können Schüsse noch etwas zu kurz fallen; mit Flycast vergleichen.
 
-## Film nach Greywolf (todo (2026)) -- Film bestätigt, Übergang zur Dachkante offen
+## Film nach Greywolf (todo (2026)) -- Film bestätigt
 
 `./headhunter --ahf-index 16`, Greywolf besiegen: Läuft der Film bis zum Ende, auch wenn man A noch drückt? Filme überspringt man jetzt nur noch mit Start (Tastatur: Return oder Escape).
+
+## Kamera nach Greywolfs Film (todo (2027)) -- offen
+
+`./headhunter --ahf-index 16`: Nach dem Film steht die Kamera sofort hinter Jack an der Dachkante, ohne Fahrt.

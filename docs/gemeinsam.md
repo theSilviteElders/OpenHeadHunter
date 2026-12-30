@@ -585,3 +585,7 @@ Bei Greywolf (Index 16) oder Adam: Der Balken oben verläuft von Rot nach Orange
 ## Motorradrennen der Lizenztests (todo (2039)) -- offen
 
 `./headhunter --ahf-index 45`: grünes Startgitter um das Motorrad, während des Countdowns kein Losfahren, rote Gitter an den Kontrollpunkten, der Pfeil bleibt auch bei hohem Tempo an seinem Platz.
+
+## Feste Kameras und Rätsel (todo (2040)–(2042)) -- offen
+
+Alle Räume mit festen Kameras zeigten seit gestern einen etwas zu großen Ausschnitt; jetzt wie im Original. Beim Spielen auf Räume im HQ und in der Mall achten. Dazu: Bankrätsel (Glaswürfel) und Bombenkoffer (drei Codereihen sichtbar).

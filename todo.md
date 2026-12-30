@@ -82571,3 +82571,11 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gefunden** im Spielvideo (7527 s): Die Würfel sind durchscheinendes Glas mit hellen Kanten, der Tunnel ist kräftiger. Im Port waren es flache, deckende Farbflächen vor dunklem Grund.
 - **Ursachen in `draw_model()`:** Beim Einfärben war die Textur aus (die Farbe aus FUN_8c0a97dc ersetzt nur die Eckfarbe; `cube3` ist das Glasbild). `ADDI` wurde nicht beachtet (Kasten, zwei von drei Tunnelschichten). Der Kasten hat jede Seite in beiden Umlaufrichtungen, die DC verwirft eine.
 - **Gemessen** (Index 24, `HH_FIRE_EVENT=6:642 HH_BANKHACK_AUTO=play`): rote Würfelmitte 141, im Video 162 (dort ist alles etwas heller); vorher 255. Alle drei Stufen wie im Video.
+
+## (2042) Feste Raumkameras hatten seit (2019) einen falschen Bildwinkel (`HH_CAM_FOV_PULL`)
+
+- **Gefunden** im Spielvideo an Safe (43,6°), Bombentafel (45°) und Stanzmaschine (23,9°): Das Original war um 5,5 %, 5,9 % und 20 % größer; die Aufzugkabine (73,7°) stimmte.
+- **Ursache:** eigener Fehler aus (2019) vom 2026-12-30. `camera_set_perspective()` stellt danach die Vorgabe der Stadtkamera als Ziel ein, und `camera_update()` zog den Winkel jedes Bild ein Zehntel dorthin. Im Gleichgewicht wurden aus 18,06° senkrecht 21,37°.
+- **Gebaut:** Nach dem Setzen gilt der Winkel der Skriptkamera wieder als Ziel.
+- **Gemessen:** 18,05° (Debugger); Stanzmaschine und Safe decken sich mit dem Video. ROM-Formel 0x8c0c254c..6a (320 / tan(Winkel/2)) bestätigt.
+- Regression 11/15/27: err=0.

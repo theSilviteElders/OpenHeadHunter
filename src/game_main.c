@@ -3835,6 +3835,13 @@ static int level_scene_tick(float dt)
                     if (fabsf(fy - g_cam.fov_y) > 0.001f) {
                         g_cam.fov_y = fy; g_cam.target_fov = fy;
                         camera_set_perspective(&g_cam, fy, g_cam.aspect, g_cam.near_clip, g_cam.far_clip);
+                        /* (2042) camera_set_perspective() puts the LEVEL camera's
+                         * angle back as the target (2019), and camera_update()
+                         * pulled every fixed camera a tenth of the way there each
+                         * picture: 24 degrees were drawn as 28.  HH_CAM_FOV_PULL=1 = alt. */
+                        static int pull = -1;
+                        if (pull < 0) { const char *e = getenv("HH_CAM_FOV_PULL"); pull = (e && e[0] == '1'); }
+                        if (!pull) g_cam.target_fov = fy;
                     }
                 } else {
                     camera_set_roll(&g_cam, 0.0f, 0.0f, 0.0f);

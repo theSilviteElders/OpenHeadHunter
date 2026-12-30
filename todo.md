@@ -82745,7 +82745,8 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gefunden** im Spielvideo (4891 s) gegen `LICENCE_B04` (Index 44): Neben der verschlossenen roten Tür ist Jack im Original rot angeleuchtet, im Port grün.
 - **ROM:** `FUN_8c055630` (0x8c05564e..0x8c0556bc) setzt je Takt für jede Tür mit Texturanimation die Farbe ihres Lichts über `FUN_8c055a68` nach dem Bildwähler aus `API[26]`: 2 = (1,0,0), 1 = (0,1,0), 0 = (0,0,1). Eine Notiz um (608) hielt die drei Vektoren für Bewegungsachsen.
 - **Port vorher:** Das Licht behielt das Grün aus der Modelldatei.
-- **Gebaut:** `door_light_colour()` im Türtakt, `asb_static_light_set_colour()`.
+- **Gebaut:** `door_light_colour()` im Türtakt, färbt über das vorhandene `asb_static_lights_set_colour()` ((877)). Wie im ROM (0x8c055aa2) trifft es jetzt nur das erste Licht des Objekts.
+- **Geprüft ohne Fehler:** Die Fässer neben dem Gegner sind im Video grün, weil der Lichtfleck auf der Glasscheibe davor liegt (`Line01` hat einen LMAP-Block). Im Port ebenso.
 - **Reichweite:** `VR_DOOR_LIGHT` und `VR_DOOR_LIGHT_90` sind die einzigen Türmodelle mit Licht und Texturanimation.
 - **Gemessen:** B-4 beim Start rot wie im Video; alle vier Gegner getötet: Tür und Licht grün.
 - Regression 11/15/27/48: err=0.

@@ -15731,7 +15731,7 @@ static const EnemyDirectiveOps k_enemy_ops = {
  * jede animierte Flaeche, mit derselben `wert <= Zahl`-Pruefung wie
  * API[26]. (1751) Der Lichtfleck ueber FUN_8c0959bc steht nur
  * im VR-Test (vr_status_icons() = DAT_8c150e44). */
-static void asb_static_lights_set_colour(int owner, const float rgb[3]);   /* (877) */
+void asb_static_lights_set_colour(int owner, const float rgb[3]);   /* (877) */
 
 static void asb_enemy_texa_tick(AsbEnemySpawn *e, GameObject *o)
 {
@@ -32237,12 +32237,6 @@ void asb_static_lights_reset(void)
 }
 
 int asb_static_light_count(void) { return g_static_light_count; }
-/* (2059) FUN_8c055a68: the FIRST record of that owner gets the colour */
-void asb_static_light_set_colour(int owner, const float rgb[3])
-{
-    for (int i = 0; i < g_static_light_count; i++)
-        if (g_static_lights[i].owner == owner) { memcpy(g_static_lights[i].light.colour, rgb, 3 * sizeof(float)); return; }
-}
 AobLight *asb_static_light_rec(int i)        /* (1750) the record itself */
 {
     return i >= 0 && i < g_static_light_count ? &g_static_lights[i].light : NULL;
@@ -32402,15 +32396,16 @@ int asb_static_light_point(int owner, const float pos[3], const float rgb[3], fl
     return 1;
 }
 
-/* (877) FUN_8c055a68(obj, rgb): Farbe A (Satz +0x20) jedes Lichts, das obj
- * gehoert. */
-static void asb_static_lights_set_colour(int owner, const float rgb[3])
+/* (877) FUN_8c055a68(obj, rgb): Farbe A (Satz +0x20) des ersten Lichts, das
+ * obj gehoert. */
+void asb_static_lights_set_colour(int owner, const float rgb[3])
 {
     for (int i = 0; i < g_static_light_count; i++)
         if (g_static_lights[i].owner == owner) {
             g_static_lights[i].light.colour[0] = rgb[0];
             g_static_lights[i].light.colour[1] = rgb[1];
             g_static_lights[i].light.colour[2] = rgb[2];
+            return;                      /* (2059) 0x8c055aa2: the first record only */
         }
 }
 

@@ -1233,15 +1233,15 @@ float agd_door_value(int id)
  * locked VR doors lit Jack green.  HH_DOOR_LIGHT_OLD=1 = alt. */
 static void door_light_colour(const AgdDoorRecord *rec)
 {
-    extern void asb_static_light_set_colour(int, const float *) __attribute__((weak));
+    extern void asb_static_lights_set_colour(int, const float *) __attribute__((weak));
     static const float col[3][3] = { { 0, 0, 1 }, { 0, 1, 0 }, { 1, 0, 0 } };
     static int old = -1;
     if (old < 0) { const char *e = getenv("HH_DOOR_LIGHT_OLD"); old = e && e[0] == '1'; }
-    if (old || !asb_static_light_set_colour || !door_handle_still_valid(rec)) return;
+    if (old || !asb_static_lights_set_colour || !door_handle_still_valid(rec)) return;
     const AOBModel *m = objman_get_global()->slots[rec->handle]->aob_model;
     for (int si = 0; m && si < m->surface_count && si < AOB_MAX_SURFACES; si++) {
         if (m->surf_texa[si] < 0) continue;
-        if (m->texa_index[si] <= 2) asb_static_light_set_colour(rec->handle, col[m->texa_index[si]]);
+        if (m->texa_index[si] <= 2) asb_static_lights_set_colour(rec->handle, col[m->texa_index[si]]);
         return;                                  /* [+8][0]: the first one */
     }
 }

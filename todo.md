@@ -82644,3 +82644,4 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** Hüfthöhe `hero_hip_height()`.
 - **Gemessen** (27, Stickfolgen mit X, Sprung = über 60 Einheiten oder 25° je Bild): zwei Folgen bei 50 Hz alt 5, neu 1 (Auge gleitet um eine Wandkante); drei Folgen bei 60 alt 6, neu 0. Ohne X keine Sprünge.
 - **Regression (2048)–(2050):** Zufallstasten in 11, 15, 20, 22, 27; 12, 19, 30 mit Gegnerwache: err=0, kein Höhensprung.
+- **Vom Nutzer bestätigt (2026-12-30):** (2048), (2049) und (2050).

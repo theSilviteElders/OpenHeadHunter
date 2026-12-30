@@ -551,7 +551,7 @@ Stadt (54), Parkplatzausfahrt: seitlich an der gelben Säule vorbeirutschen wie 
 - Greywolf (16): Treffer geben jetzt Schmerzlaute, etwa jeder zweite, höchstens einer je Sekunde. Zielt er sauber mit ruhigem Becken?
 - Stadt (54): gleich nach dem Start an einer Ampel stehen; je Richtung brennt nur eine Lampe.
 
-## Genickgriff (todo (2024), (2028)) -- offen, bitte auch aus dem Zielen heraus
+## Genickgriff (todo (2024), (2028)) -- vom Nutzer als besser bestätigt (2026-12-30)
 
 HQ (27), leise von hinten an einen Gegner: Der Arm liegt um den Hals, der Gegner lehnt an Jack. Mit Flycast vergleichen.
 
@@ -603,6 +603,6 @@ In Zwischenszenen in Spielgrafik trägt Jack keine Pistole mehr, danach ist sie 
 
 Beim Treppensteigen wechselt die Radarkarte jetzt nach der Hüfthöhe, also etwas früher. Test: `./headhunter --ahf-index 23` (Treppenhaus der Mall), mit dem Original vergleichen.
 
-## Meldungen aus `ahf_27_cam_gegner_cipping.webm` (todo (2048)–(2050)) -- offen
+## Meldungen aus `ahf_27_cam_gegner_cipping.webm` (todo (2048)–(2050)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
-Genickgriff aus dem Zielen (2028): vom Nutzer als besser bestätigt (2026-12-30). Zu prüfen in 27: Kamera mit X in der Aufzugnische, Gegner im Türrahmen daneben, Tempo beim Rückwärtslaufen mit X.
+Genickgriff aus dem Zielen (2028): vom Nutzer als besser bestätigt (2026-12-30). Bestätigt in 27: Kamera mit X in der Aufzugnische, Gegner im Türrahmen daneben, Tempo beim Rückwärtslaufen mit X.

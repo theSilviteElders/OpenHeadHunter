@@ -265,6 +265,27 @@ int hero_walk_sweep_on(void)
  * FUN_8c058dce at 0x8c058e86).  `from` is the object's last resolved
  * position (phys_last_safe_*). */
 static int bvalid = 0; static float bprev[2];   /* the hero's last body point */
+/* (2051) HH_WALK_MAP="x0:x1:z0:z1:y:step": once -- where the hero's sphere is free
+ * ('.', letter = ground height in steps of 25 from y), touches (#), or no ground (space). */
+static void walk_map(const GameObject *o)
+{
+    static int done = 0; float x0, x1, z0, z1, y, st;
+    const char *e = done ? NULL : getenv("HH_WALK_MAP");
+    if (!e || kmyGetFrameCount() < 200) return;
+    done = 1;
+    if (sscanf(e, "%f:%f:%f:%f:%f:%f", &x0, &x1, &z0, &z1, &y, &st) != 6 || st <= 0.0f) return;
+    for (float z = z0; z <= z1; z += st) {
+        char row[400]; int n = 0;
+        for (float x = x0; x <= x1 && n < 399; x += st) {
+            float g; int sf;
+            if (!asw_ground_probe(x, y, z, &g, &sf)) { row[n++] = ' '; continue; }
+            float c[3] = { x, g + 80.0f, z };
+            int k = (int)floorf((g - y) / 25.0f + 0.5f);
+            row[n++] = sw_touches(o, c) ? '#' : k == 0 ? '.' : k > 0 ? (char)('A' + (k > 25 ? 25 : k - 1)) : (char)('a' + (k < -25 ? 25 : -k - 1));
+        }
+        row[n] = 0; fprintf(stderr, "[walkmap] z %6.0f |%s|\n", z, row);
+    }
+}
 static void obj_walk_sweep(GameObject *o, unsigned mask, const char *tag)
 {
     /* (1277) the hero's body offset ctx+0x40, measured in the running
@@ -356,7 +377,38 @@ int walk_sweep_point(const GameObject *self, const float from[3], const float to
     return dx*dx + dy*dy + dz*dz > 0.001f * 0.001f;
 }
 
-void hero_walk_sweep(GameObject *o)  { obj_walk_sweep(o, 0x100u, "Held"); }
+/* (2051) HH_STUCK_SCAN="x0:x1:z0:z1:y:step": once -- random walks with the sweep
+ * itself; reports where none of 16 directions gets the sphere 10 units away. */
+static void stuck_scan(const GameObject *o)
+{
+    static int done = 0; float x0, x1, z0, z1, y, st;
+    const char *e = done ? NULL : getenv("HH_STUCK_SCAN");
+    if (!e || kmyGetFrameCount() < 200) return;
+    done = 1;
+    if (sscanf(e, "%f:%f:%f:%f:%f:%f", &x0, &x1, &z0, &z1, &y, &st) != 6 || st <= 0.0f) return;
+    unsigned rs = 12345u; int n = 0, bad = 0, touch = 0; s_sw_mask = 0x100u;
+    for (float z = z0; z <= z1; z += st) for (float x = x0; x <= x1; x += st) {
+        float c[3] = { x, y + 80.0f, z }, g; int sf;
+        if (!asw_ground_probe(x, y, z, &g, &sf) || fabsf(g - y) > 60.0f || sw_touches(o, c)) continue;
+        for (int leg = 0; leg < 6; leg++) {
+            rs = rs * 1103515245u + 12345u; float a = (float)((rs >> 8) & 1023) * 6.2831853f / 1024.0f;
+            for (int k = 0; k < 12; k++) {
+                float to[3] = { c[0] + sinf(a) * 14.0f, c[1], c[2] + cosf(a) * 14.0f }, r[3]; int sl = 0;
+                sw_sweep(o, c, to, r, &sl); c[0] = r[0]; c[2] = r[2]; n++;
+            }
+            touch += sw_touches(o, c);
+            float best = 0.0f;
+            for (int d = 0; d < 16; d++) {
+                float q[3] = { c[0], c[1], c[2] }, b = (float)d * 0.39269908f;
+                for (int k = 0; k < 3; k++) { float to[3] = { q[0] + sinf(b) * 14.0f, q[1], q[2] + cosf(b) * 14.0f }, r[3]; int sl = 0; sw_sweep(o, q, to, r, &sl); q[0] = r[0]; q[2] = r[2]; }
+                float dd = hypotf(q[0] - c[0], q[2] - c[2]); if (dd > best) best = dd;
+            }
+            if (best < 10.0f) { if (bad++ < 30) fprintf(stderr, "[stuck] (%.1f, %.1f) von (%.0f, %.0f): hoechstens %.1f, beruehrt %d\n", c[0], c[2], x, z, best, sw_touches(o, c)); break; }
+        }
+    }
+    fprintf(stderr, "[stuck] %d Schritte, %d Beruehrungen, %d fest\n", n, touch, bad);
+}
+void hero_walk_sweep(GameObject *o)  { walk_map(o); stuck_scan(o); obj_walk_sweep(o, 0x100u, "Held"); }
 /* (2016) Where the coming sweep will put him, nothing written.  On the DC his
  * tick moves AND sweeps before the camera looks; the port sweeps after it, so
  * a roll into a wall gave the camera a hero 30 deep in the wall in every second

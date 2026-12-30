@@ -596,7 +596,7 @@ In Zwischenszenen in Spielgrafik trägt Jack keine Pistole mehr, danach ist sie 
 
 ## Rauch und Dunst (todo (2045), (2046)) -- offen
 
-- Mall nach dem Sturm der ACN: dichter weißer Rauch, Laserstrahlen sichtbar; der Text „Das ACN hat den Laden gestürmt“ kommt nach der Kamerafahrt. Test: `HH_CONDFLAG=96:32 ./headhunter --ahf-index 22`
+- **Bestätigt (2026-12-30):** Mall nach dem Sturm der ACN: dichter weißer Rauch, Laserstrahlen sichtbar; der Text „Das ACN hat den Laden gestürmt“ kommt nach der Kamerafahrt. Test: `HH_CONDFLAG=96:32 ./headhunter --ahf-index 22`
 - Treppenhaus der Mall (Index 67) verraucht; Besprechungsraum in HQ F3 (Index 15) mit grauem Dunst unter den Lampen.
 
 ## Radar: Stockwerk auf Treppen (todo (2047)) -- offen
@@ -606,3 +606,7 @@ Beim Treppensteigen wechselt die Radarkarte jetzt nach der Hüfthöhe, also etwa
 ## Meldungen aus `ahf_27_cam_gegner_cipping.webm` (todo (2048)–(2050)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 Genickgriff aus dem Zielen (2028): vom Nutzer als besser bestätigt (2026-12-30). Bestätigt in 27: Kamera mit X in der Aufzugnische, Gegner im Türrahmen daneben, Tempo beim Rückwärtslaufen mit X.
+
+## Rolltreppe in der Mall (todo (2051)) -- offen
+
+Jack soll nicht mehr im Handlauf stecken bleiben. Test: `HH_CONDFLAG=96:32 ./headhunter --ahf-index 22`, auf der Rolltreppe laufen und rollen.

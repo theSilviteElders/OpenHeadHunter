@@ -82645,3 +82645,15 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen** (27, Stickfolgen mit X, Sprung = über 60 Einheiten oder 25° je Bild): zwei Folgen bei 50 Hz alt 5, neu 1 (Auge gleitet um eine Wandkante); drei Folgen bei 60 alt 6, neu 0. Ohne X keine Sprünge.
 - **Regression (2048)–(2050):** Zufallstasten in 11, 15, 20, 22, 27; 12, 19, 30 mit Gegnerwache: err=0, kein Höhensprung.
 - **Vom Nutzer bestätigt (2026-12-30):** (2048), (2049) und (2050).
+
+## (2051) Rolltreppe der Mall: Jack geriet in den Handlauf und steckte fest (`HH_API18_WALKER_OLD`)
+
+- **Gemeldet** mit Bild (`ahf_22_stuck.png`, Index 22, `HH_CONDFLAG=96:32`): Jack hängt oben an der Rolltreppe zwischen Handlauf und Geländer.
+- **Ursache:** Die laufende Rolltreppe schiebt ihn jeden Takt mit API[18]. Der Port löschte dabei `phys_last_safe_valid` (973), also galt jeder Schub als Teleport und die Kollision war auf der ganzen Rolltreppe aus. Eine Rolle setzte ihn in den Handlauf.
+- **ROM:** `FUN_8c011130` schreibt nur die Objektlage; der Körperpunkt `ctx+0x34` bleibt, der nächste Schritt wird geprüft.
+- **Gebaut:** Bei Jack und Gegnern bleibt die letzte Lage stehen; Sprünge über 200 gelten weiter als Versetzen.
+- **Gemessen** (Zufallstasten ab der Rolltreppe, 9 s, Bilder mit Körperkugel in der Wand): Saat 22 alt 254, neu 0; Saat 25 alt 285, neu 0; Saat 26 und 27 bei 31 Bildern/s neu 0. Beide Rolltreppen tragen ihn weiter.
+- **Nicht nachgestellt:** die genaue Stelle des Bildes; die Läufe hingen an anderen Stellen desselben Handlaufs.
+- **Sonden:** `HH_WALK_MAP`, `HH_STUCK_SCAN` (`x0:x1:z0:z1:y:schritt`).
+- **Regression** 11, 13, 15, 27, 49: err=0.
+- (2045)/(2046) Rauch und Text nach der Kamerafahrt in der Mall **vom Nutzer bestätigt (2026-12-30)**.

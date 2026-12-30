@@ -4155,7 +4155,22 @@ static void api_018(asb_script_t *s)   /* [ 18] FUN_8c02164c  set_object_positio
          * FX-Objekts von (0,0,0) an seinen Platz fuer einen Gang durch
          * Waende und setzte es zurueck (z = 0).  Die DC schreibt die
          * Position schlicht.  HH_API18_KEEP_SAFE=1 = Kontrollarm. */
-        if (!getenv("HH_API18_KEEP_SAFE")) obj->phys_last_safe_valid = 0;
+        /* (2051) but the body point of the walk's sweep (ctx+0x34, ai+0x58) is
+         * not touched by FUN_8c011130: the running escalator of S37_39_MALL_SHOP
+         * carries Jack with this call EVERY tick, and clearing it switched his
+         * collision off up there -- a roll put him into the handrail for good.
+         * A jump of more than 200 is still a placement (obj_walk_sweep()).
+         * HH_API18_WALKER_OLD=1 = alt. */
+        static int wo = -1;
+        if (wo < 0) { const char *e = getenv("HH_API18_WALKER_OLD"); wo = e && e[0] == '1'; }
+        ObjectManager *om = objman_get_global();
+        int walker = 0;
+        if (!wo && om) {
+            int ps = asb_get_player_slot();
+            walker = ps >= 0 && obj == objman_get(om, ps);
+            for (int i = 0, n = asb_enemy_spawn_count(); !walker && i < n; i++) walker = asb_enemy_spawn_object(i) == obj;
+        }
+        if (!walker && !getenv("HH_API18_KEEP_SAFE")) obj->phys_last_safe_valid = 0;
     }
 }
 

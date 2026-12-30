@@ -82788,5 +82788,5 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
   - **Gebaut:** `api_014` setzt `OBJ_FLAG_ORIGIN_IS_ROOT` für Figuren ab 20 Knoten mit Wurzelverschiebung, ohne Clip und mit einem Platz ungleich (0, 0, 0). JackOnBike und BikeJack (am Nullpunkt angelegt) bleiben ausgenommen.
 - **Drehung:** `API[19]` baut mit `FUN_8c09a69c` P (0x8c09a7c0: m[2] = −sin b), gezeichnet wird v × P. (1330) sagt „Der Wurzelpfad hat das bereits“, die Bedingung in `object.c` traf aber jeden Wert ungleich 0 und transponierte auch hier. Jetzt nur noch bei 1 (Dateiwinkel).
   - **Reichweite:** jedes per Skript gedrehte Objekt mit Knoten, 51 Skripte. Fest eingetragene Winkel außer 0 und 180: Empfangsdame 130, zwei Polizeiautos in der Mall-Garage 200 und 230, Kisten −5,4 und −7, Bank 121 und 90, Biolager 90. Die `DSO_*`-Skripte rechnen ihre Winkel.
-- **Geprüft:** Index 32 direkt und nach dem Wechsel aus dem VR-Menü (gleiches Bild); Polizeiautos alt gegen neu angesehen, beide Lagen plausibel, kein Originalbild dazu.
+- **Geprüft:** Index 32 direkt und nach dem Wechsel aus dem VR-Menü (gleiches Bild); Polizeiautos alt gegen neu angesehen, beide Lagen plausibel. **Vom Nutzer bestätigt (2026-12-30):** Empfangsdame auch nach dem VR-Menü, Autos wie in Flycast.
 - Regression 11/12/13/14/15/27/44/45/54: err=0.

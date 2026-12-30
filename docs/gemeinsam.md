@@ -655,7 +655,7 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 
 Disc 2, Übergang vom Schiffsdeck F1 in den Frachtraum („Queen of Hearts B1“), ohne eine Taste zu drücken: Schwenkt die Kamera nach dem Einblenden etwa eine halbe Sekunde, oder steht sie sofort? Ein Savestate kurz vor dem Übergang reicht zum Nachmessen.
 
-## Empfangsdame im L.E.I.L.A-Büro, Polizeiautos (todo (2063)) -- offen
+## Empfangsdame im L.E.I.L.A-Büro, Polizeiautos (todo (2063)) -- vom Nutzer bestätigt (2026-12-30), Autos wie in Flycast
 
 - `./headhunter --ahf-index 32`: Die Empfangsdame steht hinter der Scheibe und schaut zum Schalter.
 - Mall-Garage (19): Die beiden brennenden Polizeiautos hinter dem Gitter stehen anders gedreht als bisher. Mit Flycast vergleichen.

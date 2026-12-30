@@ -1226,6 +1226,26 @@ float agd_door_value(int id)
  * (The port's old comment "0 = sliding, 1 = rotating" had them swapped.)
  * Only stepped while the door runs and once for an instant arm, as on the
  * DC.  HH_DOOR_MOVE=0 = alt (no transform); HH_DOOR_MOVE_TRACE=1. */
+/* (2059) FUN_8c055630 0x8c05564e..0x8c0556bc, every tick, moving or not: the
+ * door's lamp takes its colour from the TEXA frame API[26] picked -- 2 red
+ * (locked), 1 green, 0 blue, anything else as it is.  Only for a door with
+ * animated surfaces (obj+0x1a8 != 0).  The port kept the file's green, so the
+ * locked VR doors lit Jack green.  HH_DOOR_LIGHT_OLD=1 = alt. */
+static void door_light_colour(const AgdDoorRecord *rec)
+{
+    extern void asb_static_light_set_colour(int, const float *) __attribute__((weak));
+    static const float col[3][3] = { { 0, 0, 1 }, { 0, 1, 0 }, { 1, 0, 0 } };
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_DOOR_LIGHT_OLD"); old = e && e[0] == '1'; }
+    if (old || !asb_static_light_set_colour || !door_handle_still_valid(rec)) return;
+    const AOBModel *m = objman_get_global()->slots[rec->handle]->aob_model;
+    for (int si = 0; m && si < m->surface_count && si < AOB_MAX_SURFACES; si++) {
+        if (m->surf_texa[si] < 0) continue;
+        if (m->texa_index[si] <= 2) asb_static_light_set_colour(rec->handle, col[m->texa_index[si]]);
+        return;                                  /* [+8][0]: the first one */
+    }
+}
+
 static void door_step(AgdDoorRecord *rec)
 {
     static int on = -1, tr = -1;
@@ -1406,6 +1426,7 @@ void agd_door_tick(void)
      * erst der Verteilereintrag. */
     for (int i = 0; i < g_door_count; i++) {
         AgdDoorRecord *rec = &g_door_records[i];
+        door_light_colour(rec);
         if (!rec->busy) continue;
         rec->value += rec->rate;
         door_step(rec);                          /* (1048) FUN_8c055630's transform */

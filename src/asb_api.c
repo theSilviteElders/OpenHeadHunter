@@ -32237,6 +32237,12 @@ void asb_static_lights_reset(void)
 }
 
 int asb_static_light_count(void) { return g_static_light_count; }
+/* (2059) FUN_8c055a68: the FIRST record of that owner gets the colour */
+void asb_static_light_set_colour(int owner, const float rgb[3])
+{
+    for (int i = 0; i < g_static_light_count; i++)
+        if (g_static_lights[i].owner == owner) { memcpy(g_static_lights[i].light.colour, rgb, 3 * sizeof(float)); return; }
+}
 AobLight *asb_static_light_rec(int i)        /* (1750) the record itself */
 {
     return i >= 0 && i < g_static_light_count ? &g_static_lights[i].light : NULL;

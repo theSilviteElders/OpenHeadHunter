@@ -638,3 +638,7 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 ## Lizenztest C-4: Lichtstreifen (todo (2058)) und engere Bombenuhr (todo (2057)) -- offen
 
 `./headhunter --ahf-index 48`: Im ersten Gang leuchten an **beiden** Wänden senkrechte Streifen. `./headhunter --ahf-index 78`: Die Ziffern von COUNTDOWN stehen eng beieinander.
+
+## Lizenztest B-4: Türlicht (todo (2059)) -- offen
+
+`./headhunter --ahf-index 44`: Neben der verschlossenen roten Tür leuchtet Jack rot, neben einer entsperrten grün.

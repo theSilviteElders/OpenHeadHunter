@@ -82620,3 +82620,27 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen** (Disc 2, 74): F2 wie im Video. In 14, 15, 17, 18, 21, 22, 23, 28 am Startplatz dieselbe Karte wie vorher; auf Treppen wechselt sie jetzt rund 97 Einheiten früher.
 - **Offen, dieselbe Stelle (Disc 2, 74, Startkamera, 640x480):** Im Original endet das Meer bei Bildzeile 222 mit einem 3 Zeilen hohen blauen Streifen, darüber ist es bis zum Bergfuß (Zeile 198) schwarz. Im Port reicht das Meer bis Zeile 198, ohne Streifen. Die Farbe des Meeres stimmt (Nebelfarbe 10,10,20). Die Fernebene (20000) ist umgesetzt; Ursache offen.
 - Regression 11/15/27: err=0.
+
+## (2048) Gegner schnellte im Türrahmen auf den Türsturz (`HH_ENEMY_SNAP_ABOVE_OLD`)
+
+- **Gemeldet** (`ahf_27_cam_gegner_cipping.webm`, 111–114 s, Index 27).
+- **Ursache:** In der Türschwelle (−11064, 0) fehlt ein schmaler Streifen Bodendreiecke. `objman_ground_snap_object()` suchte dann ab 500 über den Füßen im `.ACT` und fand den Türsturz (711 statt 497). Der Gegner fiel herunter und wurde wieder hochgesetzt.
+- **ROM:** Beide Wege zur Gegnerhöhe kennen nur GBSP-Boden (1285).
+- **Gebaut:** Für alle außer Jack zählt über dem Kopf nur noch GBSP-Boden; ohne solchen bleibt die Höhe. Levels ohne GBSP-Boden wie bisher.
+- **Gemessen:** Gegner auf den Streifen gestellt (`HH_ENEMY_HOLD_AT=200:0:-11064:497:0`): alt 711, neu 497. Sonde `HH_SNAP_SCAN="x0:x1:z0:z1:y:schritt"` zeigt solche Stellen; im Level 318 von 147026 Rasterpunkten, die meisten hinter Wänden.
+
+## (2049) X gehalten und zurück: Jack rannte rückwärts (`HH_BACK_RUN_OLD`)
+
+- **Gemeldet** vom Nutzer. Betrifft X ohne R; mit R war es schon Gehtempo (1947).
+- **ROM:** `ctx+0x224` ist dann negativ. Doppelter Stickwert nur bei > 0 (0x8c104cbe..cca), Rennen nur bei > 0,5 (0x8c104e04..14). `ctx+0xe4` läuft von +1 durch 0 nach −1.
+- **Port:** übergab nur den Betrag.
+- **Gebaut:** Vorzeichen in `hero_gait.c` (`hero_gait_back()`, `hero_gait_sign()`).
+- **Gemessen** (Index 11): rückwärts vorher gleich schnell wie vorwärts, jetzt das 0,40-Fache (226 zu 567). Aus dem Rennen bremst er erst ab. R + X unverändert.
+
+## (2050) Kameraknopf X in engen Räumen: Auge sprang auf die andere Seite (`HH_CAM_SWING_FEET`)
+
+- **Gemeldet** im selben Video, Aufzugnische (18,5 s): Bild einer Wand für einige Bilder.
+- **Ursache:** Wandprüfung des Schwenks (1492). D ist der Abstand Auge–`0x8c2e1a64`, also zur Hüfte (1705); der Port nahm die Füße. Der Startpunkt lag dadurch in der Wand hinter Jack.
+- **Gebaut:** Hüfthöhe `hero_hip_height()`.
+- **Gemessen** (27, Stickfolgen mit X, Sprung = über 60 Einheiten oder 25° je Bild): zwei Folgen bei 50 Hz alt 5, neu 1 (Auge gleitet um eine Wandkante); drei Folgen bei 60 alt 6, neu 0. Ohne X keine Sprünge.
+- **Regression (2048)–(2050):** Zufallstasten in 11, 15, 20, 22, 27; 12, 19, 30 mit Gegnerwache: err=0, kein Höhensprung.

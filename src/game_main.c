@@ -176,6 +176,7 @@ static int   s_tank;
 static float s_tank_side, s_tank_fwd;
 static int jack_strafe_mode(void)
 {
+    if (hero_gait_on() && hero_gait_sign() < 0) return 1;                  /* (2049) */
     if (s_tank) return s_tank_fwd < 0.0f;      /* backwards = the strafe path at 180 degrees */
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_JACK_STRAFE"); on = !(e && e[0] == '0'); }
@@ -3138,7 +3139,20 @@ static int level_scene_tick(float dt)
                     if (!hero_sim || bike_active() || player_death_active() || hero_wall_cover_active() ||
                         ((hero_aim_pose_body_busy() || hero_roll_active()) && !hero_roll_keeps_gait())) hero_gait_reset();
                     else if (hero_roll_active()) ;                          /* (1953) state 3 leaves ctx+0xe4/+0xec alone */
-                    else hero_gait_tick(x, gait_aim, cr, dt * 30.0f);
+                    else {
+                        /* (2049) HH_BACK_RUN_OLD=1 = alt: X held and the stick back, he RAN backwards */
+                        static int bk_old = -1;
+                        if (bk_old < 0) { const char *e = getenv("HH_BACK_RUN_OLD"); bk_old = e && e[0] == '1'; }
+                        if (!bk_old) hero_gait_back(s_tank && s_tank_fwd < 0.0f);
+                        hero_gait_tick(x, gait_aim, cr, dt * 30.0f);
+                        if (!bk_old && s_tank && s_tank_fwd < 0.0f && hero_gait_sign() > 0) {
+                            /* still slowing down from going forwards */
+                            s_tank_fwd = -s_tank_fwd; dx = -dx; dz = -dz;
+                        }
+                        if (hero_gait_sign() < 0) {
+                            obj_forward_from_yaw(player->rot[1], &dx, &dz); dx = -dx; dz = -dz;
+                        }
+                    }
                     float wl = jack_cycle_len(player, cr ? "CROUCH_WALK" : "WALK"), rl = jack_cycle_len(player, "RUN");
                     if (wl <= 0.0f) wl = 159.9f;
                     if (rl <= 0.0f) rl = 358.5f;

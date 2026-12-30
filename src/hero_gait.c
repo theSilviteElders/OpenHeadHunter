@@ -14,6 +14,7 @@
 #include "object.h"
 
 static float s_walk, s_run;
+static int   s_back_in, s_neg;               /* (2049) ctx+0x224 < 0 this tick; ctx+0xe4 < 0 */
 static int   s_can_run, s_clip_walk = -1, s_clip_stand = -1;
 
 int hero_gait_on(void)
@@ -23,7 +24,9 @@ int hero_gait_on(void)
     return on;
 }
 
-void  hero_gait_reset(void) { s_walk = s_run = 0.0f; s_can_run = 0; }
+void  hero_gait_reset(void) { s_walk = s_run = 0.0f; s_can_run = 0; s_neg = 0; }
+void  hero_gait_back(int on) { s_back_in = on; }
+int   hero_gait_sign(void)  { return s_neg ? -1 : 1; }
 float hero_gait_walk(void)  { return s_walk; }
 float hero_gait_run(void)   { return s_run; }
 int   hero_gait_wants_run_clip(void) { return s_run > 0.0f || s_can_run; }
@@ -39,6 +42,23 @@ void hero_gait_tick(float x, float aim, int crouched, float g)
 {
     if (g <= 0.0f) return;
     int free_run = aim <= 0.0f;
+    /* (2049) X held, stick back: ctx+0x224 is NEGATIVE (0x8c103d56..).  "Twice the
+     * stick" asks ctx+0x224 > 0 (0x8c104cbe..0x8c104cca), the run ctx+0x224 > 0.5
+     * (0x8c104e04..14): backwards he walks at most, and ctx+0xe4 passes through 0
+     * on its way from +1 to -1. */
+    int back = s_back_in; s_back_in = 0;
+    if (back || s_neg) {
+        float v = s_neg ? -s_walk : s_walk, k = 0.3f * g, t;
+        if (x > 1.0f) x = 1.0f;
+        t = back ? -x : free_run ? (2.0f * x > 1.0f ? 1.0f : 2.0f * x) : x;
+        s_can_run = 0;
+        if (s_run > 0.0f) v = 1.0f;                                  /* 0x8c104db8 */
+        else if (v > t) { v += (t - v) * (k > 1.0f ? 1.0f : k); if (v < 0.01f && fabsf(t) < 0.01f) v = 0.0f; }
+        else            { v += k; if (v > t) v = t; }
+        s_run -= k; if (s_run < 0.01f) s_run = 0.0f;
+        s_neg = v < 0.0f; s_walk = fabsf(v);
+        return;
+    }
     if (x > 1.0f) x = 1.0f;
     s_can_run = free_run && !crouched && x > 0.5f;
     if (s_run > 0.0f) s_walk = 1.0f;

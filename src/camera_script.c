@@ -595,13 +595,20 @@ static void cam_swing_apply(const float hero_pos[3], const float goal[3], const 
         }
     }
     /* (1492) the type-14 camera's own pass (0x8c03735a..0x8c0373d8): D =
-     * |eye - hero feet| (FUN_8c011526, ctx+0x50), S = eye + D * view axis
+     * |eye - hero HIP| (FUN_8c011526, ctx+0x50, (2050)), S = eye + D * view axis
      * (FUN_8c09ae84, row 2 = forward), _cam mode 2 / mask 0x80 S -> eye; a hit
      * puts the eye there.  HH_CAM_SWING_COL_OLD=1 = without. */
     static int co = -1;
     if (co < 0) { const char *e = getenv("HH_CAM_SWING_COL_OLD"); co = (e && e[0] == '1'); }
     if (!co && asb_camera_tree_present()) {
-        float dx0 = eye[0] - hero_pos[0], dy0 = eye[1] - hero_pos[1], dz0 = eye[2] - hero_pos[2];
+        /* (2050) 0x8c2e1a64 = ctx+0x50 is the HIP (1705), not the feet: from the
+         * feet D came out some 50 too long, S lay behind Jack in the wall of a
+         * narrow place, and the eye was put on that wall for a few pictures.
+         * HH_CAM_SWING_FEET=1 = alt. */
+        extern float hero_hip_height(void);
+        static int fo = -1;
+        if (fo < 0) { const char *e = getenv("HH_CAM_SWING_FEET"); fo = (e && e[0] == '1'); }
+        float dx0 = eye[0] - hero_pos[0], dy0 = eye[1] - hero_pos[1] - (fo ? 0.0f : hero_hip_height()), dz0 = eye[2] - hero_pos[2];
         float D = sqrtf(dx0 * dx0 + dy0 * dy0 + dz0 * dz0);
         float cp = cosf(rot[0]);   /* look_at_euler: pitch = asin((eye.y - look.y) / len) */
         float F[3] = { sinf(rot[1]) * cp, -sinf(rot[0]), cosf(rot[1]) * cp };

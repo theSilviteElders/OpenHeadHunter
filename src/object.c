@@ -810,6 +810,7 @@ static void bike_pose_nodes(GameObject *obj, AOBModel *model, float af, float ar
 }
 
 static void objman_ground_snap_object(GameObject *obj, float dt);
+static void snap_scan(void);
 static void objman_horizontal_collision_object(GameObject *obj);
 static void objman_check_los_to_player(void);
 
@@ -1046,6 +1047,16 @@ void objman_update_all(ObjectManager *mgr, float dt)
         /* (699) the room tier (GBSP ground, crate boxes) for characters only */
         int character = (i == player_slot) || asb_enemy_index_for_object(i) >= 0;
         asb_collision_room_tier(character);
+        if (character) snap_scan();
+        {   /* HH_ENEMY_HOLD_AT="<frame>:<i>:<x>:<y>:<z>": enemy i put there at
+             * that frame and kept at x, z (his height is his own) */
+            static int hf = -2, hi; static float hx, hy, hz;
+            if (hf == -2) { const char *e = getenv("HH_ENEMY_HOLD_AT"); if (!e || sscanf(e, "%d:%d:%f:%f:%f", &hf, &hi, &hx, &hy, &hz) != 5) hf = -1; }
+            if (hf >= 0 && asb_enemy_index_for_object(i) == hi && (int)kmyGetFrameCount() >= hf) {
+                if ((int)kmyGetFrameCount() == hf) obj->pos[1] = hy;
+                obj->pos[0] = hx; obj->pos[2] = hz; obj->phys_last_safe_valid = 0;
+            }
+        }
         objman_ground_snap_object(obj, dt);
         if (i == player_slot && bike_active() && bike_col_rom())
             ;                                           /* (1297) bike_tick swept the vehicle body */
@@ -1116,6 +1127,31 @@ void objman_update_all(ObjectManager *mgr, float dt)
  * in game_main.c) -- imperceptible at 60 fps, and avoids coupling this
  * code to the player-movement block, which has unrelated in-progress
  * local changes. */
+/* (2048) HH_SNAP_SCAN="x0:x1:z0:z1:y:step": once, over a grid -- where the
+ * enemies' ground snap at feet height y differs from the GBSP ground alone. */
+static void snap_scan(void)
+{
+    static int done = 0; float x0, x1, z0, z1, y, st;
+    const char *e = done ? NULL : getenv("HH_SNAP_SCAN");
+    if (!e || kmyGetFrameCount() < 200) return;
+    done = 1;
+    if (sscanf(e, "%f:%f:%f:%f:%f:%f", &x0, &x1, &z0, &z1, &y, &st) != 6 || st <= 0.0f) return;
+    int n = 0, bad = 0;
+    for (float x = x0; x <= x1; x += st) for (float z = z0; z <= z1; z += st) {
+        float a[3] = { x, y + OBJ_STEP_HEIGHT + 1.0f, z }, b[3] = { x, y - 500.0f, z }, g = 0.0f; ActHit h; int s = 0, up = 0;
+        int have = asw_ground_probe(x, y, z, &g, &s);
+        int hit = asb_collision_query_segment(a, b, &h);
+        if (!hit) { a[1] = y + 500.0f; up = 1; hit = asb_collision_query_segment(a, b, &h); }
+        n++;
+        if (hit && fabsf(h.point[1] - y) < 60.0f && !up) continue;
+        if (have && fabsf(g - y) < 60.0f && !(hit && h.point[1] > y + 60.0f)) continue;
+        if (!hit || h.point[1] < y + 60.0f) continue;          /* only where he would be lifted */
+        if (bad++ < 400) fprintf(stderr, "[snap-scan] (%.0f, %.0f) GBSP %s %.0f | Fang %s %.0f%s poly %d\n", x, z,
+                                have ? "ja" : "NEIN", g, hit ? "ja" : "NEIN", hit ? h.point[1] : 0.0f, up ? " VON OBEN" : "", hit ? h.poly_index : 0);
+    }
+    fprintf(stderr, "[snap-scan] %d Punkte, %d wuerden ihn heben\n", n, bad);
+}
+
 static void objman_ground_snap_object(GameObject *obj, float dt)
 {
     /* (1284) THE HERO'S HEIGHT, as the controller sets it (0x8c10a1fe..
@@ -1204,6 +1240,22 @@ static void objman_ground_snap_object(GameObject *obj, float dt)
     ActHit hit;
     if (!asb_collision_query_segment(a, b, &hit)) {
         if (old_snap) return;
+        /* (2048) FUN_8c077d9c's "surface higher up" is GBSP ground only
+         * ((1285): both ROM ways to an enemy's height).  A door sill without a
+         * ground triangle (S48_HQ_2, x -11064) found the .ACT lintel 214 above
+         * and threw the guard onto it, he fell, and so on.  Without any GBSP
+         * ground he keeps his height.  HH_ENEMY_SNAP_ABOVE_OLD=1 = alt. */
+        static int above_old = -1;
+        if (above_old < 0) { const char *e = getenv("HH_ENEMY_SNAP_ABOVE_OLD"); above_old = (e && e[0] == '1'); }
+        if (!above_old && asw_ground_tri_count() > 0 &&
+            obj != objman_get(objman_get_global(), asb_get_player_slot())) {
+            float gy; int surf = 0;
+            if (asw_ground_probe(obj->pos[0], obj->pos[1], obj->pos[2], &gy, &surf) && fabsf(gy - obj->pos[1]) <= 500.0f) {
+                obj->pos[1] = gy; obj->phys_ground_material = (uint8_t)(surf & 0xf);
+            }
+            obj->phys_vel_y = 0.0f;
+            return;
+        }
         a[1] = obj->pos[1] + 500.0f;          /* nothing below: then from above */
         if (!asb_collision_query_segment(a, b, &hit)) return;
     }

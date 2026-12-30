@@ -31,7 +31,9 @@ int   hero_gait_on(void);
 void  hero_gait_reset(void);
 /* x = 0..1, aim = ctx+0xfc, g = 30-Hz ticks */
 void  hero_gait_tick(float x, float aim, int crouched, float g);
-float hero_gait_walk(void);                    /* ctx+0xe4 */
+void  hero_gait_back(int on);                  /* (2049) before the tick: the stick value is negative (X held) */
+int   hero_gait_sign(void);                    /* (2049) -1 while ctx+0xe4 < 0 */
+float hero_gait_walk(void);                    /* |ctx+0xe4| */
 float hero_gait_run(void);                     /* ctx+0xec */
 int   hero_gait_wants_run_clip(void);          /* RUN carries the pose */
 /* units a second for the walk clip of these lengths (one cycle) */

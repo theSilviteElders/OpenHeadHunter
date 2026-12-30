@@ -602,3 +602,7 @@ In Zwischenszenen in Spielgrafik trägt Jack keine Pistole mehr, danach ist sie 
 ## Radar: Stockwerk auf Treppen (todo (2047)) -- offen
 
 Beim Treppensteigen wechselt die Radarkarte jetzt nach der Hüfthöhe, also etwas früher. Test: `./headhunter --ahf-index 23` (Treppenhaus der Mall), mit dem Original vergleichen.
+
+## Meldungen aus `ahf_27_cam_gegner_cipping.webm` (todo (2048)–(2050)) -- offen
+
+Genickgriff aus dem Zielen (2028): vom Nutzer als besser bestätigt (2026-12-30). Zu prüfen in 27: Kamera mit X in der Aufzugnische, Gegner im Türrahmen daneben, Tempo beim Rückwärtslaufen mit X.

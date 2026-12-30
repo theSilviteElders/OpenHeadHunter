@@ -597,7 +597,7 @@ In Zwischenszenen in Spielgrafik trägt Jack keine Pistole mehr, danach ist sie 
 ## Rauch und Dunst (todo (2045), (2046)) -- offen
 
 - **Bestätigt (2026-12-30):** Mall nach dem Sturm der ACN: dichter weißer Rauch, Laserstrahlen sichtbar; der Text „Das ACN hat den Laden gestürmt“ kommt nach der Kamerafahrt. Test: `HH_CONDFLAG=96:32 ./headhunter --ahf-index 22`
-- Treppenhaus der Mall (Index 67) verraucht; Besprechungsraum in HQ F3 (Index 15) mit grauem Dunst unter den Lampen.
+- Treppenhaus der Mall (Index 67) verraucht; Besprechungsraum in HQ F3 (Index 15) mit grauem Dunst unter den Lampen. Direkt vor die Tür, Tastenfeld nimmt jede Eingabe an: `HH_CONDFLAG=112:1,112:2,112:8 HH_IMODE_AUTO=30 HH_IMODE_ANSWER=1 HH_HERO_GOTO=300:-10865:1000:-640:-1.57 ./headhunter --ahf-index 15`. Im Spiel: erst Gegnergruppe 8 besiegen, dann Code 1993.
 
 ## Radar: Stockwerk auf Treppen (todo (2047)) -- offen
 
@@ -611,6 +611,6 @@ Genickgriff aus dem Zielen (2028): vom Nutzer als besser bestätigt (2026-12-30)
 
 Jack soll nicht mehr im Handlauf stecken bleiben. Test: `HH_CONDFLAG=96:32 ./headhunter --ahf-index 22`, auf der Rolltreppe laufen und rollen.
 
-## Kamera vor dem Lampenraum, HQ F3 (todo (2052)) -- offen
+## Kamera vor dem Lampenraum, HQ F3 (todo (2052)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 `./headhunter --ahf-index 15`: aus dem Raum mit der Hängelampe in den Flur laufen, auch nach einem Tod mit „Weiter“. Die Kamera soll bei Jack bleiben.

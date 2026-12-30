@@ -82668,3 +82668,4 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen** (Zufallstasten): Kamera 14 fern vom Kistenraum: Saat 2 und 3 alt je 1, neu 0. S22_GS: Kamera 14 innen kommt alt wie neu aus dem Baum.
 - **Weiter nach dem Tod** im selben Level: zwei Läufe, Kameras 11 und 25 danach richtig, err=0.
 - **Regression** 11, 12, 15, 27, Disc 2/75: err=0. Sonde `HH_ZONE_MAP` (`x0:x1:z0:z1:y:schritt[:becken]`).
+- **(2052) vom Nutzer bestätigt (2026-12-30).** Tastenfeld vor dem Besprechungsraum: „bis die Luft rein ist“ ist richtig, solange Gegnergruppe 8 lebt (0xbe:8 → 112:8), Code 1993.

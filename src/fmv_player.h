@@ -25,6 +25,9 @@
 
 /* 0 = playing (the caller should block), -1 = could not start. */
 int  fmv_player_start(const char *scene_name);
+/* (2029) FUN_8c09e904 returns when the film is over: nothing else runs under
+ * it.  1 = the level must stand still.  HH_FMV_WORLD_RUNS=1 = alt. */
+int  fmv_player_freezes(void);
 void fmv_player_stop(void);
 int  fmv_player_playing(void);
 void fmv_player_tick(void);          /* per frame: pumps the pipes */

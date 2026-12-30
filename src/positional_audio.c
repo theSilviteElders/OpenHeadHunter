@@ -45,6 +45,7 @@ typedef struct {
     float  vol_b;       /* satz+0x28 -- der Wert AUS dem Skript           */
     float  max_dist;    /* satz+0x20 -- Abschaltentfernung UND Bezugsmass */
     float  ref_dist;    /* satz+0x1c -- innerhalb davon volle Lautstaerke */
+    int    film_paused; /* (2029) held under a film */
     int    menu_paused; /* (1348) vom Klangmodus angehalten */
     int    layer;       /* (1351) Ebene (DC rec+0x4a): der Modus beim Start */
     /* (1580) Wiedergabestand in BILDZEIT, nur unter HH_FIXED_DT gelesen. */
@@ -469,7 +470,7 @@ static int start_source(const char *wsnd_name,
     ps->held      = silent;
     snprintf(ps->name, sizeof ps->name, "%s", wsnd_name);
     ps->in_use    = 1;
-    ps->menu_paused = 0;
+    ps->menu_paused = 0; ps->film_paused = 0;
     ps->layer     = s_snd_mode;   /* (1351) started under mode m -> not held by m */
     ps->owner     = -1;
     ps->world     = world_space;
@@ -573,7 +574,7 @@ void pos_audio_emitter_play(int handle)
     alSourceRewind(ps->src);
     alSourcePlay(ps->src);
     ps->stopped = 0;
-    ps->menu_paused = 0;
+    ps->menu_paused = 0; ps->film_paused = 0;
     ps->start_frame = kmyGetFrameCount();
     if (ps->layer < s_snd_mode) { alSourcePause(ps->src); ps->menu_paused = 1; }
     if (emitter_trace()) fprintf(stderr, "[emitter] Bild %u START %d '%s' Laut=%.2f\n", kmyGetFrameCount(), handle, ps->name, g);
@@ -595,6 +596,7 @@ void pos_audio_emitter_stop(int handle)
     alSourceStop(s_sources[handle].src);
     s_sources[handle].stopped = 1;
     s_sources[handle].menu_paused = 0;
+    s_sources[handle].film_paused = 0;
 }
 
 int pos_audio_emitter_playing(int handle)
@@ -645,6 +647,28 @@ void pos_audio_set_mode(int mode)
         }
     }
     fprintf(stderr, "[pos_audio] Klangmodus %d: %d angehalten, %d fortgesetzt\n", mode, held, freed);
+}
+/* (2029) FUN_8c02e084, before a film: acDigiStop on all 16 effect voices.  A
+ * loop is only a request to the emitter tick and sounds again afterwards, a
+ * one-shot is gone. */
+void pos_audio_film(int on)
+{
+    int loops = 0, shots = 0;
+    if (!s_enabled) return;
+    for (int i = 0; i < MAX_POS_SOURCES; i++) {
+        PosSource *ps = &s_sources[i];
+        if (!ps->in_use) continue;
+        ALint st = 0;
+        alGetSourcei(ps->src, AL_SOURCE_STATE, &st);
+        if (on && st == AL_PLAYING) {
+            if (ps->loop) { alSourcePause(ps->src); ps->film_paused = 1; loops++; }
+            else { alSourceStop(ps->src); ps->stopped = 1; shots++; }
+        } else if (!on && ps->film_paused) {
+            ps->film_paused = 0;
+            if (st == AL_PAUSED && !ps->menu_paused) { alSourcePlay(ps->src); loops++; }
+        }
+    }
+    fprintf(stderr, "[pos_audio] Film %s: %d Schleifen, %d Einzelklaenge\n", on ? "an" : "aus", loops, shots);
 }
 void pos_audio_menu_pause(int on, int keep)
 {

@@ -2,6 +2,7 @@
  * tools/asset_debug.c (todo.md 597/598), reduced to one movie at a time. */
 
 #include "audio64.h"
+#include "positional_audio.h"
 #include "music.h"   /* (1163) hh_audio_mono */
 #include <stdio.h>
 #include <stdlib.h>
@@ -151,6 +152,13 @@ static int fmv_music_rom(void)
     return on;
 }
 
+static int world_runs(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_FMV_WORLD_RUNS"); v = e && e[0] == '1'; }
+    return v;
+}
+
 void fmv_player_stop(void)
 {
     proc_kill(&g_vproc);
@@ -174,11 +182,12 @@ void fmv_player_stop(void)
             fprintf(stderr, "[fmv] subtitle track stopped with the film\n");
         }
     }
-    if (g_playing) { fprintf(stderr, "[fmv] '%s' ended\n", g_name); kmySetOverlaySuppress(0); if (fmv_music_rom()) music_pause(0); }
+    if (g_playing) { fprintf(stderr, "[fmv] '%s' ended\n", g_name); kmySetOverlaySuppress(0); if (fmv_music_rom()) music_pause(0); if (!world_runs()) pos_audio_film(0); }
     g_playing = 0;
 }
 
 int fmv_player_playing(void) { return g_playing; }
+int fmv_player_freezes(void) { return g_playing && !world_runs(); }
 int fmv_player_frames_shown(void) { return g_frames_shown; }
 
 int fmv_player_start(const char *scene)
@@ -240,6 +249,7 @@ int fmv_player_start(const char *scene)
     glBindTexture(GL_TEXTURE_2D, 0);
     snprintf(g_name, sizeof(g_name), "Scene%s.4xm", scene);
     g_playing = 1;
+    if (!world_runs()) pos_audio_film(1);                 /* (2029) FUN_8c02e084 */
     if (fmv_music_rom()) music_pause(1);                  /* (1382) FUN_8c09ffd4 */
     /* The DC shows nothing but the movie (game mode 4 skips the HUD tick):
      * the same suppression the .ACM scenes use, honoured by every HUD hook. */

@@ -82453,3 +82453,11 @@ Regression 11/15/27: err=0.
 - **Gebaut:** Gewicht mal (1 − Körpergewicht), außer beim CROUCH-Clip; kein Kopfblick, solange der Griff oder Stoß läuft. Das erste gilt auch für Granate, Mine, schweren Treffer und Skriptaktionen.
 - **Gemessen** (Index 27, Zieltaste gehalten): Mit Lenkwert 0,6 (fest gesetzt, nur für den Test) zeigt der alte Stand das Bild aus dem Video, der neue den Arm um den Hals und den Kopf beim Gegner. Den Lenkwert im Lauf des Nutzers habe ich nicht gemessen.
 - Regression 11/15/27: err=0.
+
+## (2029) Unter einem Film steht das Spiel still (`HH_FMV_WORLD_RUNS`)
+
+**Anlass:** Beim Film nach Greywolf (2026) fiel auf, dass das Level darunter weiterlief.
+- **ROM:** `API[438]` = FUN_8c09e904 kehrt erst nach dem Film zurück, es läuft nichts nebenher. FUN_8c02e084 stoppt vorher die 16 Effektstimmen.
+- **Port vorher:** Nur das rufende Skript wartete. Jack folgte dem Pad, Gegner, andere Skripte und Uhren liefen weiter, der Regen war unter dem Film zu hören.
+- **Gebaut:** `level_scene_tick()` macht unter einem Film nur den Filmtakt; `pos_audio_film()` hält Schleifen an und beendet Einzelklänge. `HH_FMV_WORLD_RUNS=1` = alt.
+- **Gemessen** (Index 16, Stick vorwärts gehalten): alt läuft Jack unter dem Film von x ≈ -8860 bis -10372, neu keine einzige Weltzeile zwischen Filmstart und Ende. Filmlevel 49, 50, 55, 70: gleiche Filme und gleiche Folgelevel wie alt (nur 50 wechselte in den 13 s Laufzeit). Film 34 läuft bis zum eigenen Ende. Regression 11/15/27: err=0.

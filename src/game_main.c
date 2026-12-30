@@ -127,6 +127,7 @@ static int hero_lock_yaw(const GameObject *pl, float *out)
 #include "ama_loader.h"
 #include "morph_anim.h"
 #include "follow_job.h"
+#include "fmv_player.h"
 #include "asset_index.h"
 #include "fake_soldier.h"
 #include "video_mode.h"
@@ -2557,6 +2558,10 @@ static int level_scene_update(float dt)
 
 static int level_scene_tick(float dt)
 {
+    /* (2029) A film stops the game: FUN_8c09e904 comes back when it is over.
+     * The port let the level run on under it -- enemies walked and shot, Jack
+     * obeyed the pad, scripts and timers went on. */
+    if (fmv_player_freezes()) { fmv_player_tick(); return 0; }
     camera_slot_driven(CAMERA_DRIVE_BEGIN);                     /* (1961) */
     /* (706) FUN_8c04d830, the level simulation, runs only with bit 0x2 of
      * the mode's tick flags: objects freeze and the hero takes no

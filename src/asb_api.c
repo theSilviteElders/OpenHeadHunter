@@ -3976,6 +3976,26 @@ static void api_014(asb_script_t *s)   /* [ 14] FUN_8c021508  spawn_object(x,y,z
         obj->anim_time    = 0.0f;
         obj->type_handle  = type_id;                 /* obj+4 = the type descriptor */
         obj->type_space   = OBJTYPE_SPACE_NAMEDRES;  /* asb_named_res_ahf's space */
+        /* (2063) x,y,z is the DC object origin = the figure's root, as for the
+         * AGD's (1196) and the scenes' (1200) figures.  The L.E.I.L.A clerk is
+         * placed at y -255 over a floor at -350 and her root carries 85.3:
+         * added on top she hung in the wall above the counter window.  Only
+         * figures no clip will ever pose: the port keeps the hero's and the
+         * riders' position at the feet.  HH_SPAWN_ROOT_OLD=1 = alt. */
+        {
+            static int ro = -1;
+            if (ro < 0) { const char *e = getenv("HH_SPAWN_ROOT_OLD"); ro = e && e[0] == '1'; }
+            float rh = 0.0f;
+            for (int q = 0; obj->aob_model && q < obj->aob_model->node_count; q++)
+                if (obj->aob_model->nodes[q].parent < 0) { rh = obj->aob_model->nodes[q].local_matrix[7]; break; }
+            /* at (0, 0, 0): JackOnBike and BikeJack, bike.c places them */
+            int placed = fabsf(x) > 1.0f || fabsf(y) > 1.0f || fabsf(z) > 1.0f;
+            if (!ro && placed && fabsf(rh) > 1.0f && obj->aob_model->node_count >= 20 && !obj->anim &&
+                objtype_type_clip_count(type_id) == 0 && !objtype_find_clip(obj->name, NULL)) {
+                obj->flags |= OBJ_FLAG_ORIGIN_IS_ROOT;
+                fprintf(stderr, "[asb] spawn_object: '%s' steht mit der Huefte auf y %.0f (Wurzel %.1f)\n", obj->name, y, rh);
+            }
+        }
 
         /* (636) FUN_8c09934a is one constructor for both spawn paths, and
          * its tail instantiates the type's script list (the .AOB's ASLF

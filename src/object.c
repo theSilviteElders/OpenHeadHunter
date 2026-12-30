@@ -972,7 +972,14 @@ void objman_update_all(ObjectManager *mgr, float dt)
                      * HH_DYNO_ROOT_OLD=1 = untransposed. */
                     static int dold = -1;
                     if (dold < 0) { const char *e = getenv("HH_DYNO_ROOT_OLD"); dold = (e && e[0] == '1'); }
-                    if (obj->rot_from_file && !dold) { float q;
+                    /* (2063) only 1 = a DYNO file angle.  2 = API[19]: FUN_8c09a69c
+                     * builds P itself (0x8c09a7c0: m[2] = -sin b) and v x P is
+                     * what stands here -- (1330) said so, but the test took any
+                     * non-zero value and mirrored the yaw: the L.E.I.L.A clerk
+                     * turned her back to the counter.  HH_SCRIPT_ROOT_OLD=1 = alt. */
+                    static int sro = -1;
+                    if (sro < 0) { const char *e = getenv("HH_SCRIPT_ROOT_OLD"); sro = (e && e[0] == '1'); }
+                    if ((sro ? obj->rot_from_file != 0 : obj->rot_from_file == 1) && !dold) { float q;
                         q = root[1]; root[1] = root[4]; root[4] = q;
                         q = root[2]; root[2] = root[8]; root[8] = q;
                         q = root[6]; root[6] = root[9]; root[9] = q; }

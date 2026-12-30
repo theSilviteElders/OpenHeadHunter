@@ -10,6 +10,7 @@
 #include "licence.h"
 #include "locale.h"
 #include "ui_text.h"
+#include "font2d.h"
 #include "pause_menu.h"
 #include "player_hp.h"
 #include "game_mode.h"
@@ -161,6 +162,8 @@ void licence_test_api(int mode, int arg2, int arg3)
         g.list_up = 0; g.pending = 0; g.panel = 0;
         player_hp_heal(player_hp_max());                       /* 0x8c2e1ab0 = 100 */
         g.active = 1;
+        font2d_set_spacing("font_terminator", -3);               /* (2057) 0x8c094268 */
+        font2d_set_spacing("font_message", 3);                   /* 0x8c09427e */
         fprintf(stderr, "[licence] test %d begins, target %d s\n", g.licence, g.target);
         break;
     case 2:     /* FUN_8c0941b4 */

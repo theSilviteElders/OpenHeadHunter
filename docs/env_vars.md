@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1593 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1594 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -303,14 +303,14 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1593 Variablen.
 | `HH_BODY_SOUNDS_OLD` | `src/footsteps.c:273` | (1976) Group 0x19 (0x8c2400e8) is ALWAYS the concrete pair, whatever the ground (docs/formats.md): slot 0 CrouchDown at the crate grab (0x8c10bee2), slot 1 StandUp when he lets go (0x8c10925e) and on the ladder (0x8c1… |
 | `HH_BODY_Y` | `src/hero_body.c:482` | (1058) the sweep runs at ctx+0x34 - 20 = feet + 80: ctx+0x78 = hip - HGT_(clip, 0) (FUN_8c0ff994 0x8c0ffa66, FUN_8c02026a samples clip+0xc, HGT_'s slot -- 0x8c0bd3e8), the DC hero's origin is the hip, STAND's HGT_[0] … |
 | `HH_BOMBCASE_GROUND_OLD` | `src/anim_state.c:350` | (2040) the S52 bomb case has more bones than a man (its keys): lifted 12.8, its code board left the picture.  HH_BOMBCASE_GROUND_OLD=1 = alt. |
-| `HH_BOMB_AUTO` | `src/seq_puzzle.c:565` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
-| `HH_BOMB_BOARD` | `src/seq_puzzle.c:463` | ------------------------------------------------------------------ #include "object.h" #include "aob_loader.h" #include "anim_state.h" #include "camera.h" #include "camera_script.h" #include "hud_radar.h" #include "dc… |
+| `HH_BOMB_AUTO` | `src/seq_puzzle.c:567` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
+| `HH_BOMB_BOARD` | `src/seq_puzzle.c:465` | ------------------------------------------------------------------ #include "object.h" #include "aob_loader.h" #include "anim_state.h" #include "camera.h" #include "camera_script.h" #include "hud_radar.h" #include "dc… |
 | `HH_BOMB_CONTINUE_OLD` | `src/asb_api.c:10859` | (1775) FUN_8c07330c, 0x8c0736c0..0x8c0736d8: while the bomb clock runs (condition flag 0xbc/0) the Continue menu does not call FUN_8c0dcc50 but FUN_8c0dcb04("S52_FA"): flags, inventory, weapon, punch grid and statisti… |
-| `HH_BOMB_FORCE` | `src/seq_puzzle.c:359`, `src/seq_puzzle.c:371` | probe: HH_BOMB_FORCE=<ticks> hands in the right guess after that many armed ticks (API[453] + API[454]), to reach the board |
-| `HH_BOMB_G_OLD` | `src/seq_puzzle.c:655` | (1975) the board's lengths: (int)(n * G) without a rounding half (0x8c0318e0, 0x8c0314d0, 0x8c0317f4, 0x8c0312d0), counted once a logic tick: 2/10/20/50 at 60 Hz, 1/8/16/41 at 50.  HH_BOMB_G_OLD=1 = alt (unscaled, 20 … |
-| `HH_BOMB_ROTPROBE` | `src/seq_puzzle.c:601` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
-| `HH_BOMB_SEQ` | `src/seq_puzzle.c:639` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
-| `HH_BOMB_TRACE` | `src/seq_puzzle.c:466` |  |
+| `HH_BOMB_FORCE` | `src/seq_puzzle.c:361`, `src/seq_puzzle.c:373` | probe: HH_BOMB_FORCE=<ticks> hands in the right guess after that many armed ticks (API[453] + API[454]), to reach the board |
+| `HH_BOMB_G_OLD` | `src/seq_puzzle.c:657` | (1975) the board's lengths: (int)(n * G) without a rounding half (0x8c0318e0, 0x8c0314d0, 0x8c0317f4, 0x8c0312d0), counted once a logic tick: 2/10/20/50 at 60 Hz, 1/8/16/41 at 50.  HH_BOMB_G_OLD=1 = alt (unscaled, 20 … |
+| `HH_BOMB_ROTPROBE` | `src/seq_puzzle.c:603` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
+| `HH_BOMB_SEQ` | `src/seq_puzzle.c:641` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
+| `HH_BOMB_TRACE` | `src/seq_puzzle.c:468` |  |
 | `HH_BOOT_5060_OLD` | `src/game_main.c:4785` | (1543) The DC's boot: FUN_8c04e7de sets the PAL flag DAT_8c147b40 and, on a PAL console, the 60-Hz flag to 0; then HEADHUNTER.ASB (instr 161) requests the level "5060hz" before anything else. 5060HZ.ASB asks API[534] … |
 | `HH_BOSSCAM_OLD` | `src/camera_script.c:1258` | (1939) The same handler's two other modes, slot 0 again, on an object: 2  ADAM2 -- FUN_8c06176c, every frame while he is in play (0x8c0617b4): as mode 0, but it looks 200 - d / 3 over his origin 1  Jack lifts Adam's g… |
 | `HH_BOSS_GAIT_OLD` | `src/asb_api.c:13683` | (1722) the bosses' clips carry no prefix: Greywolf STAND WALK GREY_RUN, Ramirez STAND WALK RUN -- "_WALK" found nothing and they slid along in STAND.  HH_BOSS_GAIT_OLD=1 = alt. |
@@ -628,8 +628,9 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1593 Variablen.
 | `HH_FOLLOW_TRACE` | `src/follow_job.c:69` |  |
 | `HH_FONT_BILINEAR` | `src/font2d.c:547` | (1463) Point sampling, as on the DC: every font drawer (FUN_8c0e8460/8d84/9168/9598/ea22a) hands the polygon-header builder the fixed surface word 0x40 (`mov #64` -> sp+20 at 0x8c0e91c2), whose filter bits 2/3 are cle… |
 | `HH_FONT_CACHE_OLD` | `src/ui_text.c:208` | Fonts arrive by name and vary per record, so they are cached rather than loaded once at init like the subtitle pair. A failed load is remembered as a negative entry so a missing atlas is not retried every frame. stati… |
-| `HH_FONT_LEFT_OLD` | `src/font2d.c:652` |  |
+| `HH_FONT_LEFT_OLD` | `src/font2d.c:685` |  |
 | `HH_FONT_SPACE_OLD` | `src/font2d.c:532` | (1713) No space glyph exists.  FUN_8c0e79ba gives every charset cell without ink -- all charsets list ' ' -- the width cell_w / 3, integer (`mov #3,r0`, __divls at 0x8c0e7c6a), in the same table +0x202a as the letters… |
+| `HH_FONT_SPACING_OLD` | `src/font2d.c:642` |  |
 | `HH_FONT_WIDTH_OLD` | `src/font2d.c:383` | Per-cell tight ink bounds -> proportional advance. This is the same thing the DC does at load time (FUN_8c0e79ba scanning each cell via FUN_8c0e73f0), just computed over the whole grid up front instead of per charset … |
 | `HH_FONT_WIDTH_TRACE` | `src/font2d.c:427` | (1713) FUN_8c0e79ba's own width: FUN_8c0e73f0 returns the raw texel and any value != 0 is ink, so the faint outer edge counts (px_on's threshold made the letters up to a pixel narrower). Scanning from the right, a lon… |
 | `HH_FOOTSTEP_LOG` | `src/asb_api.c:27736`, `src/footsteps.c:153`, `src/footsteps.c:202` … | BERICHTIGT 2026-08-26. "ai_set_goal" war nie belegt und hat mit KI nichts zu tun. `FUN_8c0291ba` popt zwei Ganzzahlen und reicht sie an `FUN_8c0d73e4(bit, an)` weiter -- eine Setz/Loesch-Operation auf einem einzelnen … |
@@ -877,12 +878,12 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1593 Variablen.
 | `HH_LEVEL_TABLES_OLD` | `src/asb_api.c:35783` | (1884) FUN_8c094e6c, the level start, empties these; no script does it (none of the 217 calls API[564]) and the port did not either, so they grew from level to level: FUN_8c06e844  rooms: the VR range's room 35 sent i… |
 | `HH_LEVEL_WAIT_OLD` | `src/asb_api.c:15155` | (1819) and until the detection level ai+0xb0 is full: the tail of FUN_8c0ddda4 (0x8c0dde52 fails) raises +0x324 AND +0x320.  The port let the Fire through and swallowed the shot in asb_enemy_shoot_spread, the subgoal … |
 | `HH_LGTS_DUMP` | `src/asw_loader.c:3991` | Was: a hand-fitted parse that read the colour at a guessed offset, treated LGTS as a fixed 28-byte record, and stopped at NOPO -- leaving 'offset' inside the block's own sub-tag stream, so the outer loop resumed on HO… |
-| `HH_LICENCE_GOTO` | `src/licence_test.c:239` | HH_LICENCE_GOTO="<frame>:<x>:<y>:<z>" -- put the hero down there (a headless check of a finish zone: the on-foot tests end on event 9 with their exit zone, see todo (705)). |
-| `HH_LICENCE_PULSE_OLD` | `src/licence_test.c:258` | (1932) FUN_8c09346c runs once a tick (30 a second) and counts the panel, the two pulsing lines and msg_delay there; the port counted the first three once a picture, twice as fast at 60.  HH_LICENCE_PULSE_OLD=1 = alt. |
+| `HH_LICENCE_GOTO` | `src/licence_test.c:242` | HH_LICENCE_GOTO="<frame>:<x>:<y>:<z>" -- put the hero down there (a headless check of a finish zone: the on-foot tests end on event 9 with their exit zone, see todo (705)). |
+| `HH_LICENCE_PULSE_OLD` | `src/licence_test.c:261` | (1932) FUN_8c09346c runs once a tick (30 a second) and counts the panel, the two pulsing lines and msg_delay there; the port counted the first three once a picture, twice as fast at 60.  HH_LICENCE_PULSE_OLD=1 = alt. |
 | `HH_LICENCE_REBUILD` | `src/game_main.c:3652` | (1880) 0x8c094116..0x8c094134 / 0x8c0931b6: FUN_8c0dcc50 (the checkpoint in place, event 7), FUN_8c09568c (the entry), then event 1 at the level script.  Nothing is rebuilt: the script remembers that it has loaded, so… |
 | `HH_LICENCE_RESTART` | `src/game_main.c:3643` | (677) The licence test's result list (API[536] modes 0/1): PLAY AGAIN / Retry = the level rebuilt from its archive (the DC restores the checkpoint and re-fires event 1 at the script; the rebuild is that from the top);… |
-| `HH_LICENCE_TEST` | `src/licence_test.c:276` | HH_LICENCE_TEST="<frame>:<key>,..." keys u/d/a/b (30 Hz frames) |
-| `HH_LICENCE_TRACE` | `src/licence_test.c:264` |  |
+| `HH_LICENCE_TEST` | `src/licence_test.c:279` | HH_LICENCE_TEST="<frame>:<key>,..." keys u/d/a/b (30 Hz frames) |
+| `HH_LICENCE_TRACE` | `src/licence_test.c:267` |  |
 | `HH_LIC_DONE` | `src/asb_vm.c:1685` |  |
 | `HH_LIC_TEST` | `src/asb_vm.c:1677` | HH_LIC_TEST=<frame>: the licence progression and the two selection rings. The control arm is HH_LIC_DONE=<n>, the number of TRAINING licences per group that are marked completed. At 2 nothing may promote and nothing m… |
 | `HH_LIGHTMODEL` | `src/lighting.c:377`, `src/pause_menu.c:2625` | (1137) the night goggles: 0x8c0c434c..0x8c0c43b8 writes 1.0 to every vertex's light value instead of lighting it -- unlit, full colour static int model = -1;                 /* HH_LIGHTMODEL=0: unlit, a control arm |
@@ -1295,9 +1296,9 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1593 Variablen.
 | `HH_SEQ_PARK_TEST` | `src/seq_puzzle.c:98` | HH_SEQ_PARK_TEST=1 -- the park/restore round trip, checked at construction time (the one moment the record is provably fresh, so the probe cannot disturb a run in progress; it puts the record back afterwards). It has … |
 | `HH_SEQ_RESOLVE_OLD` | `src/asb_api.c:30443` | FUN_8c030b78 / FUN_8c0319ca resolve value_a/value_b through FUN_8c0567f8, the DYNO-id registry (API[28]'s lookup) -- not the script handle space. HH_SEQ_RESOLVE_OLD=1 = the old asb_resolve_obj() reading. |
 | `HH_SEQ_TARGET` | `src/seq_puzzle.c:44` | (1337) +0x24 vec3 -- the current step's target, written by FUN_8c031df8: obj = FUN_8c0567f8(*(short *)(rec+0x14 + pos * 2));   (DYNO id -> object) FUN_8c09aeb2(obj + 8, rec + 0x24);                    (its translation… |
-| `HH_SEQ_TIMER` | `src/seq_puzzle.c:352` | ------------------------------------------------------------------ #include "hud_sprite.h" #include "game_state.h" #include "locale.h" #include "ui_text.h" #include "kamui2.h" static int  g_show;             /* the ti… |
-| `HH_SEQ_TIMER_SET` | `src/seq_puzzle.c:366` | ------------------------------------------------------------------ #include "hud_sprite.h" #include "game_state.h" #include "locale.h" #include "ui_text.h" #include "kamui2.h" static int  g_show;             /* the ti… |
-| `HH_SEQ_TRACE` | `src/seq_puzzle.c:423` |  |
+| `HH_SEQ_TIMER` | `src/seq_puzzle.c:354` | ------------------------------------------------------------------ #include "hud_sprite.h" #include "game_state.h" #include "locale.h" #include "ui_text.h" #include "kamui2.h" static int  g_show;             /* the ti… |
+| `HH_SEQ_TIMER_SET` | `src/seq_puzzle.c:368` | ------------------------------------------------------------------ #include "hud_sprite.h" #include "game_state.h" #include "locale.h" #include "ui_text.h" #include "kamui2.h" static int  g_show;             /* the ti… |
+| `HH_SEQ_TRACE` | `src/seq_puzzle.c:425` |  |
 | `HH_SHADOW_KEEP_OLD` | `src/shadow_volume.c:435` | `FUN_8c03f60c`, je Bild aus der Hauptschleife `FUN_8c04d830`: in Modus 5 bekommt der Held (`_DAT_8c2e1a38`), in Modus 6 das Motorrad (`_DAT_8c2e1570`) die 12 Byte ab `obj+0xfc` als Wurfrichtung -- die Richtung seines … |
 | `HH_SHADOW_LOW_TRACE` | `src/shadow_volume.c:533` |  |
 | `HH_SHADOW_OFF` | `sdk/impl/kamui2.c:1931`, `src/shadow_volume.c:350` |  |
@@ -1543,8 +1544,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1593 Variablen.
 | `HH_VRMENU_STACK_OLD` | `src/vr_menu.c:299` | (2056) All widgets share one depth on the DC, so its list order decides: the opaque ones first, the additive backdrop over them.  That is why the black field round A and B is not seen there.  The z ladder put them in … |
 | `HH_VRMENU_TEST` | `src/vr_menu.c:425` | (683) the score bytes: FUN_8c09c322 reads the system file when no record is pending, then the loop over the 16 licences if (arg) licence_sync_scores(g.from_title); fprintf(stderr, "[vrmenu] page 0: %d widgets%s\n", g.… |
 | `HH_VR_GLOW` | `src/asb_api.c:15781` | (1751) 0x8c0933a0..: in the VR tests a spot of that colour under him |
-| `HH_VR_PAUSE_HP_OLD` | `src/licence_test.c:102` | (1813) FUN_8c09308a 0x8c0930..: _DAT_8c247668 = _DAT_8c2e1ab0 (the hero's health) on opening; FUN_8c09317c row 0 writes it back. HH_VR_PAUSE_HP_OLD=1 = not saved. |
-| `HH_VR_PAUSE_OLD` | `src/licence_test.c:108` |  |
+| `HH_VR_PAUSE_HP_OLD` | `src/licence_test.c:103` | (1813) FUN_8c09308a 0x8c0930..: _DAT_8c247668 = _DAT_8c2e1ab0 (the hero's health) on opening; FUN_8c09317c row 0 writes it back. HH_VR_PAUSE_HP_OLD=1 = not saved. |
+| `HH_VR_PAUSE_OLD` | `src/licence_test.c:109` |  |
 | `HH_VR_TEST` | `src/vr_status.c:58` | ------------------------------------------------------------------ |
 | `HH_VTX` | `sdk/impl/kamui2.c:1647` | Messsonde (`HH_VTX=1`): zaehlt je Kontext, wie viele Vertices ankommen, wie viele verworfen werden und in welchem Wertebereich sie liegen. Sie beantwortet die Frage aus todo (357) -- kommen aus der Levelszene ueberhau… |
 | `HH_VTX_AT` | `sdk/impl/kamui2.c:2034`, `sdk/impl/kamui2.c:2051` | Abdunkeln: nur Empfaenger (0x80) im Schatten (0x02). glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); if (g_cheap_on) { float f = (float)g_cheap_intensity / 255.0f; glStencilMask(0x00); glStencilFunc(GL_EQUAL, 0x82, 0… |

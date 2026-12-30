@@ -147,6 +147,8 @@ void seq_puzzle_create(int step_count)
     if (step_count < 0) step_count = 0;
     if (step_count > SEQ_MAX_STEPS) step_count = SEQ_MAX_STEPS;
     g_seq.count = (unsigned char)step_count;
+    { extern void font2d_set_spacing(const char *, int) __attribute__((weak));   /* (2057) 0x8c030876 */
+      if (font2d_set_spacing) font2d_set_spacing("Counter30", -3); }
     fprintf(stderr, "[seq] angelegt: %d Schritte\n", step_count);
     seq_puzzle_park_selftest();
 }

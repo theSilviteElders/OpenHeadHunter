@@ -82720,3 +82720,13 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Aufgabentext:** `VRMENU.AHF` hat `LICENCEBRIEFINGS.TXT` nur englisch, die übrigen Sprachen liegen in `HIGHPOLY.AHF`. Das ROM öffnet es mit `API[230]` (`FUN_8c095274`) vor dem Zeilenlader. `HH_BRIEFING_OLD=1` = alt.
 - **Gemessen:** Index 45, Pause im Countdown, VERLASSEN: alt „GO!“ im Menü und zwei Countdown-Schritte in der Pause, neu keins von beiden. Game Over in 11, dann LICENCE_A01, VRMenu: alt „font cache full (8): 'font_menu'“ und leere Köpfe, neu vollständig.
 - Regression 11/15/27/45: err=0.
+
+## (2057) Zeichenabstand der Schriften (`HH_FONT_SPACING_OLD`)
+
+- **Gefunden** beim Vergleich der Bombenuhr mit dem Spielvideo (9520 s): Die Ziffern stehen im Original enger.
+- **ROM:** Schriftsatz +0x212b ist ein Abstand, den alle Zeichner und das Messen nach jedem Zeichen addieren (0x8c0e9b9a). Der Lader setzt 0. Dauerhaft setzen ihn: `API[448]` Counter30 −3 (0x8c030876), Beginn eines Lizenztests font_terminator −3 (0x8c094268) und font_message +3 (0x8c09427e). `FUN_8c0b02bc` setzt für seine Texte kurz font_estilesmall −1; die gibt es im Port nicht.
+- **Gebaut:** `font2d_set_spacing()`, gerufen in `seq_puzzle_create()` und `licence_test_api(3)`. Wie im ROM bleibt der Wert für den Rest des Spiels, also auch am Tacho.
+- **Gemessen:** „CLEARED“ (englisch, 640 Punkte): Original 292 breit, alt 272, neu 290. Die Bombenuhr endet wie im Original.
+- **Geprüft ohne Änderung:** Das ROM zeichnet `OSD\CounterBack` hinter die Uhren. Das Modell liegt in der XZ-Ebene und ist weder im Original noch im Port zu sehen.
+- **Levelwechsel gegen `FUN_8c094e6c`:** Alle Aufrufe und Nullsetzungen noch einmal mit dem Port verglichen; nach (2056) fehlt keine mehr mit sichtbarer Tabelle.
+- Regression 11/15/27: err=0.

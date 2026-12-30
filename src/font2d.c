@@ -610,15 +610,48 @@ static float slot_advance(const Font2DFont *f, int slot)
     return (float)(g->x1 + 1);
 }
 
+/* (2057) the font record's spacing byte +0x212b, added after EVERY character
+ * by the drawers and the measurer (0x8c0e9b9a).  The loader zeroes it, two
+ * places set it for good: API[448] (0x8c030876) Counter30 = -3, and the start
+ * of a licence test (0x8c094268, 0x8c09427e) font_terminator = -3,
+ * font_message = +3.  HH_FONT_SPACING_OLD=1 = always 0. */
+static struct { char name[32]; int px; } s_spacing[8];
+static int s_spacing_n;
+
+static int name_is(const char *file, const char *name)
+{
+    size_t n = strlen(name);
+    return strncasecmp(file, name, n) == 0 && (file[n] == 0 || file[n] == '.');
+}
+
+void font2d_set_spacing(const char *name, int px)
+{
+    int i = 0;
+    while (i < s_spacing_n && strcasecmp(s_spacing[i].name, name) != 0) i++;
+    if (i == s_spacing_n) {
+        if (i >= (int)(sizeof(s_spacing) / sizeof(s_spacing[0]))) return;
+        snprintf(s_spacing[i].name, sizeof(s_spacing[i].name), "%s", name);
+        s_spacing_n++;
+    }
+    s_spacing[i].px = px;
+}
+
+static float spacing_of(const Font2DFont *f)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_FONT_SPACING_OLD"); old = e && e[0] == '1'; }
+    for (int i = 0; i < s_spacing_n && !old; i++)
+        if (name_is(f->name, s_spacing[i].name)) return (float)s_spacing[i].px;
+    return 0.0f;
+}
+
 float font2d_text_width(const Font2DFont *f, const char *text, float scale)
 {
     if (!f || !text) return 0.0f;
-    float wsum = 0.0f;
+    float wsum = 0.0f, sp = spacing_of(f);
     for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
-        if (*p == ' ') { wsum += f->space_advance; continue; }
-        int slot = f->ascii_to_slot[*p];
-        if (slot < 0) { wsum += f->space_advance; continue; }
-        wsum += slot_advance(f, slot);
+        int slot = *p == ' ' ? -1 : f->ascii_to_slot[*p];
+        wsum += (slot < 0 ? f->space_advance : slot_advance(f, slot)) + sp;
     }
     return wsum * scale;
 }
@@ -651,16 +684,16 @@ void font2d_draw(const Font2DFont *f, float x, float y, float scale,
     static int left_old = -1;
     if (left_old < 0) { const char *e = getenv("HH_FONT_LEFT_OLD"); left_old = e && e[0] == '1'; }
 
-    float cx = x;
+    float cx = x, sp = spacing_of(f);
     float ch = (float)f->cell_h * scale;
     float tw = (float)f->tex_w, th = (float)f->tex_h;
 
     glBegin(GL_QUADS);
     for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
         if (*p == '\n') { y += (float)f->cell_h * scale; cx = x; continue; }   /* (1745) FUN_8c0e8460, char 10 */
-        if (*p == ' ') { cx += f->space_advance * scale; continue; }
+        if (*p == ' ') { cx += (f->space_advance + sp) * scale; continue; }
         int slot = f->ascii_to_slot[*p];
-        if (slot < 0) { cx += f->space_advance * scale; continue; }
+        if (slot < 0) { cx += (f->space_advance + sp) * scale; continue; }
 
         const Font2DGlyph *gl = &f->glyphs[slot];
         /* (2055) FUN_8c0e8460 0x8c0e8738..0x8c0e87a4: the quad runs from the
@@ -685,7 +718,7 @@ void font2d_draw(const Font2DFont *f, float x, float y, float scale,
         glTexCoord2f(u1, v1); glVertex2f(px2, py2);
         glTexCoord2f(u0, v1); glVertex2f(px1, py2);
 
-        cx += slot_advance(f, slot) * scale;
+        cx += (slot_advance(f, slot) + sp) * scale;
     }
     glEnd();
 

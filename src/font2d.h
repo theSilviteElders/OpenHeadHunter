@@ -71,6 +71,9 @@ int  font2d_load_from_memory(const uint8_t *pvr, int pvr_len,
 /* Load a font atlas from a file on disk. Returns 0 on success. */
 int  font2d_load(const char *path, Font2DFont *out);
 
+/* (2057) the DC font record's spacing byte +0x212b, by font name */
+void font2d_set_spacing(const char *name, int px);
+
 /* Register a font's cell->character order at runtime, exactly as the game does
  * itself: HEADHUNTER.ASB declares all eleven shipped fonts through API[282],
  * and levels may declare their own (LICENCE_A01.ASB registers

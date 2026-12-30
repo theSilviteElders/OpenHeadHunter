@@ -163,7 +163,7 @@ static void scene_update_inner(float dt)
     if (bike_active()) game_stats_bike(dt, (float)bike_kmh());
     /* Positions-Folgeauftraege (API[40]/[41], todo.md 553) -- der DC
      * arbeitet sie in FUN_8c0a1340 je Bild ab. */
-    follow_job_tick();
+    if (follow_job_early()) follow_job_tick();
     /* Das Pausenmenue oeffnet und schliesst sich am Spielmodus (565). */
     pause_menu_tick(dt);
     idle_dimmer_tick();                         /* (1351) FUN_8c0ce2f8 */

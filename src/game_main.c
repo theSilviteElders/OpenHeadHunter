@@ -4599,6 +4599,7 @@ static void level_scene_render(void)
       if (tr && (++n % ev) == 0) fprintf(stderr, "[cam] render pos (%.0f, %.0f, %.0f) target (%.0f, %.0f, %.0f) yaw %.2f pitch %.2f dist %.0f type %d\n",
           g_cam.pos[0], g_cam.pos[1], g_cam.pos[2], g_cam.target[0], g_cam.target[1], g_cam.target[2], g_cam.yaw, g_cam.pitch, g_cam.distance, g_cam.type); }
     camera_apply(&g_cam);
+    if (!follow_job_early()) follow_job_tick();                /* (2025) FUN_8c0a1340, head of the draw pass */
     camera_view_axis_set(g_cam.pos, g_cam.target);             /* (1311) */
     camera_view_up_set(g_cam.up);                              /* (1318) */
     {   float fw[3], ey[3], up[3];                             /* (1318) FUN_8c0b02bc */

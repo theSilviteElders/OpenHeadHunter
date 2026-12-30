@@ -53,6 +53,12 @@
 #define HH_FOLLOW_JOB_H
 
 #define FOLLOW_JOB_MAX          40
+/* (2025) FUN_8c0a1340 runs at the head of the draw pass FUN_8c0c3b34, i.e. with
+ * this frame's camera.  The port did it in the update, before camera_update():
+ * a frame late.  The rain cylinder is 12.3 wide and the camera of a running
+ * Jack does more than that in a frame -- it stood outside and the rain was
+ * gone.  HH_FOLLOW_EARLY=1 = alt. */
+int follow_job_early(void);
 #define FOLLOW_JOB_TYPE_CAMERA   0
 
 /* `API[40]`. Ergebnis: der Auftragsindex, oder -1 wenn die Reihe voll ist

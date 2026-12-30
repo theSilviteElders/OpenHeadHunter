@@ -552,3 +552,10 @@ Stadt (54), Parkplatzausfahrt: seitlich an der gelben Säule vorbeirutschen wie 
 ## Genickgriff (todo (2024)) -- offen
 
 HQ (27), leise von hinten an einen Gegner: Der Arm liegt um den Hals, der Gegner lehnt an Jack. Mit Flycast vergleichen.
+
+## Dach mit Greywolf (todo (2025)) -- offen
+
+`./headhunter --ahf-index 16`:
+- Boden: nass mit Flecken, rotem Lichtschein und Spiegelungen?
+- Regen: bleibt er beim Laufen, Rollen und Zielen?
+- Greywolf: trifft er? Aus großer Entfernung können Schüsse noch etwas zu kurz fallen; mit Flycast vergleichen.

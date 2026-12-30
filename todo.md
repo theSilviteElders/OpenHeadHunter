@@ -82390,3 +82390,29 @@ Regression 11/15/27: err=0.
 - **Gemessen** (Abstand in der Mitte des Clips): HQ (27) 32 bis 34 statt 80, Tankstelle (22) 34 statt 80, Index 12 (`FAT_STEALTH_ATTACKED`) 43. Bildfolge: Arm um den Hals, Ruck am Kopf, der Gegner sackt zusammen.
 - Regression 11/15/27: err=0.
 - **Offen:** `obj+0x1e3` = 0 nimmt ihn im ROM auch aus den Kollisionsabfragen (0x8c044e2c, 0x8c0444fe). Im Port nicht geprüft.
+
+## (2025) Dach mit Greywolf (Index 16): nasser Boden, Regen beim Laufen, Kanone trifft
+
+**Meldung des Nutzers:** Der Boden sieht falsch aus (Beleuchtung und Wasser fehlen), Greywolf schießt zu kurz, der Regen verschwindet beim Vorwärtslaufen. Vergleichsbild: Video des Originals.
+
+**1. Boden** (`HH_TEXA_SURF_OLD=1` = alt):
+- **Daten:** Der Boden ist die neunte Fläche von `Walls_building` und hat nur eine TEXA-Animation: `rainframes0000`..`0005`, Folge 0..5, halb durchsichtig. Darunter liegt die gespiegelte Welt (`Mirror_*`).
+- **Port vorher:** `asw_take_texa()` hängte die Animation an `surf_fill_cursor`. Die Inline-Leser der ASW bewegen ihn nie, er steht auf 0. Die Bilder landeten bei der Wand (Fläche 0), der Boden blieb ohne Textur und undurchsichtig und verdeckte die Spiegelwelt.
+- **Gebaut:** die offene, also letzte Fläche, wie bei TEXT.
+- **Gemessen:** Fläche 8 läuft durch 0..5, je rund 492 Zeichnungen. In allen ASW liegen 35 von 386 TEXA nicht auf der ersten Fläche, in 12 Dateien (u. a. SHIP_MAIN_F4, LAB_ELEVATOR, LAB_UGROUND, HQ_3, BANK, GASSTATION). Refshots villa/hq3/gs_fog: 0 Pixel Unterschied. Die übrigen betroffenen Stellen sind nicht angesehen.
+
+**2. Regen** (`HH_FOLLOW_EARLY=1` = alt):
+- **ROM:** Der Folgeauftrag FUN_8c0a1340 (`API[40]`) läuft am Anfang des Zeichendurchgangs FUN_8c0c3b34, also mit der Kamera dieses Bildes.
+- **Port vorher:** Er lief im Update vor `camera_update()`, ein Bild zu spät. Der `RainCylinder` hat nur 12,3 Halbmesser; die mitlaufende Kamera war beim Zeichnen schon draußen.
+- **Gebaut:** Aufruf nach `camera_apply()`. Weil die Knotenmatrizen dann schon stehen, verschiebt `obj_move_late()` sie mit.
+- **Gemessen:** Bildfolge 1240 bis 1360 mit Laufen ab 1250: Regen in allen acht angesehenen Bildern, vorher Abriss ab etwa 1265.
+
+**3. Kanone** (`HH_GW_ARM_OLD=1` = alt):
+- **ROM:** FUN_8c06ae24 legt die FIRE-Clips auf die Knochen 0..44 (0x8c06b1d6, 0x8c06b204, 0x8c06b2f4). Klasse 2 nimmt 0..34.
+- **Port vorher:** `pose_aim_layer()` hört bei Knochen 14 auf, der Grenze der Klasse 0 und des Helden. Greywolfs Kanone sitzt an Knochen 29: Der Arm blieb im STAND-Clip und schoss 21 Grad in den Boden. (2022) hatte nur die äußere Grenze angehoben.
+- **Gebaut:** `pose_aim_layer_any()` ohne diese Grenze, Klasse 1 bis Knochen 44.
+- **Gemessen:** Neigung im Schussbild -4,4 statt -21 Grad (Weg zu Jacks Füßen -3,1), seitlich 0,0 statt -5,3 Grad. Einschlag rund 1420 bis 1550 statt 230 vor der Mündung. Lauf mit Vorrücken: Jack stirbt nach dem fünften Schuss.
+- **Bleibt:** Der Feuerclip schwankt selbst zwischen -1,4 und -4,4 Grad. Aus rund 2000 Entfernung liegt der Einschlag deshalb bis etwa 600 vor Jack. Ob das Original im selben Bild schießt, ist nicht gemessen.
+- `HH_CLASS_STACK_TRACE` druckt jetzt auch Neigung, Höhe und Feuerbild.
+
+Regression 11/15/27: err=0.

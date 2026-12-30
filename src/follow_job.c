@@ -46,6 +46,13 @@ void follow_job_cancel(int idx)
     memset(&g_jobs[g_count], 0, sizeof(g_jobs[g_count]));
 }
 
+int follow_job_early(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_FOLLOW_EARLY"); v = e && e[0] == '1'; }
+    return v;
+}
+
 void follow_job_tick(void)
 {
     float p[3];
@@ -57,7 +64,10 @@ void follow_job_tick(void)
         if (g_jobs[i].type != FOLLOW_JOB_TYPE_CAMERA) continue;
         o = objman_get(objman_get_global(), g_jobs[i].obj);
         if (!o) continue;
-        obj_set_pos(o, p[0], p[1], p[2]);
+        if (follow_job_early()) obj_set_pos(o, p[0], p[1], p[2]);
+        else obj_move_late(o, p[0], p[1], p[2]);
+        if (getenv("HH_FOLLOW_TRACE"))
+            fprintf(stderr, "[follow] '%s' -> (%.0f, %.0f, %.0f) Flags 0x%x\n", o->name, p[0], p[1], p[2], (unsigned)o->flags);
     }
 }
 

@@ -306,6 +306,7 @@ static inline void obj_forward_from_yaw(float yaw, float *out_x, float *out_z)
 
 // --- GameObject helpers ---
 void      obj_set_pos(GameObject *obj, float x, float y, float z);
+void obj_move_late(GameObject *obj, float x, float y, float z);   /* (2025) nodes too */
 void      obj_set_rot(GameObject *obj, float rx, float ry, float rz);
 /* (883) Ein Punkt im Modellraum in die Welt -- genau die Abbildung, mit der
  * obj_render() die (nicht gehaeuteten) Vertices setzt: world_matrix, sonst

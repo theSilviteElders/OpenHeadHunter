@@ -72,6 +72,9 @@ int   pose_reload_layer(const struct GameObject *obj, int slot, const char *clip
  * frames), mixed by h (0..1) with `other`, weight w. */
 int   pose_aim_layer(const struct GameObject *obj, int slot, const char *mid, const char *other, float h,
                      float frame, float w, float *qx, float *qy, float *qz, float *qw);
+/* (2025) the same for every slot, not only 0..14 */
+int   pose_aim_layer_any(const struct GameObject *obj, int slot, const char *mid, const char *other, float h,
+                     float frame, float w, float *qx, float *qy, float *qz, float *qw);
 
 /* (1121) the weapon layer's end, FUN_8c08ef88 + the slot-2 product: slots
  * 0/1 keep `base` (store into cache), slot 2 gets the layer's 0..2 chain

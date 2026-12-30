@@ -932,7 +932,14 @@ int pose_wiggle(const GameObject *obj, int slot, const char *clip, float c, floa
 int pose_aim_layer(const GameObject *obj, int slot, const char *mid, const char *other, float h,
                    float frame, float w, float *qx, float *qy, float *qz, float *qw)
 {
-    if (slot < 0 || slot > AIM_BONE_LAST || !mid || w <= 0.0f) return 0;
+    if (slot > AIM_BONE_LAST) return 0;
+    return pose_aim_layer_any(obj, slot, mid, other, h, frame, w, qx, qy, qz, qw);
+}
+/* (2025) the same without the 0..14 limit: the bosses' weapon arm lies higher */
+int pose_aim_layer_any(const GameObject *obj, int slot, const char *mid, const char *other, float h,
+                       float frame, float w, float *qx, float *qy, float *qz, float *qw)
+{
+    if (slot < 0 || !mid || w <= 0.0f) return 0;
     float qm[4], qo[4], layer[4];
     if (!sample(obj, mid, slot, frame / 30.0f, qm)) return 0;
     if (other && h > 0.0f && sample(obj, other, slot, frame / 30.0f, qo))

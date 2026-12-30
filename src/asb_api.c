@@ -13021,21 +13021,31 @@ void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, 
             float mS[3], mF[3]; int ps = asb_get_player_slot();      /* last frame's barrel against the way to the hero */
             const GameObject *h = ps >= 0 && ps < mgr->count ? mgr->slots[ps] : NULL;
             if (h && asb_enemy_muzzle(e, obj, mS, mF))
-                fprintf(stderr, "[klasse] Bild %u Gegner %d Klasse %d Gang %s: Lauf %.1f Grad neben Jack, Gier %.1f\n",
+                fprintf(stderr, "[klasse] Bild %u Gegner %d Klasse %d Gang %s: Lauf %.1f Grad neben Jack, Gier %.1f, Neigung %.1f (zu Jacks Fuessen %.1f), Hoehe %.2f, Feuerbild %.1f, Clips '%s' '%s' '%s'\n",
                         (unsigned)kmyGetFrameCount(), i, e->behaviour,
                         obj->anim && obj->anim_clip >= 0 && obj->anim_clip < obj->anim->clip_count ? obj->anim->clips[obj->anim_clip].name : "-",
                         asb_wrap_pi(atan2f(mF[0], mF[2]) - atan2f(h->pos[0] - mS[0], h->pos[2] - mS[2])) * 57.29578f,
-                        asb_wrap_pi(obj_yaw_for_direction(h->pos[0] - obj->pos[0], h->pos[2] - obj->pos[2]) - obj->rot[1]) * 57.29578f);
+                        asb_wrap_pi(obj_yaw_for_direction(h->pos[0] - obj->pos[0], h->pos[2] - obj->pos[2]) - obj->rot[1]) * 57.29578f,
+                        asinf(mF[1]) * 57.29578f,
+                        atan2f(h->pos[1] - mS[1], sqrtf((h->pos[0]-mS[0])*(h->pos[0]-mS[0]) + (h->pos[2]-mS[2])*(h->pos[2]-mS[2]))) * 57.29578f,
+                        e->aim_height, e->fire_frame, e->aim_clip[0], e->aim_clip[1], e->aim_clip[2]);
         }
         if (cls && (e->behaviour == 1 || e->behaviour == 2) && e->aim_layered && pose_split_on()) {
             float b0 = laser_detect_level(i);
-            if (slot > 34) return;
+            /* (2025) 0..44 for class 1 (0x8c06b1d6, 0x8c06b204, 0x8c06b2f4), 0..34
+             * for class 2.  And the FIRE clips were cut at slot 14 inside
+             * pose_aim_layer: Greywolf's cannon is on slot 29, so his arm kept the
+             * STAND pose and shot 21 degrees into the floor.
+             * HH_GW_ARM_OLD=1 = alt. */
+            static int arm_old = -1;
+            if (arm_old < 0) { const char *v = getenv("HH_GW_ARM_OLD"); arm_old = v && v[0] == '1'; }
+            if (slot > (e->behaviour == 1 && !arm_old ? 44 : 34)) return;
             e->aim_posed = e->aim_up;
             if (b0 > 0.0f && e->aim_up > 0.0f) {
                 float base[4] = { *qx, *qy, *qz, *qw }, L[4], out[4], h = e->aim_height;
                 const char *other = h < 0.0f ? e->aim_clip[0] : e->aim_clip[2];
                 memcpy(L, base, sizeof L);
-                pose_aim_layer(obj, slot, e->aim_clip[1], other[0] ? other : NULL, fabsf(h),
+                (arm_old ? pose_aim_layer : pose_aim_layer_any)(obj, slot, e->aim_clip[1], other[0] ? other : NULL, fabsf(h),
                                e->fire_frame > 0.0f ? e->fire_frame : 0.0f, e->aim_up, &L[0], &L[1], &L[2], &L[3]);
                 asb_enemy_extra_layers(obj, slot, e, L, &b0);
                 pose_split_upper(slot, base, L, 1.0f, b0 * (1.0f - e->other_w), e->split_cache, out);

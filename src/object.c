@@ -1958,6 +1958,20 @@ void obj_set_pos(GameObject *obj, float x, float y, float z)
     obj->pos[2] = z;
 }
 
+/* (2025) move an object after objman_update_all() has built its nodes: a pure
+ * shift, so it goes onto the finished world matrices as well.  The follow job
+ * runs in the draw pass (follow_job.h). */
+void obj_move_late(GameObject *obj, float x, float y, float z)
+{
+    float d[3] = { x - obj->pos[0], y - obj->pos[1], z - obj->pos[2] };
+    obj_set_pos(obj, x, y, z);
+    AOBModel *m = obj->aob_model;
+    if (!m || m->node_count == 0) return;
+    for (int i = 0; i < m->node_count; i++)
+        for (int k = 0; k < 3; k++) m->nodes[i].world_matrix[3 + 4 * k] += d[k];
+    aob_bone_table_sync(m);
+}
+
 void obj_local_to_world(const GameObject *obj, const float in[3], float out[3])
 {
     const float x = in[0], y = in[1], z = in[2];

@@ -96,7 +96,15 @@ static int asw_take_texa(const uint8_t *data, int offset, int end, AOBModel *mod
     if (next < 0) return -1;
     if (anim && anim->frame_count > 0) {
         int ai = model->texa_anim_count++;
-        int si = (model->surf_fill_cursor >= 0 &&
+        /* (2025) the OPEN surface, i.e. the last one, as for TEXT.  This asked
+         * surf_fill_cursor, which the inline parsers never move: 0 for good, so
+         * the animation of a later surface landed on the first.  On E2_HQ_4 the
+         * wet roof (surface 9 of Walls_building, rainframes0000..5) stayed
+         * without any texture and the wall got the rain.
+         * HH_TEXA_SURF_OLD=1 = alt. */
+        static int cur = -1;
+        if (cur < 0) { const char *v = getenv("HH_TEXA_SURF_OLD"); cur = v && v[0] == '1'; }
+        int si = (cur && model->surf_fill_cursor >= 0 &&
                   model->surf_fill_cursor < model->surface_count)
                  ? model->surf_fill_cursor : model->surface_count - 1;
         if (si >= 0 && si < AOB_MAX_SURFACES) {

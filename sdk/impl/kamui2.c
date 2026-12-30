@@ -3167,6 +3167,7 @@ static void kmy_capture_now(const char *path)
     size_t n = (size_t)w * (size_t)h * 3;
     unsigned char *buf = malloc(n);
     if (!buf) return;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);   /* (2043) else rows are padded to 4 bytes: a width of 853 overran buf */
     glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, buf);
     for (int y = 0; y < h / 2; y++) {
         unsigned char *r0 = buf + (size_t)y * w * 3;

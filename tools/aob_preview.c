@@ -49,6 +49,7 @@ static void save_ppm(const char *path, int w, int h)
 {
     unsigned char *px = (unsigned char *)malloc((size_t)w * h * 3);
     if (!px) return;
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px);
     FILE *o = fopen(path, "wb");
     if (o) {

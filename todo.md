@@ -82579,3 +82579,8 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** Nach dem Setzen gilt der Winkel der Skriptkamera wieder als Ziel.
 - **Gemessen:** 18,05° (Debugger); Stanzmaschine und Safe decken sich mit dem Video. ROM-Formel 0x8c0c254c..6a (320 / tan(Winkel/2)) bestätigt.
 - Regression 11/15/27: err=0.
+
+## (2043) Bildschirmfoto bei Fensterbreiten, die nicht durch 4 teilbar sind
+
+- **Gefunden** bei 853×480: Das Foto war schräg verzerrt, danach brach das Programm ab (auch über die Taste P). `glReadPixels` füllte die Zeilen auf 4 Byte auf und schrieb über das Ende des Puffers.
+- **Gebaut:** `GL_PACK_ALIGNMENT` = 1 in `kmySaveScreenshot` und `tools/aob_preview.c`. `tools/asset_debug.c` (Datei des Nutzers) hat dieselbe Stelle und ist unverändert.

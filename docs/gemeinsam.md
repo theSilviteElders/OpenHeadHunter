@@ -424,7 +424,9 @@ Im Port fällt die Alarmstufe bei einem langen Alarm alle paar Sekunden für 2�
 - **Ablauf:** In Flycast in den Sewers Alarm auslösen, weglaufen und außer Sicht bleiben, ein bis zwei Minuten warten. Ich lese dabei 0x8c235594 (die Alarmstufe) über den Speicher mit.
 - **Entscheidet:** Springt der Wert im Original auch kurz auf 2? Wenn nein, suche ich in der Zielwahl nach dem Fehler.
 
-## Pausenmenü, Database-Seite: Bildvergleich (todo (1811)/(1812)) -- offen
+## Pausenmenü, Database-Seite: Bildvergleich (todo (1811)/(1812)) -- Lage und Schrift bestätigt, Farbe der Kachel offen
+
+**Stand 2026-12-30 (Spielvideo, 3415 s und 3836 s):** Kachel, Schrift, Zeilenlage und Textfeld decken sich mit dem Original, ebenso die ITEM-Seite. Nur die Kachel ist im Original heller: etwa (0, 72, 152) statt (0, 56, 96), der Punkt (175, 231, 255) statt (160, 182, 196). Das Video verschiebt Farben leicht, aber nicht so stark. **Es genügt jetzt ein Bild** dieser Seite aus Flycast (ein Savestate mit geöffneter Database-Seite ist noch besser).
 
 Die Seite ist nach dem ROM gebaut: Liste links, Text rechts, „HOCH“/„RUNTER“ mit X/A darunter, neue Dokumente orange. Es fehlen die Kachel `LEILA_DATA_CAPTION_BG` unter den Überschriften (ihre Lage hängt an Laufzeitwerten) und das weiche Rollen beim Blättern.
 - **Ablauf:** In Flycast das Pausenmenü öffnen, DATA → Database, einmal mit zugeklappten Abschnitten und einmal mit einem geöffneten Dokument (ruhig ein neues, ungelesenes) ein Bild machen. Ich mache dieselben Bilder im Port.

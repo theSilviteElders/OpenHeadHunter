@@ -598,3 +598,7 @@ In Zwischenszenen in Spielgrafik trägt Jack keine Pistole mehr, danach ist sie 
 
 - Mall nach dem Sturm der ACN: dichter weißer Rauch, Laserstrahlen sichtbar; der Text „Das ACN hat den Laden gestürmt“ kommt nach der Kamerafahrt. Test: `HH_CONDFLAG=96:32 ./headhunter --ahf-index 22`
 - Treppenhaus der Mall (Index 67) verraucht; Besprechungsraum in HQ F3 (Index 15) mit grauem Dunst unter den Lampen.
+
+## Radar: Stockwerk auf Treppen (todo (2047)) -- offen
+
+Beim Treppensteigen wechselt die Radarkarte jetzt nach der Hüfthöhe, also etwas früher. Test: `./headhunter --ahf-index 23` (Treppenhaus der Mall), mit dem Original vergleichen.

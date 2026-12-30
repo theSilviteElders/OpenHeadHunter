@@ -4112,7 +4112,12 @@ static int level_scene_tick(float dt)
          * mode's tick flags -- the result screen (0x1a), the VR menu (3)
          * and the cutscene modes have it clear */
         if (game_mode_tick_flags(game_mode_get()) & GM_TICK_ZONES) {
-            if (have_player) map_hud_floor_tick(room_check_pos);    /* (1332) FUN_8c08d180, first block */
+            /* (1332) FUN_8c08d180, first block.  (2047) It asks FUN_8c09aeb2
+             * for the position as the zones do: the PELVIS, not the feet.
+             * HH_MAP_FLOOR_FEET=1 = alt. */
+            static int ffeet = -1;
+            if (ffeet < 0) { const char *v = getenv("HH_MAP_FLOOR_FEET"); ffeet = v && v[0] == '1'; }
+            if (have_player) map_hud_floor_tick(ffeet ? room_check_pos : zone_pos);
             asb_ambience_zone_dispatch_events(zone_pos);
             map_hud_region_tick(zone_pos);   /* (638) event 0x23 + map fog of war */
             asb_actionpoint_zone_dispatch_events(zone_pos);

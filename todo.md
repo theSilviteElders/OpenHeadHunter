@@ -82611,3 +82611,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** Er prüft auch die Sperre.
 - **Gemessen** (Index 22, `HH_CONDFLAG=96:32`): vorher Vorblende, Nebel 0,90, Text, Szene; jetzt Vorblende, Szene, Nebel 0,90, Text, Spiel wie im Video.
 - 20 Level je 4 s (11–24, 27, 28, 30, 45, 49, 54): err=0. Die Wartestelle selbst kommt dabei nur im Lauf mit der Flagge vor.
+
+## (2047) Stockwerkswahl der Radarkarte nach dem Becken statt den Füßen (`HH_MAP_FLOOR_FEET`)
+
+- **Gefunden** im Spielvideo (11 694 s, Schiffsdeck am Wasser): Das Radar zeigt am Start F2, der Port zeigte F1.
+- **ROM:** FUN_8c08d180 holt die Höhe über FUN_8c09aeb2 (0x8c08d1a4), also das Becken, wie die Zonen in (1411). Schwelle F2 = −265, Füße −345, Becken −248.
+- **Gebaut:** `map_hud_floor_tick()` bekommt dieselbe Stelle wie die Zonen.
+- **Gemessen** (Disc 2, 74): F2 wie im Video. In 14, 15, 17, 18, 21, 22, 23, 28 am Startplatz dieselbe Karte wie vorher; auf Treppen wechselt sie jetzt rund 97 Einheiten früher.
+- **Offen, dieselbe Stelle:** Im Original hat das Meer unter dem Horizont einen schmalen blauen Streifen, im Port nicht. Nicht untersucht.
+- Regression 11/15/27: err=0.

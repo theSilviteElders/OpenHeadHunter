@@ -82514,3 +82514,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen** (Index 27, Gegner 0 und 1, freier Raum): Abstand zu Jack alt und neu gleich (73, dann 35 bis 42). Ein Griff direkt an der Wand ist nicht nachgestellt.
 - **Offen:** Ob andere Körper im Port noch an ihm anstoßen (0x8c0444fe), ist nicht geprüft.
 - Regression 11/15/27: err=0.
+
+## (2036) HQ E2: Die Sonne des vorigen Levels gilt weiter (`HH_SUN_LEFTOVER_OLD`)
+
+- **Frage aus (1668):** E2_HQ_2 hat kein `SUNL`. Laut ROM bleibt Satz 0 der Lichttabelle vom Vorgängerlevel stehen. Offen war, ob man das sieht.
+- **Original** (Spielvideo, 3274 s, mit dem Aufzug aus F1 kommend): Jacks Schatten fällt in der Kabine schräg nach vorn. Im Port fiel er senkrecht.
+- **Gebaut:** `asw_clear_lights()` merkt sich die erste `SUNL`-Sonne. Ein Level ohne eigene bekommt sie ohne Namen, denn die Namenssuche FUN_8c0c69dc läuft über die auf 0 gesetzte Anzahl. `hh_light_bound_dir()` nimmt sie für ungebundene Objekte als Wurfrichtung (0x8c03f67e).
+- **Gemessen** (Index 13, Wechsel nach S27_HQ_2 bei Bild 200): Schattenlage in der Kabine deckt sich im Bildvergleich mit dem Original, alt nicht. Bei einem Direktstart in Index 14 gibt es keinen Vorgänger, dort bleibt es senkrecht.
+- **Nebenbei geklärt:** Der rote Pfeil am Adrenalin bei Angela ist im Original nach dem Aufheben weg (Video, 1445 s). Der Port macht das seit (1519) genauso.
+- Regression 11/15/27: err=0.

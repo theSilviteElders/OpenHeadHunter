@@ -1391,8 +1391,26 @@ void asw_clear_roas(void)
 
 AswLightData g_asw_lights = {0};
 
+/* (2036) RECORD 0 OUTLIVES ITS LEVEL.  FUN_8c04c00c only sets the count of
+ * the named lights (0x8c151cb4) to 0; the table 0x8c26edc8 keeps its bytes.
+ * E2_HQ_2.ASW is the one level without a SUNL light, and an unbound object
+ * takes record 0 whatever the count (obj+0xf8, FUN_8c0c7216): there it is
+ * the first sun of the level before.  Nameless here, because a lookup by
+ * name runs over the count (FUN_8c0c69dc) and finds nothing.
+ * HH_SUN_LEFTOVER_OLD=1 = alt. */
+static AswLight g_sun_left;
+static int      g_sun_left_on;
+static int      asw_first_named_sun(void)
+{
+    for (int i = 0; i < g_asw_lights.count; i++)
+        if (g_asw_lights.lights[i].type == ASW_LIGHT_SUN && g_asw_lights.lights[i].reg < 0) return i;
+    return -1;
+}
+
 void asw_clear_lights(void)
 {
+    int fs = asw_first_named_sun();
+    if (fs >= 0) { g_sun_left = g_asw_lights.lights[fs]; g_sun_left.name[0] = 0; g_sun_left_on = 1; }
     cells_clear();
     free(g_asw_lights.lights);
     g_asw_lights.lights = NULL;
@@ -5600,6 +5618,16 @@ int asw_load_to_global(const char *path)
             fprintf(stderr, "[asw] OBJ %4.4s %3d '%s' Ecken %d mit Normalen %d ARGB %d expl %d Mitte (%.0f %.0f %.0f) r %.0f\n",
                     (const char *)&o->data_tag, i, o->name, m->vertex_count, nn, m->argb_count, m->has_explicit_argb,
                     o->bounds[0], o->bounds[1], o->bounds[2], o->bounds[3]);
+        }
+    }
+    {
+        static int slo = -1;
+        if (slo < 0) { const char *e = getenv("HH_SUN_LEFTOVER_OLD"); slo = (e && e[0] == '1'); }
+        if (!slo && g_sun_left_on && g_asw_lights.count > 0 && asw_first_named_sun() < 0) {   /* (2036) */
+            asw_add_light(&g_sun_left);
+            fprintf(stderr, "[asw] kein SUNL: Satz 0 bleibt die Sonne des vorigen Levels, Richtung (%.3f %.3f %.3f) Farbe (%.2f %.2f %.2f)\n",
+                    g_sun_left.dir[0], g_sun_left.dir[1], g_sun_left.dir[2],
+                    g_sun_left.colour[0], g_sun_left.colour[1], g_sun_left.colour[2]);
         }
     }
     if (g_asw_lights.count > 0) {

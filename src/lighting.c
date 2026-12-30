@@ -264,8 +264,13 @@ void hh_light_note_sun_light(const void *model_key, int light)
 int hh_light_bound_dir(const void *model_key, float out[3])
 {
     HhSunBinding *b = model_key ? sun_slot(model_key, 0) : NULL;
-    if (!b || b->light < 0 || b->light >= g_asw_lights.count || !out) return 0;
-    const AswLight *l = &g_asw_lights.lights[b->light];
+    if (!out) return 0;
+    int li = b && b->light >= 0 && b->light < g_asw_lights.count ? b->light : -1;
+    /* (2036) unbound: record 0, here the previous level's sun (nameless) */
+    for (int i = 0; li < 0 && i < g_asw_lights.count; i++)
+        if (g_asw_lights.lights[i].type == ASW_LIGHT_SUN && g_asw_lights.lights[i].reg < 0 && !g_asw_lights.lights[i].name[0]) li = i;
+    if (li < 0) return 0;
+    const AswLight *l = &g_asw_lights.lights[li];
     if (!l->has_dir) return 0;
     out[0] = l->dir[0]; out[1] = l->dir[1]; out[2] = l->dir[2];
     return 1;

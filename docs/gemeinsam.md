@@ -371,7 +371,7 @@ Der Nutzer: „Man schießt zu schnell, für mich wie für die Gegner.“ S05_LA
 - Stellen: z. B. (29853, −299, 45630) bei 127 km/h, (24731, 120, 49297) bei 145 km/h, (14592, 393, 61395) bei 193 km/h.
 - **Im Original (Flycast) bitte dieselbe Strecke:** vom Start durch die Schranke, die Straße hinunter und wieder hinauf, mit 120–150 km/h. Hüpft das Motorrad bergauf auch, oder liegt es ruhig? Wenn möglich zusätzlich live mitlesen: Satz+0x110 (Nick, (913)) und Satz+0x68 (Hinterradfeder, 0x8c0f7bb0). Der Versatz der Vorderradfeder ist nicht belegt.
 
-## Rote Pfeile bleiben nach dem Aufheben (ANGELA_F1, ITEM_ADRENALINE_ANGIND) — ohne Nutzer untersucht, offen
+## Rote Pfeile bleiben nach dem Aufheben (ANGELA_F1, ITEM_ADRENALINE_ANGIND) -- ERLEDIGT (2036): im Video des Originals ist der Pfeil nach dem Aufheben weg, wie im Port
 - Die Pfeile sind die LOAT-Blickpunkte (`loat_marker.c`, ROM FUN_8c082e68). Gezeichnet wird, solange Bank-0x30-Flagge des Punkts gesetzt ist.
 - Gelöscht wird sie nur über API[269] (FUN_8c025e34): Das ROM läuft die Gegenstandstabelle (*0x8c150dec..*0x8c150df0) ab und löscht den Punkt nur, wenn KEIN Gegenstandsobjekt (Satz+8 ≠ 0) mehr exakt auf seiner Position steht.
 - ANGELA_F1_AS ruft API[269](6) direkt nach API[259] (FUN_8c025448 → FUN_8c0a6e7c, Fokusfolge). Die Fokusfolge versteckt das Objekt am Ende nur (obj+3 = 0, 0x8c0a757c); Satz+8 und Position bleiben. Nach dieser Lesart bliebe der Pfeil **auch im Original** stehen.
@@ -406,7 +406,7 @@ Im Video vom 2026-11-30 erscheint die Punktetafel unten links nie, der Port blen
 - Der Port zeigt im Schaufenster neben „FOOD“ eine spiegelverkehrte Schrift (das ferne Schild von `Outside_Dirtywindow`, durch den Laden gesehen).
 - **Im Original bitte ansehen:** an der Tankstelle von der Straße aus auf das Ladenfenster mit „FOOD“ schauen. Ist daneben eine spiegelverkehrte Schrift zu sehen, ist es Absicht. Fehlt sie, keult das Original die ferne Fläche, und der Port hat eine Lücke in der Keulung.
 
-## HQ-Stock E2 (S27_HQ_2): Helligkeit der Objekte (todo (1668) Nachtrag) -- offen
+## HQ-Stock E2 (S27_HQ_2): Helligkeit der Objekte (todo (1668) Nachtrag) -- ERLEDIGT (2036): die Sonne des Vorgängerlevels gilt
 
 Das Level hat kein Sonnenlicht. Laut ROM bekommt dort jedes Objekt als Licht 0 die erste Sonne des **zuvor** geladenen Levels, weil die Tabelle beim Wechsel nicht geleert wird. Der Port zeichnet ohne Sonne.
 - **Ablauf:** In Flycast über den Aufzug nach E2 fahren, ein Bild von einem Raum mit Möbeln/Figuren machen, Standort notieren. Ich mache dasselbe Bild im Port.

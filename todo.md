@@ -82553,3 +82553,8 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Portregel:** Während der Sperre löst das wippende Vorderrad keine Rettung (1805) aus, sonst landete das Motorrad 4500 Einheiten weiter hinten.
 - **Gemessen** (Index 45, 50 Hz, Vollgas ab dem Countdown), Tempo in den Sekunden 2 bis 6 nach dem Start: Original 150, 167, 182, 205, 217; Port 145, 164, 181, 206, 217. Bildfolge gleich.
 - Regression 11/15/27: err=0.
+
+### (2039) Nachtrag: Schießtest B-3 (Index 43) gegen das Spielvideo (4833 s)
+
+- Startbild, Kisten, Licht und Radar wie im Original.
+- **Offen:** Das Original zeigt „TIME 00:00“ schon beim Aufblenden, der Port erst nach einer Sekunde „00:01“. Das ROM setzt den Wert beim Beginn auf −1 (0x8c0941f2, dann keine Anzeige), und das Skript meldet erst nach 1 s den Wert 1. Woher die Null kommt, ist nicht gefunden.

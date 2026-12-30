@@ -395,6 +395,13 @@ void seq_puzzle_tick(int steps)
 {
     seq_puzzle_hud_init();
     if (!timer_on()) return;
+    /* (2064) FUN_8c030d58 hangs in the render list FUN_8c04dc12, which the main
+     * loop calls only with mode flag 1 (0x8c04f09a).  The pause menu (mode 2,
+     * flags 0x280) has none: the clock stands and is not drawn.
+     * HH_BOMB_PAUSE_OLD=1 = it ran on. */
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BOMB_PAUSE_OLD"); old = e && e[0] == '1'; }
+    if (!old && !(game_mode_tick_flags(game_mode_get()) & GM_TICK_RENDER)) { g_show = 0; return; }
     for (int i = 0; i < steps; i++) seq_tick_once();
 }
 

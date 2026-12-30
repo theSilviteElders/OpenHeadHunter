@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1601 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1602 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -305,14 +305,15 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1601 Variablen.
 | `HH_BODY_SOUNDS_OLD` | `src/footsteps.c:273` | (1976) Group 0x19 (0x8c2400e8) is ALWAYS the concrete pair, whatever the ground (docs/formats.md): slot 0 CrouchDown at the crate grab (0x8c10bee2), slot 1 StandUp when he lets go (0x8c10925e) and on the ladder (0x8c1… |
 | `HH_BODY_Y` | `src/hero_body.c:482` | (1058) the sweep runs at ctx+0x34 - 20 = feet + 80: ctx+0x78 = hip - HGT_(clip, 0) (FUN_8c0ff994 0x8c0ffa66, FUN_8c02026a samples clip+0xc, HGT_'s slot -- 0x8c0bd3e8), the DC hero's origin is the hip, STAND's HGT_[0] … |
 | `HH_BOMBCASE_GROUND_OLD` | `src/anim_state.c:350` | (2040) the S52 bomb case has more bones than a man (its keys): lifted 12.8, its code board left the picture.  HH_BOMBCASE_GROUND_OLD=1 = alt. |
-| `HH_BOMB_AUTO` | `src/seq_puzzle.c:567` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
-| `HH_BOMB_BOARD` | `src/seq_puzzle.c:465` | ------------------------------------------------------------------ #include "object.h" #include "aob_loader.h" #include "anim_state.h" #include "camera.h" #include "camera_script.h" #include "hud_radar.h" #include "dc… |
+| `HH_BOMB_AUTO` | `src/seq_puzzle.c:574` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
+| `HH_BOMB_BOARD` | `src/seq_puzzle.c:472` | ------------------------------------------------------------------ #include "object.h" #include "aob_loader.h" #include "anim_state.h" #include "camera.h" #include "camera_script.h" #include "hud_radar.h" #include "dc… |
 | `HH_BOMB_CONTINUE_OLD` | `src/asb_api.c:10879` | (1775) FUN_8c07330c, 0x8c0736c0..0x8c0736d8: while the bomb clock runs (condition flag 0xbc/0) the Continue menu does not call FUN_8c0dcc50 but FUN_8c0dcb04("S52_FA"): flags, inventory, weapon, punch grid and statisti… |
 | `HH_BOMB_FORCE` | `src/seq_puzzle.c:361`, `src/seq_puzzle.c:373` | probe: HH_BOMB_FORCE=<ticks> hands in the right guess after that many armed ticks (API[453] + API[454]), to reach the board |
-| `HH_BOMB_G_OLD` | `src/seq_puzzle.c:657` | (1975) the board's lengths: (int)(n * G) without a rounding half (0x8c0318e0, 0x8c0314d0, 0x8c0317f4, 0x8c0312d0), counted once a logic tick: 2/10/20/50 at 60 Hz, 1/8/16/41 at 50.  HH_BOMB_G_OLD=1 = alt (unscaled, 20 … |
-| `HH_BOMB_ROTPROBE` | `src/seq_puzzle.c:603` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
-| `HH_BOMB_SEQ` | `src/seq_puzzle.c:641` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
-| `HH_BOMB_TRACE` | `src/seq_puzzle.c:468` |  |
+| `HH_BOMB_G_OLD` | `src/seq_puzzle.c:664` | (1975) the board's lengths: (int)(n * G) without a rounding half (0x8c0318e0, 0x8c0314d0, 0x8c0317f4, 0x8c0312d0), counted once a logic tick: 2/10/20/50 at 60 Hz, 1/8/16/41 at 50.  HH_BOMB_G_OLD=1 = alt (unscaled, 20 … |
+| `HH_BOMB_PAUSE_OLD` | `src/seq_puzzle.c:403` | (2064) FUN_8c030d58 hangs in the render list FUN_8c04dc12, which the main loop calls only with mode flag 1 (0x8c04f09a).  The pause menu (mode 2, flags 0x280) has none: the clock stands and is not drawn. HH_BOMB_PAUSE… |
+| `HH_BOMB_ROTPROBE` | `src/seq_puzzle.c:610` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
+| `HH_BOMB_SEQ` | `src/seq_puzzle.c:648` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
+| `HH_BOMB_TRACE` | `src/seq_puzzle.c:475` |  |
 | `HH_BOOT_5060_OLD` | `src/game_main.c:4786` | (1543) The DC's boot: FUN_8c04e7de sets the PAL flag DAT_8c147b40 and, on a PAL console, the 60-Hz flag to 0; then HEADHUNTER.ASB (instr 161) requests the level "5060hz" before anything else. 5060HZ.ASB asks API[534] … |
 | `HH_BOSSCAM_OLD` | `src/camera_script.c:1258` | (1939) The same handler's two other modes, slot 0 again, on an object: 2  ADAM2 -- FUN_8c06176c, every frame while he is in play (0x8c0617b4): as mode 0, but it looks 200 - d / 3 over his origin 1  Jack lifts Adam's g… |
 | `HH_BOSS_GAIT_OLD` | `src/asb_api.c:13703` | (1722) the bosses' clips carry no prefix: Greywolf STAND WALK GREY_RUN, Ramirez STAND WALK RUN -- "_WALK" found nothing and they slid along in STAND.  HH_BOSS_GAIT_OLD=1 = alt. |
@@ -1303,7 +1304,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1601 Variablen.
 | `HH_SEQ_TARGET` | `src/seq_puzzle.c:44` | (1337) +0x24 vec3 -- the current step's target, written by FUN_8c031df8: obj = FUN_8c0567f8(*(short *)(rec+0x14 + pos * 2));   (DYNO id -> object) FUN_8c09aeb2(obj + 8, rec + 0x24);                    (its translation… |
 | `HH_SEQ_TIMER` | `src/seq_puzzle.c:354` | ------------------------------------------------------------------ #include "hud_sprite.h" #include "game_state.h" #include "locale.h" #include "ui_text.h" #include "kamui2.h" static int  g_show;             /* the ti… |
 | `HH_SEQ_TIMER_SET` | `src/seq_puzzle.c:368` | ------------------------------------------------------------------ #include "hud_sprite.h" #include "game_state.h" #include "locale.h" #include "ui_text.h" #include "kamui2.h" static int  g_show;             /* the ti… |
-| `HH_SEQ_TRACE` | `src/seq_puzzle.c:425` |  |
+| `HH_SEQ_TRACE` | `src/seq_puzzle.c:432` |  |
 | `HH_SHADOW_KEEP_OLD` | `src/shadow_volume.c:435` | `FUN_8c03f60c`, je Bild aus der Hauptschleife `FUN_8c04d830`: in Modus 5 bekommt der Held (`_DAT_8c2e1a38`), in Modus 6 das Motorrad (`_DAT_8c2e1570`) die 12 Byte ab `obj+0xfc` als Wurfrichtung -- die Richtung seines … |
 | `HH_SHADOW_LOW_TRACE` | `src/shadow_volume.c:533` |  |
 | `HH_SHADOW_OFF` | `sdk/impl/kamui2.c:1931`, `src/shadow_volume.c:350` |  |

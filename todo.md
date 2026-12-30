@@ -82790,3 +82790,11 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
   - **Reichweite:** jedes per Skript gedrehte Objekt mit Knoten, 51 Skripte. Fest eingetragene Winkel außer 0 und 180: Empfangsdame 130, zwei Polizeiautos in der Mall-Garage 200 und 230, Kisten −5,4 und −7, Bank 121 und 90, Biolager 90. Die `DSO_*`-Skripte rechnen ihre Winkel.
 - **Geprüft:** Index 32 direkt und nach dem Wechsel aus dem VR-Menü (gleiches Bild); Polizeiautos alt gegen neu angesehen, beide Lagen plausibel. **Vom Nutzer bestätigt (2026-12-30):** Empfangsdame auch nach dem VR-Menü, Autos wie in Flycast.
 - Regression 11/12/13/14/15/27/44/45/54: err=0.
+
+## (2064) Bombenuhr lief im Pausemenü weiter (`HH_BOMB_PAUSE_OLD`)
+
+- **Gemeldet:** In `S52_FA` (Index 78) läuft die Uhr weiter, während das Menü offen ist.
+- **ROM:** Der Zähltakt `FUN_8c030d58` hängt an der Renderliste `FUN_8c04dc12` (0x8c04dd04). Die Hauptschleife ruft sie nur mit Modus-Merker 1 (0x8c04f09a). Das Pausemenü (Modus 2, Merker `0x280`) hat ihn nicht: Uhr und Anzeige stehen. Ebenso die Modi 12, 13, 20, 22, 28, 30.
+- **Gebaut:** `seq_puzzle_tick()` prüft `GM_TICK_RENDER`.
+- **Gemessen:** Menü bei 1:57 geöffnet, 300 Bilder später geschlossen: alt weiter bei 1:50, neu bei 1:56 (die Spur druckt alle 30 Bilder).
+- Ohne Menü läuft sie wie bisher ab (Ereignis (6, 0, 3)). Regression 11/15/27/30/45/78: err=0.

@@ -78,3 +78,25 @@ install/
   - Nicht genannte Mods folgen alphabetisch. Leer heißt alle alphabetisch.
   - Auf der Kommandozeile: `--mods "…"`.
 - `install_dir=` (bzw. `--install-dir`) legt einen anderen Ort fest. `HH_INSTALL=0` schaltet auf die alten Pfade (`dump_v2/`, `assets/`).
+
+## Launcher und Einstellungsmenü mit recomp-ui (aufgenommen 2026-12-30)
+
+**Wunsch:** `git@github.com:RetroPortingToolKit/recomp-ui.git` später in den Port einbauen.
+
+**Was es ist** (README und `recomp_ui.cmake`, Stand Commit `f2e2632a`, 2026-12-29; noch nicht ausprobiert): gemeinsamer Starter und Einstellungsmenü für portierte Konsolenspiele auf Basis von Dear ImGui, mit einer C-Schnittstelle. MIT-Lizenz, Schriften unter SIL OFL.
+
+**Was dafür spricht:**
+- Ein Profil für Dreamcast ist schon da (`src/dreamcast/dreamcast_profile.h`).
+- Es läuft mit SDL2 und OpenGL, beides nutzt der Port schon.
+- Es ersetzt das Bearbeiten von `headhunter.cfg` von Hand: Auflösung, Tastenbelegung, Gamepad, Mods.
+
+**Mögliche Aufteilung:**
+1. Starter vor dem Spiel: Disc-Abbilder wählen und installieren (heute `--install`), Einstellungen, Mod-Liste mit Reihenfolge (`mods=`), Spielstart.
+2. Menü im laufenden Spiel für Bild, Ton und Steuerung. Das Pausenmenü des Originals bleibt, wie es ist.
+
+**Vorher zu klären:**
+- Der Port baut mit `make` in C11. recomp-ui bringt CMake mit und braucht wegen Dear ImGui einen C++-Compiler. Nötig sind also eigene Makefile-Regeln, am besten abschaltbar, damit der heutige Bau ohne Zusatz weiter geht.
+- Der ImGui-Teil zeichnet mit OpenGL 3. Verträgt sich das mit dem GL-Kontext und dem Zustand in `sdk/impl/kamui2.c`?
+- Einbindung als Git-Submodul oder feste Kopie mit festgehaltenem Commit.
+- `headhunter.cfg` bleibt die einzige Quelle der Einstellungen; der Starter liest und schreibt sie über `config.c`.
+- Die Testläufe (offscreen, `--ahf-index`, `HH_*`) müssen den Starter überspringen (`--no-launcher`).

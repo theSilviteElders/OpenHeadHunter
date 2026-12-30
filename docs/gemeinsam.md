@@ -619,6 +619,6 @@ Jack soll nicht mehr im Handlauf stecken bleiben. Test: `HH_CONDFLAG=96:32 ./hea
 
 Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusammen. Test: Kampf im Besprechungsraum (15, Befehl oben) oder Level 27.
 
-## Startbefehl Lüftungsgitter, Mall (Index 17, todo (2044)) -- offen
+## Startbefehl Lüftungsgitter, Mall (Index 17, todo (2044)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 `env HH_HERO_GOTO=300:2420:850:20080:1.57 ./headhunter --ahf-index 17`: Jack steht nach wenigen Sekunden vor dem Gitter, dann A. In der Szene ohne Pistole, danach wieder mit. Noch einmal A führt in den Wartungsgang.

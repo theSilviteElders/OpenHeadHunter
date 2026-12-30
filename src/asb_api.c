@@ -8553,6 +8553,10 @@ static void api_137(asb_script_t *s)   /* [137] FUN_8c0236b8  set_camera_fov_deg
      * for that chain and the one soft spot in it. Every one of the 56
      * corpus call sites passes **80.0**.
      *
+     * (2019) THE NEXT PARAGRAPH IS WRONG: cmp/ge r3,r0 with bt goes on for
+     * slot >= 10, so every shipped call IS a no-op (see
+     * camera_slot_set_fov_deg).
+     *
      * CORRECTION to the previous comment, which had the slot gate
      * backwards: it claimed the call "only acts if the index is > 9", but
      * **all 56 corpus call sites pass slot 0** -- under that reading every

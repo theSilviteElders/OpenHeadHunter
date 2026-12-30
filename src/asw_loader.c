@@ -5671,6 +5671,13 @@ void asw_toggle_collision_render(void) { g_show_collision ^= 1; }
  *
  * Drawn first, with depth test and depth write off, so everything else covers
  * it -- this is the background, not geometry at a distance. */
+static int backdrop_stretch(void)      /* (2019) HH_BACKDROP_STRETCH=1 = panorama by width and height apart (old) */
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_BACKDROP_STRETCH"); v = e && e[0] == '1'; }
+    return v;
+}
+
 static void render_backdrop_gradient(void)
 {
     if (g_backdrop.bcol_count < 1) return;
@@ -5708,11 +5715,25 @@ static void render_backdrop_gradient(void)
         glColor4f(bot[0], bot[1], bot[2], 1.0f);
         /* (1632) Fernebene: NDC 1 alt, 0 bei Reversed-Z */
         const float zf = kmyReversedZ() ? 0.0f : 1.0f;
-        glVertex3f(-1.0f, -1.0f, zf);
-        glVertex3f( 1.0f, -1.0f, zf);
+        /* (2019) in a window taller than 4:3 the gradient spans the 4:3 area in
+         * the middle, plain colour beyond it, so it meets the panorama's edge. */
+        float gy = 1.0f;
+        int gw = 0, gh = 0;
+        kmyGetDisplayRegionSize(&gw, &gh);
+        if (gw > 0 && gh > 0 && gw * 3 < gh * 4 && !backdrop_stretch()) gy = (float)gw * 0.75f / (float)gh;
+        if (gy < 1.0f) {
+            glVertex3f(-1.0f, -1.0f, zf); glVertex3f(1.0f, -1.0f, zf);
+            glVertex3f( 1.0f, -gy, zf);   glVertex3f(-1.0f, -gy, zf);
+        }
+        glVertex3f(-1.0f, -gy, zf);
+        glVertex3f( 1.0f, -gy, zf);
         glColor4f(top[0], top[1], top[2], 1.0f);
-        glVertex3f( 1.0f,  1.0f, zf);
-        glVertex3f(-1.0f,  1.0f, zf);
+        glVertex3f( 1.0f,  gy, zf);
+        glVertex3f(-1.0f,  gy, zf);
+        if (gy < 1.0f) {
+            glVertex3f(-1.0f, gy, zf);   glVertex3f(1.0f, gy, zf);
+            glVertex3f( 1.0f, 1.0f, zf); glVertex3f(-1.0f, 1.0f, zf);
+        }
     glEnd();
 
     glMatrixMode(GL_PROJECTION); glPopMatrix();
@@ -5830,6 +5851,22 @@ static void render_backdrop_geometry(void)
     float sx = (float)win_w / REF_W;          /* FUN_8c02e5cc's POIN pre-scale */
     float sy = (float)win_h / REF_H;
     float ppr = (float)win_w * SCREENS_PER_TURN / TWO_PI;
+    float focal = ((float)win_h * 0.5f) * cam->proj[5];   /* (1697) = 1/tan(fov_y/2), auch unter einer Szenenbrennweite */
+    /* (2019) The ROM only knows a 4:3 picture, where both scales are the same.
+     * Taken from width and height separately the panorama was stretched in any
+     * other window: 1.33 times too wide at 16:9 (and turning faster than the
+     * houses), too tall in a narrow window.  One scale like the world's: by the
+     * height, in a window narrower than 4:3 by the width.
+     * HH_BACKDROP_STRETCH=1 = old. */
+    float ps = 1.0f;                                       /* window pixels per DC pixel */
+    if (!backdrop_stretch()) {
+        float sw = (float)win_w / 640.0f, sh = (float)win_h / 480.0f;
+        ps = sh;
+        if (sw < sh) ps = sw;
+        sx  = ps * 640.0f / REF_W;
+        sy  = ps * 480.0f / REF_H;
+        ppr = ps * 640.0f * SCREENS_PER_TURN / TWO_PI;
+    }
     float strip_w = g_backdrop.back_floats[0] * sx;   /* = 6 * win_w */
     if (strip_w < 1.0f) return;
 
@@ -5854,12 +5891,12 @@ static void render_backdrop_geometry(void)
     float hoff = (float)(ioff % istrip);
     if (getenv("HH_BACKDROP_TRACE")) {
         static int n = 0;
-        if (n++ % 50 == 0) fprintf(stderr, "[backdrop] Gier %.4f Neigung %.4f Rolle %.3f Versatz %.0f von %.0f (Blick %.3f %.3f %.3f)\n",
-                                   yaw, pitch, roll, hoff, strip_w, fx, fy, fz);
+        if (n++ % 50 == 0) fprintf(stderr, "[backdrop] %dx%d Brennweite %.0f Massstab %.3f; Gier %.4f Neigung %.4f Rolle %.3f Versatz %.0f von %.0f (Blick %.3f %.3f %.3f)\n",
+                                   win_w, win_h, focal, ps, yaw, pitch, roll, hoff, strip_w, fx, fy, fz);
     }
 
-    float focal = ((float)win_h * 0.5f) * cam->proj[5];   /* (1697) = 1/tan(fov_y/2), auch unter einer Szenenbrennweite */
-    float voff  = sinf(pitch) * (BACKDROP_W * focal) / (BACKDROP_W + focal);
+    float f0    = focal / ps;                              /* (2019) the shift in DC pixels, then scaled */
+    float voff  = ps * sinf(pitch) * (BACKDROP_W * f0) / (BACKDROP_W + f0);
 
     float cx = (float)win_w * 0.5f, cy = (float)win_h * 0.5f;
     float half_w = cx, half_h = cy;

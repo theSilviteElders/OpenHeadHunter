@@ -466,6 +466,11 @@ static CameraSlot g_cam_slots[CAMERA_SLOT_COUNT];
  * this way. */
 static int g_cam_active_slot = 0;
 
+/* (2019) the level camera and its vertical angle for a 4:3 picture */
+static Camera *g_base_cam;
+static float   g_base_fov;
+void camera_set_base_fov(Camera *cam, float fov_y) { g_base_cam = cam; g_base_fov = fov_y; }
+
 
 #define CAM_SLOT_OK(i) ((i) >= 0 && (i) < CAMERA_SLOT_COUNT)
 
@@ -485,7 +490,17 @@ static float cam_fov_x_deg_to_fov_y(float fov_x_deg, float aspect)
 static void cam_apply_slot0_fov(void)
 {
     const CameraSlot *sl = &g_cam_slots[g_cam_active_slot];
-    if (!g_active_cam || !sl->has_fov) return;
+    if (!g_active_cam) return;
+    if (!sl->has_fov) {
+        /* (2019) the level camera: the configured angle belongs to a 4:3 picture
+         * (focal 500, 51.28 degrees); a narrower window keeps its width. */
+        if (g_active_cam == g_base_cam && g_base_fov > 0.0f) {
+            float a = g_active_cam->aspect;
+            g_active_cam->target_fov = (a > 0.0f && a < 4.0f / 3.0f)
+                ? 2.0f * atanf(tanf(g_base_fov * 0.5f) * (4.0f / 3.0f) / a) : g_base_fov;
+        }
+        return;
+    }
     g_active_cam->target_fov =
         cam_fov_x_deg_to_fov_y(sl->fov_x_deg, g_active_cam->aspect);
 }
@@ -538,6 +553,13 @@ void camera_slot_set_fov_deg(int idx, float fov_deg)
 {
     if (!CAM_SLOT_OK(idx)) return;
     if (fov_deg <= 0.0f || fov_deg >= 180.0f) return;   /* tan() blows up */
+    /* (2019) 0x8c0236d2: mov #10,r3; cmp/ge r3,r0; bt -> go on for slot >= 10,
+     * otherwise return.  All 56 calls pass slot 0: they do NOTHING, and slot 0
+     * holds focal 500 in all eight savestates.  The port gave them 80 degrees
+     * (focal 381), a quarter too wide at 4:3.  HH_SLOT0_FOV80=1 = old. */
+    static int s0 = -1;
+    if (s0 < 0) { const char *e = getenv("HH_SLOT0_FOV80"); s0 = e && e[0] == '1'; }
+    if (idx < 10 && !s0) return;
 
     /* The DC never stores an angle -- it stores a focal length:
      *     0.5 * DAT_8c23fcc4 / tanf(fov_deg * pi/360)

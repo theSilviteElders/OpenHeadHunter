@@ -82297,3 +82297,12 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Postenwache:** endet 363 Einheiten vor ihrem Posten, weil dort der nächste Knoten des Suchnetzes liegt und `Get_To` am Zielknoten fertig ist (1692).
 - **Vom Nutzer bestätigt (2026-12-30):** Rückkehr zur Streife, zwei Nachrücker, Postenwache.
 - **Regression:** 11, 12, 15, 20, 22, 27, 30, Disc 2 59 ohne Absturz; 27 auch bei 60 Bildern/s.
+
+## (2019) Stadt: Blickwinkel zu weit, Hintergrundbild verzerrt
+
+- **Gefunden** am Vergleichsvideo des Nutzers zur Stadt (54, 29.12., nach (1998)): Die Richtung des Panoramas stimmt (gleiche Radarlage, Turm an derselben Bildstelle), aber der Turm war im Port höher und die Häuser kleiner.
+- **Ursache 1, `API[137]`** (`FUN_8c0236b8`): 0x8c0236d2 `mov #10,r3; cmp/ge r3,r0; bt` läuft nur für Kameraplatz **ab 10** weiter. Alle 56 Skripte übergeben Platz 0, der Befehl tut also nichts; Platz 0 hat in allen acht Spielständen Brennweite 500. Die „Korrektur“ vom 29.07. hatte die Bedingung umgedreht und gab der Kamera 80° (381). In 16:9 fiel es kaum auf (763 statt 750 bei 720 Zeilen), in 4:3 waren es 572 statt 750. `HH_SLOT0_FOV80=1` = alt.
+- **Fenster schmaler als 4:3** zeigen mit der Levelkamera die volle 4:3-Breite, wie die Skriptkameras (1706).
+- **Ursache 2, Panorama:** Breite und Höhe wurden getrennt aus dem Fenster skaliert; in 16:9 1,33-mal zu breit (und beim Drehen schneller als die Häuser), im halben Fenster zu hoch. Jetzt ein Maßstab, auch für den Himmelsverlauf in hohen Fenstern. `HH_BACKDROP_STRETCH=1` = alt.
+- **Geprüft** (54, gleiche Kamera, 960x720, 1280x720, 640x689): Turm und Häuser in allen drei Fenstern gleich, Turmbreite 0,075 der Bildbreite wie in Flycast (0,076).
+- **Regression** mit Zufallstasten: 12, 20, 27, 51, 56, Disc 2 59 und 63 ohne Absturz.

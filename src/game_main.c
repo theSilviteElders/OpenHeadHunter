@@ -2431,6 +2431,7 @@ static int level_scene_init(void)
     camera_set_active(&g_cam);
     g_cam.fov_y = g_config.fov_degrees * 3.14159f / 180.0f;
     g_cam.target_fov = g_cam.fov_y;
+    camera_set_base_fov(&g_cam, g_cam.fov_y);                /* (2019) */
     level_frame_camera(&g_cam);
 
     signal(SIGUSR1, sig_usr1);

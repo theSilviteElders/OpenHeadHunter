@@ -204,6 +204,7 @@ void  camera_pan(Camera *cam, float dx, float dz);
 void camera_slot_set_target(int idx, float x, float y, float z);
 void camera_slot_set_rotation_deg(int idx, float rx_deg, float ry_deg, float rz_deg);
 void camera_slot_set_fov_deg(int idx, float fov_deg);
+void camera_set_base_fov(Camera *cam, float fov_y);   /* (2019) */
 /* Fills out[3] and returns 1 if slot `idx` has a known look-at target, else 0.
    Slot 0 falls back to the live active camera's target. */
 int  camera_slot_get_target(int idx, float out[3]);

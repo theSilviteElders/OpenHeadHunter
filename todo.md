@@ -62855,7 +62855,7 @@ Der Port blendete mit GL_LINEAR zwischen near und far auf **100 %** Nebelfarbe. 
   - `acc += 0,01·Stärke·Schrittweite·k + Hub·(cos(w0·2°/wl) − cos(w1·2°/wl))·k`; w = Projektion des Punkts auf die Winkelrichtung + Phase.
   - acc wird auf [0; 0,999] geklemmt, dann gilt `tab[i] += acc` (≤ 0,999).
   - Danach Phase += Tempo/27,5.
-- **Wörtlich übernommen, obwohl auffällig:** `FUN_8c011542` liefert den **quadrierten** XZ-Abstand, ohne Wurzel. Reichweite 2000 heißt also 44,7 Einheiten. Das Volumen wirkt nur, wo der Blickstrahl an einer Stützstelle so nah an der Mitte vorbeiführt. Was es dort aufnimmt, **trägt es aber über alle ferneren Einträge weiter** (acc ist kumulativ).
+- **FALSCH, berichtigt in (2045): die Funktion zieht die Wurzel (Verzögerungsplatz).** Alter Text: `FUN_8c011542` liefert den **quadrierten** XZ-Abstand, ohne Wurzel. Reichweite 2000 heißt also 44,7 Einheiten. Das Volumen wirkt nur, wo der Blickstrahl an einer Stützstelle so nah an der Mitte vorbeiführt. Was es dort aufnimmt, **trägt es aber über alle ferneren Einträge weiter** (acc ist kumulativ).
 
 **Port:**
 - `kamui2`: `kmyFogVolumeAdd/Remove/Clear`. `fog_volumes_tick()` läuft einmal je Bild im ersten Nebelkontext, mit Auge und Blick aus der Modelview statt aus Winkeln.
@@ -82594,3 +82594,20 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen:** `cut05` (Index 17, `HH_FIRE_EVENT=0x13:1515`) ohne Pistole, mit Schalter wie vorher; Tankstelle (Index 12): nach der Eröffnungsszene ist die Pistole wieder da. `LAB_REDFIGHTWIN` nicht im Bild geprüft.
 - **Verglichen ohne Abweichung:** `cut05` und `cut08` (Kamerafahrt, Balken, Untertitel), Satellitenkamera (Disc 2, 70), Farbmischer (Disc 2, 76).
 - Regression 11/15/27: err=0.
+
+## (2045) Rauch in Mall, Treppenhaus und HQ F3 war unsichtbar: Nebelräume mit falschem Radius (`HH_FOG_VOL_SQ`)
+
+- **Gefunden** im Spielvideo (6890 s): Nach dem Sturm der ACN ist die Mall voll weißem Rauch, im Port war sie klar.
+- **Ursache:** eigener Lesefehler aus (920). `FUN_8c011542` rechnet den waagrechten Abstand **mit** Wurzel; `fsqrt fr0` steht im Verzögerungsplatz hinter dem `rts` (0x8c011558). Der Port verglich die Reichweite mit dem Quadrat, 2000 wirkte wie 44,7.
+- **Gebaut:** `fog_volumes_tick()` in `sdk/impl/kamui2.c`.
+- **Betroffen (API[167]):** S37_39_MALL_SHOP (nach 96:32), S37_39_MALL_STAIRS_B, S37_39_MALL_SF_B, S27_HQ_3 (Besprechungsraum), S52_BOMB_SEWER_4.
+- **Gemessen, größte Zunahme der Nebeltabelle alt/neu:** Treppenhaus (67) 0 / 0,56; HQ F3 (15), Besprechungsraum 0 / 0,61. Mall (22) und Besprechungsraum gleichen im Bild dem Video, das Treppenhaus ist dort ebenfalls verraucht. In 66 und 75 vom Startplatz aus kein Unterschied, die Räume selbst nicht angesehen.
+- **Lehre:** Bei kurzen Funktionen den Befehl hinter `rts` immer mitlesen.
+
+## (2046) Skript wartet jetzt auch in einem selbst ausgelösten Ereignis (`HH_FIRE_BLOCK_OLD`)
+
+- **Gefunden** an derselben Stelle: „Das ACN hat den Laden gestürmt“ und der Nebelwert für danach kamen vor der Kamerafahrt statt nach ihr.
+- **Ursache:** Löst ein Skript per API[162] ein Ereignis bei sich selbst aus und hält der Handler in einer blockierenden API (Szene, Film, Textfenster), dann steht der Programmzähler schon hinter dem Aufruf. Dieser Zweig in `asb_script_execute()` (`s->pc != pc_before`) prüfte nur auf Schlaf und lief weiter.
+- **Gebaut:** Er prüft auch die Sperre.
+- **Gemessen** (Index 22, `HH_CONDFLAG=96:32`): vorher Vorblende, Nebel 0,90, Text, Szene; jetzt Vorblende, Szene, Nebel 0,90, Text, Spiel wie im Video.
+- 20 Level je 4 s (11–24, 27, 28, 30, 45, 49, 54): err=0. Die Wartestelle selbst kommt dabei nur im Lauf mit der Flagge vor.

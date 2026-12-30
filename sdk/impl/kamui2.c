@@ -2896,14 +2896,24 @@ int  kmyFogVolumeCount(void)  { return g_fog_vol_n; }
  *     w0 = -(sin e * p.x) - (cos e * p.z) + e.phase       (vor dem Schritt)
  *     p.xz += (sin, cos)(gier) * (t - t_alt)
  *     w1 = dieselbe Projektion nach dem Schritt
- *     d2 = (p.x - e.x)^2 + (p.z - e.z)^2                  (FUN_8c011542, OHNE Wurzel)
- *     k  = e.reich > d2 ? 1 - d2/e.reich : 0
+ *     d  = Wurzel((p.x - e.x)^2 + (p.z - e.z)^2)          (FUN_8c011542)
+ *     k  = e.reich > d ? 1 - d/e.reich : 0
+ * (2045) Die Wurzel steht im Verzoegerungsplatz HINTER dem rts (0x8c011558);
+ * (920) hatte sie uebersehen: Reichweite 2000 wirkte wie 44,7, und der Rauch
+ * in der Mall war unsichtbar.  HH_FOG_VOL_SQ=1 = alt.
  *     acc += 0.01 * e.staerke * (t - t_alt) * k
  *     wenn e.hub != 0: acc += e.hub * (cos(w0*2grad/e.wl) - cos(w1*2grad/e.wl)) * k
  *     acc auf [0, 0.999]; tab[i] += acc, tab[i] <= 0.999
  *   e.phase += e.tempo / 27.5                              (je DC-Bild)
  * Die Blickrichtung nimmt der Port aus der Modelview (-Zeile 2 in XZ)
  * statt aus dem Kamerawinkel -- dieselbe Groesse, ohne Vorzeichenraten. */
+static int fog_vol_sq(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_FOG_VOL_SQ"); v = (e && e[0] == '1'); }
+    return v;
+}
+
 static void fog_volumes_tick(void)
 {
     kmySetFogCurve(g_fog_base[0], g_fog_base[1], g_fog_base[2], g_fog_base[3]);
@@ -2930,8 +2940,8 @@ static void fog_volumes_tick(void)
             pz += fz * (t - t_old);
             float w1 = -(se * px) - (ce * pz) + e[7];
             float dx = px - e[0], dz = pz - e[2];
-            float d2 = dx * dx + dz * dz;
-            float k = e[4] > d2 ? 1.0f - d2 / e[4] : 0.0f;
+            float d = fog_vol_sq() ? dx * dx + dz * dz : sqrtf(dx * dx + dz * dz);   /* (2045) */
+            float k = e[4] > d ? 1.0f - d / e[4] : 0.0f;
             acc += 0.01f * (e[5] * (t - t_old)) * k;
             if (e[6] != 0.0f && e[9] != 0.0f)
                 acc += e[6] * (-cosf(w1 * 0.03490659f / e[9]) + cosf(w0 * 0.03490659f / e[9])) * k;

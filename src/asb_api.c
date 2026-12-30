@@ -9979,7 +9979,7 @@ static void api_167(asb_script_t *s)   /* [167] add_fog_volume(9 floats) -> hand
      * steht bei fog_volumes_tick() in kamui2.c. Auffaellig und wortgetreu
      * uebernommen: die Reichweite wird gegen das QUADRAT des XZ-Abstands
      * verglichen (FUN_8c011542 zieht keine Wurzel) -- 1200 heisst 34,6
-     * Einheiten, nicht 1200. */
+     * Einheiten, nicht 1200.  FALSCH, siehe (2045): fsqrt steht hinter dem rts. */
     float rec[10];
     rec[8] = asb_pop_float(s);                 /* +0x20 */
     rec[3] = asb_pop_float(s) * 57.29578f;     /* +0x0c, 0x8c02400c */

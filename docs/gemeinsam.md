@@ -593,3 +593,8 @@ Räume mit festen Kameras zeigten seit heute früh (2019) einen falschen, meist 
 ## Szenen ohne Waffe in der Hand (todo (2044)) -- offen
 
 In Zwischenszenen in Spielgrafik trägt Jack keine Pistole mehr, danach ist sie wieder da. Test: Mall (Index 17), Lüftungsgitter im Büro öffnen.
+
+## Rauch und Dunst (todo (2045), (2046)) -- offen
+
+- Mall nach dem Sturm der ACN: dichter weißer Rauch, Laserstrahlen sichtbar; der Text „Das ACN hat den Laden gestürmt“ kommt nach der Kamerafahrt. Test: `HH_CONDFLAG=96:32 ./headhunter --ahf-index 22`
+- Treppenhaus der Mall (Index 67) verraucht; Besprechungsraum in HQ F3 (Index 15) mit grauem Dunst unter den Lampen.

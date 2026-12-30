@@ -792,6 +792,14 @@ void asb_script_run_handler(asb_script_t *s)
              * covers the JMP-like redirects any future API might perform. */
             if (s->pc != pc_before) {
                 if (s->sleep_remaining > 0 && !sleep_runs_on()) return;
+                /* (2046) ... or the handler this script fired at itself stands
+                 * in a blocking call (scene, film, message box): its PC is
+                 * already past that call.  Running on here gave S37_39_MALL_SHOP
+                 * its text and fog of AFTER the scene before the scene began.
+                 * HH_FIRE_BLOCK_OLD=1 = alt. */
+                static int bold = -1;
+                if (bold < 0) { const char *e = getenv("HH_FIRE_BLOCK_OLD"); bold = (e && e[0] == '1'); }
+                if (!bold && g_script_block_fn && !blocked_before && g_script_block_fn(s)) { g_block_skips++; return; }
                 continue;
             }
 

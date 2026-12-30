@@ -82693,3 +82693,4 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Dazu:** `asb_enemy_clip_root()` erkannte Clips an der Nummer. Ein nachgeladener Clip kann die Nummer des vorigen bekommen, galt als abgelaufen und bewegte nicht. Jetzt zählt der Name. Betrifft alle Clips mit Weg.
 - **Gemessen** (27, Gegner 1, `HH_DODGE_TEST=1300:1:<art>`, lokal x): Rolle links alt +51, neu +291; Rolle rechts alt +240, neu −245; Schritt links alt −70, neu +59; Schritt rechts alt +70, neu −49. Kampf im Besprechungsraum (15): 16 Ausweichbewegungen, alle zur gewählten Seite.
 - **Regression:** Zufallstasten mit Treffern in 15, 20, 22, 27, 29; 11, 12, 17, 18, 30, 49: err=0.
+- **(2054) vom Nutzer bestätigt (2026-12-30):** Die Gegner rollen richtig.

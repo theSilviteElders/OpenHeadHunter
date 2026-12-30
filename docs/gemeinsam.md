@@ -635,7 +635,7 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 
 `./headhunter --ahf-index 45`, während „3, 2, 1“ Pause, VERLASSEN: Der Countdown steht in der Pause, im Menü bleibt keine Zahl stehen, C/B/A/AAA und 1–4 sind da, A und B ohne schwarze Kästen, die Auswahl pulsiert leicht. A auf einer freigeschalteten Lizenz: Aufgabentext auf Deutsch.
 
-## Lizenztest C-4: Lichtstreifen (todo (2058)) und engere Bombenuhr (todo (2057)) -- vom Nutzer bestätigt (2026-12-30)
+## Lizenztest C-4: Lichtstreifen (todo (2058)) und engere Bombenuhr (todo (2057)) -- C-4 vom Nutzer bestätigt (2026-12-30), Bombenuhr offen
 
 `./headhunter --ahf-index 48`: Im ersten Gang leuchten an **beiden** Wänden senkrechte Streifen. `./headhunter --ahf-index 78`: Die Ziffern von COUNTDOWN stehen eng beieinander.
 

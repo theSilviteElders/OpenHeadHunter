@@ -344,7 +344,11 @@ static void stand_on_ground(GameObject *o)
     const AoaClip *c = &o->anim->clips[o->anim_clip];
     float gy;
     if (!asw_ground_probe(o->pos[0], o->pos[1], o->pos[2], &gy, NULL)) return;   /* the ROM takes 0 */
-    int rig = c->bone_count >= 20;
+    /* (2040) the S52 bomb case has more bones than a man (its keys): lifted
+     * 12.8, its code board left the picture.  HH_BOMBCASE_GROUND_OLD=1 = alt. */
+    static int bc = -1;
+    if (bc < 0) { const char *e = getenv("HH_BOMBCASE_GROUND_OLD"); bc = e && e[0] == '1'; }
+    int rig = c->bone_count >= 20 && (bc || !strcasestr(o->name, "BombCase"));
     if (tr && fabsf(gy - o->pos[1]) > 0.5f)
         fprintf(stderr, "[animboden] '%s' %s: Boden %.1f, HGT %.1f, Lage y %.1f%s\n", o->name, c->name, gy,
                 c->height_track ? c->height_track[0] : 0.0f, o->pos[1], rig ? "" : " (Requisite, bleibt)");

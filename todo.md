@@ -82558,3 +82558,10 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 
 - Startbild, Kisten, Licht und Radar wie im Original.
 - **Offen:** Das Original zeigt „TIME 00:00“ schon beim Aufblenden, der Port erst nach einer Sekunde „00:01“. Das ROM setzt den Wert beim Beginn auf −1 (0x8c0941f2, dann keine Anzeige), und das Skript meldet erst nach 1 s den Wert 1. Woher die Null kommt, ist nicht gefunden.
+
+## (2040) Bombenkoffer: Codetafel wieder ganz im Bild (`HH_BOMBCASE_GROUND_OLD`)
+
+- **Gefunden** im Spielvideo (9361 s): Das Original zeigt die ganze Tafel, der Port nur die dritte Reihe.
+- **Ursache:** eigener Fehler aus (1992) vom 2026-12-29. `stand_on_ground()` stellt Figuren ab 20 Knochen auf den Boden. Der Koffer hat über 100 Knochenplätze (Tasten) und stieg beim Aufklappen um 12,8 Einheiten.
+- **Gebaut:** `BombCase` ist davon ausgenommen.
+- **Gemessen** (Index 30, `HH_BOMB_FORCE=30 HH_BOMB_AUTO=1`): Lage bleibt −445,95; Tafel, Reihen und „DISARMED“ wie im Video. Index 11, 12, 15, 27: err=0.

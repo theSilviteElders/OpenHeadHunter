@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1565 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1566 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -298,6 +298,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1565 Variablen.
 | `HH_BODY_PUSH_TRACE` | `src/body_push.c:15` |  |
 | `HH_BODY_SOUNDS_OLD` | `src/footsteps.c:273` | (1976) Group 0x19 (0x8c2400e8) is ALWAYS the concrete pair, whatever the ground (docs/formats.md): slot 0 CrouchDown at the crate grab (0x8c10bee2), slot 1 StandUp when he lets go (0x8c10925e) and on the ladder (0x8c1… |
 | `HH_BODY_Y` | `src/hero_body.c:409` | (1058) the sweep runs at ctx+0x34 - 20 = feet + 80: ctx+0x78 = hip - HGT_(clip, 0) (FUN_8c0ff994 0x8c0ffa66, FUN_8c02026a samples clip+0xc, HGT_'s slot -- 0x8c0bd3e8), the DC hero's origin is the hip, STAND's HGT_[0] … |
+| `HH_BOMBCASE_GROUND_OLD` | `src/anim_state.c:350` | (2040) the S52 bomb case has more bones than a man (its keys): lifted 12.8, its code board left the picture.  HH_BOMBCASE_GROUND_OLD=1 = alt. |
 | `HH_BOMB_AUTO` | `src/seq_puzzle.c:565` | FUN_8c03149c's key: 10 symbols on the DC's virtual keys 2 A -> 0, 3 B -> 1, 4 X -> 2, 5 Y -> 3, 0 R -> 4, 1 L -> 5, 13 / stick 9 -> 6, 12 / 8 -> 7, 14 / 10 -> 8, 11 / 7 -> 9. (1328) The board's own icons (UVAN frames,… |
 | `HH_BOMB_BOARD` | `src/seq_puzzle.c:463` | ------------------------------------------------------------------ #include "object.h" #include "aob_loader.h" #include "anim_state.h" #include "camera.h" #include "camera_script.h" #include "hud_radar.h" #include "dc… |
 | `HH_BOMB_CONTINUE_OLD` | `src/asb_api.c:10832` | (1775) FUN_8c07330c, 0x8c0736c0..0x8c0736d8: while the bomb clock runs (condition flag 0xbc/0) the Continue menu does not call FUN_8c0dcc50 but FUN_8c0dcb04("S52_FA"): flags, inventory, weapon, punch grid and statisti… |

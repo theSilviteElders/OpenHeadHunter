@@ -539,6 +539,6 @@ Mall-Garage (19): Alarm auslösen, verstecken, etwa 40 s warten. Die Gegner zuck
 
 Stadt (54): X schaltet die Kamera weiter, Start in der mittleren Stufe, dann weit, dann nah. Mit Flycast vergleichen, auch während der Fahrt.
 
-## Motorrad an Säulen, Wänden und Autos (todo (2021)) -- offen
+## Motorrad an Säulen, Wänden und Autos (todo (2021)) -- vom Nutzer bestätigt (2026-12-30)
 
 Stadt (54), Parkplatzausfahrt: seitlich an der gelben Säule vorbeirutschen wie in Flycast. Danach Autos und Hausecken aus schrägen Richtungen anfahren.

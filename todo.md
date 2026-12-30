@@ -82321,6 +82321,8 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 
 ## (2021) Motorrad blieb an der gelben Säule hängen: die Kollisionshülle drehte sich gegenläufig
 
+**Vom Nutzer bestätigt (2026-12-30):** Säule, Wände und Autos, rückwärts aus Ecken.
+
 - **Gemeldet** (54, Parkplatzausfahrt): Säule mit zu großer Hülle; in Flycast rutscht man vorbei.
 - **Ursache 1:** `obj_local_to_world()` rechnete für Modelle mit Knoten M × v, gezeichnet wird v × M. Bei Kurs 0 und 180° gleich, bei 90° lag die Hülle verkehrt herum (Auspuff vorn), bei 45° quer. Das Motorrad wurde zur Säule hin geschoben statt weg.
 - **Beleg:** Der Umriss im Speicher (`0x8c148cf4`) ist in vier Flycast-Ständen v × M mit Abweichung 0,0. Bei den Türen in 27 stimmt die gezeichnete Matrix ebenfalls mit v × M überein. Auto- und Türhüllen laufen über dieselbe Funktion und sind mit berichtigt.

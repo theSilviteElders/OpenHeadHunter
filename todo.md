@@ -80855,6 +80855,7 @@ Punkt 4 (Tod) ist (1858).
 
 **Punkt 2 offen:** Der dritte Gegner patrouilliert laut Nutzer im Port, im Original nicht.
 - Im Kampf nachgestellt (Index 20): Nachrücker `FUN_8c06e9b0` → Alerted → FindHero → 18 `Find_hero_lose_interest`, dort steht er (Handler `FUN_8c0650ec` steckt nur die Waffe weg). Keine Patrouille.
+  - **Berichtigt in (2018):** Der Handler schiebt zuunterst `Goal_Completed`; danach kehrt er zu Streife oder Posten zurück.
 - `Patrol` (prio 0) ist die Grundregel seines Profils; sie greift nach Continue, oder wenn der Alarm endet, bevor er in Ziel 18 kommt.
 - **Nachtrag 23.12.:** Der Nutzer konnte es nicht reproduzieren; zurückgestellt. Falls es wieder auftritt, an Flycast messen: `gegner+0x120` (Ziel) und `+0x5c` (Lage), Tabelle `*0x8c14b0bc`, Schritt 19772.
 - **Erledigt (2026-12-29), am Original verglichen** (`.claude/work/gegnerstand.py`, Spielstand 4 des Nutzers): Gegner 2, 3 und 4 sind dort nicht im Spiel, unsichtbar, Ziel 0, bei (−2685, −31, 26806) und (−2636, −31, 25659). Der Port hat bei gleicher Lage Jacks genau dieselben Werte; nur 0 und 1 gehen Streife.
@@ -82283,3 +82284,15 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Gebaut:** Zielkamera während des Schwenks direkt am Ziel. `HH_SWING_TARGET_OLD=1` = alt.
 - **Gemessen** (15 und 27, je zwei Saaten, 60 Bilder/s): Pendelbilder 15 → 4, Sprünge 14 → 6. Der Rest ist nicht einzeln untersucht.
 - **Regression** mit Zufallstasten: 11, 12, 20, 22, 54, Disc 2 59 und 63 ohne Absturz.
+
+## (2018) Gegner blieben nach dem Alarm stehen; Suchnetz und Streifennetz
+
+- **Gemeldet** in der Mall-Garage (19), mit Video: Nach dem Alarm stehen die Gegner im Port, im Original laufen sie weiter.
+- **Ursache 1, Ziel 18 `Find_hero_lose_interest`** (`FUN_8c0650ec`): Erster Eintrag im Stapel ist `Goal_Completed` (0x8c0650f8), also läuft er zuletzt. Nach dem Schulterzucken ist das Ziel fertig, der Block `Default` greift, Streife (5) oder Wache (3). Im Port fehlten der Abschluss und der Spruch (Speech 1, 4, 1). (936) „dann steht er“ und (1865) Punkt 2 waren falsch gelesen.
+- **Ursache 2, das Wegnetz (`gegner+0x24`)**, berichtigt (933): Auch der Zielsetzer `FUN_8c05ba96` schaltet um. Ziele 1, 2, 9, 10, 17, 19 und 42 rufen `FUN_8c05b9a8(e, 1)`, das große Suchnetz. In den Flycast-Ständen steht so eine Wache mit Ziel 3 auf `Path_Search_01`. Der Port blieb auf dem kleinen Streifennetz; die Postenwache hing dadurch 2270 Einheiten vor ihrem Posten.
+- **Streife beginnt** (`FUN_8c0635e0`, `+0x4bac`): Netz 1, Weg zu Punkt 0, Netz 0, dann die Strecke. Gebaut.
+- **Portregeln:** Das Umdrehen im Bogen zählt nicht als „kein Fortschritt“ (höchstens 5 s). Wer zweimal umkehren musste, geht über das Suchnetz zu Punkt 0. Weggelassen: der gerade Zwischengang (0x8c0636d4), der nach einem Alarm zum Knoten 0 des Suchnetzes zeigt.
+- **Schalter:** `HH_LOSE_INTEREST_OLD=1`, `HH_NAV_NET_OLD=1` = alt.
+- **Gemessen** (19): alt stehen beide Streifen ab Ziel 18 bis zum Laufende; neu laufen sie nach etwa 2 s los. Zwei getötete Gegner rücken bei Alarm nach (Vorrat 5 → 3, wie im Flycast-Stand des Nutzers), suchen Jack und gehen danach auf Streife. In 27 stehen Streifen in 8 von 80 Proben statt 16 von 76.
+- **Offen:** Die Postenwache endet 363 Einheiten vor ihrem Posten, weil dort der nächste Knoten des Suchnetzes liegt und `Get_To` am Zielknoten fertig ist (1692). Im Original nicht bis zum Ende beobachtet.
+- **Regression:** 11, 12, 15, 20, 22, 27, 30, Disc 2 59 ohne Absturz; 27 auch bei 60 Bildern/s.

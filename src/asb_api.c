@@ -10258,6 +10258,9 @@ typedef struct {
     float pos[3];
     char  patrol_path[32];
     char  search_path[32];
+    int   turn_ticks;           /* (2018) time spent coming round toward the target */
+    int   net_slot;             /* (2018) which of +0x38 / +0x3c is in +0x24 */
+    int   patrol_go0;           /* (2018) +0x4bac: to the path's point 0 over the search net first */
     /* Der zweite Skriptparameter von API[173] -- der Griff aus API[49],
      * also das Gegnermodell. Siehe api_173 fuer die Beweiskette. */
     int   res_handle;
@@ -14037,6 +14040,7 @@ static int asb_enemy_adam3_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
     return 1;
 }
 
+static void asb_enemy_net(AsbEnemySpawn *e, int slot);   /* (2018) */
 static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float dt)
 {
     const AgdFile *agd = level_agd_file();
@@ -14069,6 +14073,29 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
     if (e->patrol_idx < 0 || !agd || e->patrol_idx >= agd->path_count) return;
     const AgdPath *ap = &agd->paths[e->patrol_idx];
     if (e->patrol_node < 0 || e->patrol_node >= ap->point_count) return;
+    if (e->patrol_go0) {
+        /* (2018) FUN_8c0635e0 with +0x4bac set (0x8c063690..0x8c063712), last in
+         * first out: Change_path 1, Get_To point 0 (tolerance 50), Change_path 0,
+         * then 90 ticks there.  PORT: the Go_To in between takes its target from
+         * the net that was active BEFORE the change, i.e. after an alarm the
+         * search net's node 0, straight; that detour is left out. */
+        static int go0_old = -1;
+        if (go0_old < 0) { const char *v = getenv("HH_NAV_NET_OLD"); go0_old = v && v[0] == '1'; }
+        int r = 2;
+        if (!go0_old && !e->wander) {
+            asb_enemy_net(e, 1);
+            r = asb_enemy_walk_nav(e, o, ap->points[0].pos, 50.0f, ENEMY_WALK_SPEED, dt);
+            if (r == 0) return;
+            if (getenv("HH_NAV_LOG"))
+                fprintf(stderr, "[patrol] Gegner %d: Weg zu Punkt 0 (%.0f, %.0f) von '%s' %s, steht bei (%.0f, %.0f)\n", i,
+                        ap->points[0].pos[0], ap->points[0].pos[2], ap->name, r == 1 ? "fertig" : "GESCHEITERT", o->pos[0], o->pos[2]);
+            asb_enemy_net(e, 0);
+        }
+        e->patrol_go0 = 0;
+        if (r == 1) {
+            e->patrol_node = 0; e->patrol_prev = -1; e->patrol_best = 0.0f; e->patrol_stuck = 0; e->still_ticks = 0;
+        }
+    }
     const AgdPathPoint *pt = &ap->points[e->patrol_node];
 
     float dx = pt->pos[0] - o->pos[0], dz = pt->pos[2] - o->pos[2];
@@ -14136,7 +14163,7 @@ static void asb_enemy_patrol_tick(int i, AsbEnemySpawn *e, GameObject *o, float 
         /* PORT: the DC reaches point[+0x34] by A* from the nearest node
          * (Get_To, FUN_8c0dd57c); turned back twice without an arrival, he
          * starts over at the nearest point. */
-        if (from < 0 || ++e->back_count > 2) { e->back_count = 0; e->patrol_idx = -2; return; }
+        if (from < 0 || ++e->back_count > 2) { e->back_count = 0; e->patrol_idx = -2; e->patrol_go0 = 1; return; }   /* (2018) over the search net */
         e->patrol_prev = e->patrol_node; e->patrol_node = from;
         return;
     }
@@ -15378,6 +15405,13 @@ static int enemy_op_push(void *vctx, const PpfBlockRow *row)
     }
 }
 
+static int asb_lose_interest_old(void)   /* (2018) HH_LOSE_INTEREST_OLD=1 = he stands for good */
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_LOSE_INTEREST_OLD"); old = v && v[0] == '1'; }
+    return old;
+}
+
 static void enemy_op_set_goal(void *vctx, int goal, int prio, int timeout, int category)
 {
     EnemyCtx *c = (EnemyCtx *)vctx;
@@ -15408,7 +15442,14 @@ static void enemy_op_set_goal(void *vctx, int goal, int prio, int timeout, int c
         }
     }
     if (goal == 6) asb_enemy_die(c->idx, 0);                           /* Die */
-    if (goal == 5) { c->e->walk_active = 0; }                          /* Patrol picks its own path */
+    if (goal == 5) {                                                   /* Patrol picks its own path */
+        c->e->walk_active = 0;
+        if (c->e->net_slot == 1 && c->e->path_slot[0][0])              /* (2018) 0x8c0636e2: Change_path 0 */
+            snprintf(c->e->patrol_path, sizeof(c->e->patrol_path), "%s", c->e->path_slot[0]);
+        c->e->patrol_idx = -2;
+        c->e->patrol_go0 = 1;
+    }
+    if (goal == 1 || goal == 2 || goal == 9 || goal == 10 || goal == 17 || goal == 19 || goal == 42) asb_enemy_net(c->e, 1);   /* (2018) */
     c->e->gun_attack_frames = 0;
     /* (664) FindHero, Alerted, Wander, GetToLastSeen and the combat goals
      * move at a run; investigation and patrol walk. */
@@ -15422,8 +15463,19 @@ static void enemy_op_set_goal(void *vctx, int goal, int prio, int timeout, int c
     c->e->gw_ap = -1; c->e->gw_stage = 0; c->e->gw_ticks = 0;     /* (1557)/(1560) */
     c->e->flee_node = -1;                                         /* (943) */
     /* (936) Ziel 18 Find_hero_lose_interest (FUN_8c0650ec): Play_Other_Anim
-     * 49 (SHAKE_SHOULDERS), Synchronize, Halt, UnReady_Weapon -- dann steht er. */
-    if (goal == 18) { asb_enemy_set_walk(c->e, c->o, 0); asb_enemy_play_index(c->e, c->o, 49); }
+     * 49 (SHAKE_SHOULDERS), Synchronize, Halt, UnReady_Weapon.
+     * (2018) The FIRST push, FUN_8c0e13e4 (0x8c0650f8), is Goal_Completed, and
+     * the queue runs last in, first out: after the shrug the goal is done, the
+     * block at its end, and the profile's default block takes him back to his
+     * patrol or post.  Read as "then he stands", he stood for good. */
+    if (goal == 18) {
+        asb_enemy_set_walk(c->e, c->o, 0);
+        int t = asb_enemy_play_index(c->e, c->o, 49);
+        c->e->fh_look = t > 0 ? t : 1;
+        PpfBlockRow say; memset(&say, 0, sizeof say);           /* 0x8c065128: Speech (queue 1, 4, 1) */
+        say.tag = 8; say.count = 4; say.values[0] = 0x16; say.values[1] = 1; say.values[2] = 4; say.values[3] = 1;
+        if (!asb_lose_interest_old()) enemy_op_push(vctx, &say);
+    }
 }
 
 static void enemy_op_set_category(void *vctx, int category)
@@ -15544,10 +15596,18 @@ static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float t
      * kept a motion-based counter from ever firing).  No 20 units of
      * progress in two seconds ends the walk. */
     if (e->stuck_best <= 0.0f || fabsf(e->stuck_best_tgt[0] - tgt[0]) + fabsf(e->stuck_best_tgt[2] - tgt[2]) > 50.0f) {
-        e->stuck_best = d; e->stuck_frames = 0;
+        e->stuck_best = d; e->stuck_frames = 0; e->turn_ticks = 0;
         e->stuck_best_tgt[0] = tgt[0]; e->stuck_best_tgt[2] = tgt[2];
     }
-    if (d < e->stuck_best - 20.0f) { e->stuck_best = d; e->stuck_frames = 0; }
+    /* (2018) PORT: he walks a curve while he turns round (1116); those two
+     * seconds without progress were taken for a wall.  The DC gives up only
+     * when he does not MOVE (0x8c01dc24).  At most five seconds of it. */
+    static int turn_old = -1;
+    if (turn_old < 0) { const char *v = getenv("HH_NAV_NET_OLD"); turn_old = v && v[0] == '1'; }
+    int coming_round = !turn_old && e->yaw_init && e->turn_ticks < 5 * video_tick_rate() &&
+                       fabsf(asb_wrap_pi(obj_yaw_for_direction(dx, dz) - e->yaw_cur)) > 0.5f;
+    if (d < e->stuck_best - 20.0f) { e->stuck_best = d; e->stuck_frames = 0; e->turn_ticks = 0; }
+    else if (coming_round) e->turn_ticks += asb_ai_ticks();
     else if ((e->stuck_frames += asb_ai_ticks()) >= 2 * video_tick_rate()) {     /* (1942) ticks, it counted drawn frames */
         e->stuck_frames = 0; e->stuck_best = 0.0f; asb_enemy_set_walk(e, o, 0);
         e->fail_frames = 10 * video_tick_rate();
@@ -15582,20 +15642,34 @@ static int asb_enemy_step_towards(AsbEnemySpawn *e, GameObject *o, const float t
 /* (933) WELCHER Graph: alle A*-Aufrufe der Gangausfuehrer (FUN_8c0dd57c/
  * 7f0, FUN_8c018614, ...) nehmen gegner+0x24. Das Anlegen FUN_8c0571f4
  * schreibt dorthin den ERSTEN Pfadnamen (arg6, @(0x130,r15), 0x8c057314),
- * den zweiten nur nach +0x3c (Platz 1); umgeschaltet wird +0x24 einzig
+ * den zweiten nur nach +0x3c (Platz 1); umgeschaltet wird +0x24 (NICHT einzig,
+ * siehe (2018) asb_enemy_net: auch der Zielsetzer tut es)
  * durch FUN_8c05b9a8 (API[180], den Ruecksetzer 0x8c056fbe auf Platz 0, und
  * das Unterziel Change_path, das kein .PPF benutzt). Im Port ist der erste
  * Name `patrol_path` (API[180] schreibt ihn um). (655) hatte ohne Beleg den
  * zweiten genommen. Wachen bekommen in S27_HQ_3 beide Namen gleich
  * (Path_Search_01), dort aendert sich nichts; Streifen navigieren jetzt
  * ueber ihren Patrouillenpfad. HH_NAV_GRAPH=search = der alte Weg. */
+/* (2018) CORRECTION to (933): FUN_8c05ba96, the goal setter, switches too --
+ * 1 FindHero, 2, 9, 10, 17 Avoid_Danger, 19 Alerted and 42 call FUN_8c05b9a8(e, 1),
+ * the big search net; Patrol comes back to slot 0 by itself.  The savestates
+ * show it (guard with goal 3 on Path_Search_01 after an alarm). */
+static void asb_enemy_net(AsbEnemySpawn *e, int slot)
+{
+    static int old = -1;
+    if (old < 0) { const char *v = getenv("HH_NAV_NET_OLD"); old = v && v[0] == '1'; }
+    if (old || e->net_slot == slot) return;
+    e->net_slot = slot;
+    e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0; e->fail_frames = 0;   /* FUN_8c0a1ce4: the nearest node anew */
+}
+
 static const AgdPath *asb_enemy_search_path(AsbEnemySpawn *e)
 {
     const AgdFile *agd = level_agd_file();
     if (e->search_idx == -2) {
         static int old = -1;
         if (old < 0) { const char *ge = getenv("HH_NAV_GRAPH"); old = (ge && strcmp(ge, "search") == 0); }
-        const char *want = old ? e->search_path : e->patrol_path;
+        const char *want = old || (e->net_slot == 1 && e->search_path[0]) ? e->search_path : e->patrol_path;
         e->search_idx = -1;
         if (agd && want[0]) {
             for (int k = 0; k < agd->path_count; k++) {
@@ -17571,6 +17645,11 @@ static void asb_enemy_goal_tick(int i, AsbEnemySpawn *e, GameObject *o, GameObje
         }
         break;
     }
+    case 18:                                  /* (2018) Find_hero_lose_interest: the shrug, then Goal_Completed */
+        if (asb_lose_interest_old()) break;
+        e->fh_look -= asb_ai_ticks();
+        if (e->fh_look <= 0) { e->fh_look = 0; enemy_directive_goal_completed(&e->dir); }
+        break;
     case 5:                                   /* Patrol */
         e->wander = 0;
         asb_enemy_patrol_tick(i, e, o, dt);
@@ -18823,7 +18902,7 @@ static void api_180(asb_script_t *s)   /* [180] FUN_8c02432c  change_enemy_path 
     AsbEnemySpawn *e = &g_enemy_spawns[idx];
     if (!e->path_slot[slot][0] || strcasecmp(e->path_slot[slot], e->patrol_path) == 0) return;
     snprintf(e->patrol_path, sizeof(e->patrol_path), "%s", e->path_slot[slot]);
-    e->patrol_idx = -2;
+    e->patrol_idx = -2; e->net_slot = 0; e->patrol_go0 = 0;
     e->search_idx = -2; e->nav_node = -1; e->nav_wp_valid = 0;   /* (933) +0x24 ist auch der A*-Graph */
     fprintf(stderr, "[asb] API[180]: Gegner %d patrouilliert jetzt '%s' (Platz %d)\n", idx, e->patrol_path, slot);
 }
@@ -35527,6 +35606,7 @@ static void asb_enemy_reset_transients(AsbEnemySpawn *e, const float pos[3])
 static void asb_enemy_reset_state(AsbEnemySpawn *e)   /* FUN_8c056dd8, the part all three callers share */
 {
     e->lying = 0; e->stealth_wait = 0;
+    asb_enemy_net(e, 0);                                       /* (2018) 0x8c056fc0 */
     e->hit_count = 0; e->whiz_s = 0.0f; e->stumble_push = 0;
     if (e->ap > 0) asb_ap_release(e->ap);
     e->ap = 0; e->ap_crouched = 0;

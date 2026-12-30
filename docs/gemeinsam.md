@@ -481,7 +481,7 @@ Mit Kopfhörern: Eine Klangquelle im Bild suchen (Getränkeautomat an der Tankst
 
 `./headhunter --ahf-index 51 --video-hz 50`: Er sitzt jetzt tiefer und weiter vorn. In schnellen Kurven rückt das Becken nach innen, beide Hände bleiben am Lenker. Mit Flycast vergleichen, links und rechts.
 
-## Licht auf Figuren (todo (1994)) -- im HQ (27) vom Nutzer bestätigt (2026-12-30); Mall-Garage (19) offen
+## Licht auf Figuren (todo (1994)) -- im HQ (27) und in der Mall-Garage (19) vom Nutzer bestätigt (2026-12-30)
 
 Mall-Garage (19), Kanalisation (20): Figuren nehmen keine Farbe mehr von Lampen anderer Stockwerke oder Räume an. Achten auf plötzliche Helligkeitssprünge beim Gehen, und ob sie im Original an derselben Stelle sind.
 
@@ -528,3 +528,7 @@ Gemeint war die dritte Wache, nicht die Mine. Ursache und Messung in `todo.md` (
 ## Kamera beim Laufen zu Fuß (todo (2015)–(2017)) -- im HQ (27) vom Nutzer bestätigt (2026-12-30)
 
 Die Kamera bleibt beim Laufen näher an Jack als bisher (rund 10 %). In einem langen Gang geradeaus laufen, stehen bleiben, um Ecken biegen und mit Flycast vergleichen. Dazu (2016): gegen eine Wand rollen, das Bild darf nicht mehr zucken. (2017): dicht an einer Wand den Kameraknopf drücken, der Schwenk soll ruhig laufen.
+
+## Gegner nach dem Alarm (todo (2018)) -- offen
+
+Mall-Garage (19): Alarm auslösen, verstecken, etwa 40 s warten. Die Gegner zucken mit den Schultern und gehen wieder auf Streife. Wer während des Alarms getötet wird, rückt nach. Im Vergleich mit Flycast ansehen: Wie nah kehrt die Postenwache an ihren Posten zurück?

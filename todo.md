@@ -82669,3 +82669,14 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Weiter nach dem Tod** im selben Level: zwei Läufe, Kameras 11 und 25 danach richtig, err=0.
 - **Regression** 11, 12, 15, 27, Disc 2/75: err=0. Sonde `HH_ZONE_MAP` (`x0:x1:z0:z1:y:schritt[:becken]`).
 - **(2052) vom Nutzer bestätigt (2026-12-30).** Tastenfeld vor dem Besprechungsraum: „bis die Luft rein ist“ ist richtig, solange Gegnergruppe 8 lebt (0xbe:8 → 112:8), Code 1993.
+
+## (2053) Besprechungsraum HQ F3: nach der Szene warteten zwei Skripte aufeinander (`HH_FIRE_CONT_OLD`)
+
+- **Gefunden** beim Testweg für den Dunst (Index 15): Tastenfeld, Tür, Szene mit Greywolf und Bruce, danach blieb die Tür offen und die Kamera (46) davor stehen, Jack kämpfte drinnen ungesehen.
+- **Ursache, zwei Stellen:**
+  - Tür-Skript: Ereignis 6 geparkt, Ereignis 8 (Tastenfeld) wartet auf das Level-Skript. Dessen Ereignis 30 lief dazwischen und nahm an seinem YIELD den geparkten Rumpf von Ereignis 6 auf. Der Rest von Ereignis 8 ging verloren.
+  - API[162] hielt den Empfänger für beschäftigt, weil der **vorher schon** wartete. Das Level-Skript wartete so auf das Tür-Skript und umgekehrt.
+- **ROM:** `FUN_8c0dc278` kehrt am YIELD zum eigenen Aufrufer zurück.
+- **Gebaut:** Ein eingeschobener Handler nimmt nur Rümpfe auf, die nach seinem Beginn geparkt wurden; der Absender wartet nur, wenn der Handler selbst noch läuft.
+- **Gemessen:** Kameras alt 11, 104, 46, neu 11, 104, 46, 8; Jack im Raum, Tür zu, Kampf beginnt.
+- **Regression:** 20 Level je 4 s (11–24, 27, 28, 30, 45, 49, 54) err=0; Mall nach 96:32 alt = neu; LEILA_OFFICE Szene, dann VrMenu wie (1882).

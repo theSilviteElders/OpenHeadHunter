@@ -9755,8 +9755,17 @@ static void api_162(asb_script_t *s)   /* [162] FUN_8c023d80  fire_event */
     if (dst == s)
         asb_dispatch_self(s, (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
     else {
+        /* (2053) Did the handler come back?  A receiver that stood in the middle
+         * of a body, waiting, stands there again afterwards -- that is not this
+         * event still running.  It is only when the body had to be parked
+         * (cont_count grew) or the receiver was idle before.  In S27_HQ_3 the
+         * level script waited for the door script, which waited for it. */
+        static int cold = -1;
+        if (cold < 0) { const char *e = getenv("HH_FIRE_CONT_OLD"); cold = e && e[0] == '1'; }
+        int mid = dst->active && !dst->yielded, conts = dst->cont_count;
         asb_event_send(dst, (uint32_t)event_type, (uint32_t)arg0, (uint32_t)arg1);
-        if (dst->active && !dst->yielded && g_call_wait_count < ASB_CALL_WAITERS &&
+        int back = !cold && mid && dst->cont_count <= conts;
+        if (!back && dst->active && !dst->yielded && g_call_wait_count < ASB_CALL_WAITERS &&
             asb_script_is_blocked(dst) && !getenv("HH_FIRE_WAIT_OLD")) {      /* (1882) */
             g_call_wait[g_call_wait_count].caller = s;
             g_call_wait[g_call_wait_count].callee = dst;

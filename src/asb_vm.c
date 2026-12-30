@@ -608,6 +608,13 @@ void asb_script_execute(asb_script_t *s)
  * `sleep 25; API[536](0, ...)` and fires every frame the hero stands in
  * the exit -- stopping at the sleep left CLEARED unreachable. */
 static int s_fired_inline = 0;
+/* (2053) The bodies already parked when a handler is fired belong to the body
+ * it interrupts, not to it: its YIELD returns to asb_script_fire(), which puts
+ * the interrupted body back (FUN_8c0dc278 restores the PC of ITS caller).
+ * S27_HQ_3_AS: event 6 parked, event 8 (the keypad) waiting for the scene, and
+ * event 30 went on with event 6 -- the end of the keypad's handler was lost, the
+ * doors stayed open and the camera outside.  HH_FIRE_CONT_OLD=1 = alt. */
+static int s_fired_base = 0;
 /* (853) HH_SLEEP_RUN_ON=1: the (705) behaviour, a fired handler runs over
  * API[426]. Off by default. */
 static int sleep_runs_on(void)
@@ -619,10 +626,13 @@ static int sleep_runs_on(void)
 
 void asb_script_run_fired_handler(asb_script_t *s)
 {
-    int prev = s_fired_inline;
+    int prev = s_fired_inline, prev_base = s_fired_base;
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_FIRE_CONT_OLD"); old = e && e[0] == '1'; }
     s_fired_inline = 1;
+    s_fired_base = old ? 0 : s->cont_count;
     asb_script_run_handler(s);
-    s_fired_inline = prev;
+    s_fired_inline = prev; s_fired_base = prev_base;
 }
 
 void asb_script_run_handler(asb_script_t *s)
@@ -660,7 +670,7 @@ void asb_script_run_handler(asb_script_t *s)
              * here: put the body back (asb_vm.h, struct asb_cont) and
              * carry on with it in this same slice, as the ROM does when
              * FUN_8c0dc278 returns into it. */
-            if (s->cont_count > 0) {
+            if (s->cont_count > (s_fired_inline ? s_fired_base : 0)) {
                 struct asb_cont c = s->cont[--s->cont_count];
                 s->pc              = c.pc;
                 s->event_arg0      = c.arg0;

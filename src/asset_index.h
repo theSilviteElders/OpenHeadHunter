@@ -33,6 +33,10 @@
  * per frame. */
 int asset_index_find(const char *ahf_path, char *out, size_t out_size);
 
+/* (2062) Name the running level's archive (any of "AHFDATA_S52_BA.AHF",
+ * "S52_BA"): it wins among files of the same name. */
+void asset_index_set_level(const char *archive);
+
 /* Entries indexed, or 0 before the first lookup builds the index. For the
  * startup report. */
 int asset_index_count(void);

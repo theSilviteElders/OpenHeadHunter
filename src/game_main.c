@@ -2235,6 +2235,7 @@ static int level_scene_init(void)
      * with the wrong script. Asset-only archives (HERO, ENEMIES, HIGHPOLY)
      * still roam, since they have no .ASW at all. */
     {
+        asset_index_set_level(g_ahf_list[saved_ahf]);        /* (2062) */
         snprintf(load_name, sizeof(load_name), "AHFDATA_%s", g_ahf_list[saved_ahf]);
         game_ahf_load(load_name);
         int ec0 = game_ahf_entry_count();

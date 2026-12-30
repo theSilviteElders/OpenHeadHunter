@@ -29,6 +29,33 @@ static int         g_built = 0;
 static struct { char key[256]; char path[512]; int ok; } g_memo[MEMO_MAX];
 static int g_memo_n = 0;
 
+/* (2062) The running level's own archive.  A geometry archive (BEACHAREA,
+ * FACTORYAREA) is swapped in only while its .ASW loads and lacks a few
+ * textures that the mission archive (S52_BA: CARS/CHEVROLET) carries; with
+ * several archives holding the same name the first in the alphabet won -- the
+ * all-blue one of RACE.  HH_TEX_LEVEL_OLD=1 = that. */
+static char g_level[64];
+
+void asset_index_set_level(const char *archive)
+{
+    char n[64];
+    if (archive && strncasecmp(archive, "AHFDATA_", 8) == 0) archive += 8;
+    snprintf(n, sizeof n, "%s", archive ? archive : "");
+    char *dot = strrchr(n, '.');
+    if (dot) *dot = '\0';
+    if (strcasecmp(n, g_level) == 0) return;
+    snprintf(g_level, sizeof g_level, "%s", n);
+    g_memo_n = 0;                          /* the answers depend on it */
+}
+
+static int in_level(const char *rel)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_TEX_LEVEL_OLD"); old = e && e[0] == '1'; }
+    size_t n = strlen(g_level);
+    return !old && n && strncasecmp(rel, g_level, n) == 0 && rel[n] == '/';
+}
+
 static void idx_push(const char *rel, int root)
 {
     if (g_idx_n == g_idx_cap) {
@@ -145,6 +172,7 @@ int asset_index_find(const char *ahf_path, char *out, size_t out_size)
             if (n == strlen(arch) && strncasecmp(g_idx[i].rel, arch, n) == 0)
                 score += 2;
         }
+        if (in_level(g_idx[i].rel)) score += 3;      /* (2062) ahead of the HEADHUNTER term, behind a path match */
         if (score > best_score) { best_score = score; best = i; }
     }
 
@@ -155,6 +183,11 @@ int asset_index_find(const char *ahf_path, char *out, size_t out_size)
         if (root) { snprintf(full, sizeof(full), "%s/%s", root, g_idx[best].rel); ok = 1; }
     }
 
+    {   /* HH_ASSET_TRACE=1: which file each cross-archive name resolved to */
+        static int tr = -1;
+        if (tr < 0) tr = getenv("HH_ASSET_TRACE") ? 1 : 0;
+        if (tr) fprintf(stderr, "[assets] '%s' -> %s\n", ahf_path, ok ? g_idx[best].rel : "-");
+    }
     if (g_memo_n < MEMO_MAX) {
         snprintf(g_memo[g_memo_n].key,  sizeof(g_memo[0].key),  "%s", ahf_path);
         snprintf(g_memo[g_memo_n].path, sizeof(g_memo[0].path), "%s", full);

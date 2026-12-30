@@ -82769,3 +82769,14 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** `bike_cam_level_ready()` in `bike.c`, gerufen aus `api_230`.
 - **Gemessen:** Index 57, 72, 60, 78 decken sich im Stand mit dem Video (2440, 9564, 5245, 9890 s); X führt danach auf Stufe 2.
 - Regression 11/15/27/45/54: err=0.
+
+## (2062) Texturen aus fremden Archiven: das Archiv des Levels geht vor (`HH_TEX_LEVEL_OLD`)
+
+- **Gefunden** im Spielvideo (9564 s) gegen `S52_BA` (Index 72): Der geparkte Geländewagen war im Port knallblau samt Kennzeichen, im Original dunkelgrau mit rotem Kennzeichen.
+- **Ursache:** `BEACHAREA.ASW` nennt `chevrolet`, `bil` und zwei Radtexturen, die nicht in `BEACHAREA` liegen. Beim Laden der Geometrie ist nur dieses Archiv offen; `asset_index_find()` nahm bei Gleichstand den ersten Fund im Alphabet, `RACE` (eingefärbte Fassung für das Online-Rennen).
+- **Gebaut:** `asset_index_set_level()` merkt sich beim Levelstart dessen Archiv und gibt ihm bei gleichem Namen den Vorzug. `S52_BA` bringt genau `CARS\CHEVROLET` mit. `HH_ASSET_TRACE=1` zeigt jede Auflösung.
+- **Nicht gelesen:** die Suchreihenfolge der ROM selbst. Belegt sind Archivinhalt und Videobild.
+- **Gemessen** (alt gegen neu, je alle Namen): Disc 1 72 vier Autotexturen, Disc 2 58 drei; 54, 32, 19, 11 und Disc 2 72 unverändert. Nach einem Wechsel 54 → S52_BA stimmt es ebenfalls.
+- Alle sieben Läufe und der Wechsel err=0.
+
+**Nachtrag:** 25 Levelanfänge von Disc 1 mit dem Video durchgesehen, je ein frühes Bild. Abweichungen: (2061) und dieser Punkt. Nicht vergleichbar, weil das Video dort anders ankommt: 51, 52, 53, 61, 69.

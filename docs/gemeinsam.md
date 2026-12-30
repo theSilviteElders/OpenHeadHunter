@@ -660,6 +660,6 @@ Disc 2, Übergang vom Schiffsdeck F1 in den Frachtraum („Queen of Hearts B1“
 - `./headhunter --ahf-index 32`: Die Empfangsdame steht hinter der Scheibe und schaut zum Schalter.
 - Mall-Garage (19): Die beiden brennenden Polizeiautos hinter dem Gitter stehen anders gedreht als bisher. Mit Flycast vergleichen.
 
-## Bombenuhr im Pausemenü (todo (2064)) -- offen
+## Bombenuhr im Pausemenü (todo (2064)) -- vom Nutzer bestätigt (2026-12-30)
 
 `./headhunter --ahf-index 78`: Zeit merken, Menü öffnen, einige Sekunden warten, schließen. Die Uhr läuft an derselben Stelle weiter.

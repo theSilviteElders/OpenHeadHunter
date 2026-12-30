@@ -228,7 +228,19 @@ static void draw_model(const HudSpriteGroups *m, const float pos[3], const float
 {
     for (int gi = 0; gi < m->ngroups; gi++) {
         const HudSpriteGroup *gr = &m->group[gi];
-        if (gr->tex && !argb) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); hud_sprite_bind_filter(gr->filter); }
+        /* (2041) the colour replaces the VERTEX colour (FUN_8c0a97dc), not the
+         * texture: cube3 is the glass with the bright rim; and ADDI surfaces
+         * add up -- the boxes and two of the three tunnel layers.  The port
+         * had flat opaque boxes in a dark tunnel.  HH_BANKHACK_FLAT=1 = alt. */
+        static int flat = -1;
+        if (flat < 0) { const char *e = getenv("HH_BANKHACK_FLAT"); flat = (e && e[0] == '1'); }
+        int add = !flat && gr->additive;
+        glBlendFunc(GL_SRC_ALPHA, add ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        if (add) glDepthMask(GL_FALSE);
+        /* the box has every side in both windings; the DC culls one of them
+         * and gets two layers of glass, front and back */
+        if (add && m == &g_box) glEnable(GL_CULL_FACE);
+        if (gr->tex && (!argb || !flat)) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, gr->tex); hud_sprite_bind_filter(gr->filter); }
         else glDisable(GL_TEXTURE_2D);
         glBegin(GL_TRIANGLES);
         for (int i = 0; i < gr->count; i++) {
@@ -240,6 +252,7 @@ static void draw_model(const HudSpriteGroups *m, const float pos[3], const float
             vtx(pos[0] + lx * scl[0], pos[1] + ly * scl[1], pos[2] + lz * scl[2]);
         }
         glEnd();
+        if (add) { glDepthMask(GL_TRUE); glDisable(GL_CULL_FACE); }
     }
 }
 
@@ -319,6 +332,7 @@ static int draw3d(void)
             glDepthMask(GL_TRUE);
         }
     }
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_TEXTURE_2D);
     glColor4f(1, 1, 1, 1);

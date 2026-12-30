@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1566 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1567 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -205,8 +205,9 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1566 Variablen.
 | `HH_BACKDROP_LATE` | `src/asw_loader.c:6185` | (1449) The sky, from the renderer's pre-translucent hook: after the opaque lists (so it only fills what nothing opaque claimed), before the translucent ones (so they blend over it instead of being painted over). |
 | `HH_BACKDROP_STRETCH` | `src/asw_loader.c:5713` | Draw the level's sky gradient from the loaded Backdrop's BCOL colours. `.abd` files carry a `BCOL` block of plain RGB float triples described as sky-gradient colours (format closed and verified 41/41 byte-exact, see A… |
 | `HH_BACKDROP_TRACE` | `src/asw_loader.c:5928` | (1998) cam+0x94 is atan2(x, z), and the offset ppr * (2pi - that); with the yaw taken here from -z that is pi + yaw.  Two savestates: strip at 2890 for cam+0x94 = 1.5532, at 3173 for 1.0898, both to the pixel. (1422) … |
-| `HH_BANKHACK_2D` | `src/bankhack_ui.c:257` |  |
+| `HH_BANKHACK_2D` | `src/bankhack_ui.c:270` |  |
 | `HH_BANKHACK_AUTO` | `src/bankhack_ui.c:145` |  |
+| `HH_BANKHACK_FLAT` | `src/bankhack_ui.c:236` | (2041) the colour replaces the VERTEX colour (FUN_8c0a97dc), not the texture: cube3 is the glass with the bright rim; and ADDI surfaces add up -- the boxes and two of the three tunnel layers.  The port had flat opaque… |
 | `HH_BANKHACK_MODE_OLD` | `src/bankhack_ui.c:161` | (1906) 0x8c0aa162: FUN_8c073eba(0x200, hook, 0) = mode 0x16 without the level tick -- guards, shots and doors rest while he is at the terminal. The port ran the level on behind the picture.  HH_BANKHACK_MODE_OLD=1 = alt. |
 | `HH_BANKHACK_RAND_OLD` | `src/bankhack.c:57` | (1941) FUN_8c0b6cc4 includes BOTH ends: 0..3.  The port left out 3, so the fourth layout (3 2 2 3) never came up.  HH_BANKHACK_RAND_OLD=1 = alt. |
 | `HH_BANKHACK_SELFTEST` | `src/bankhack.c:276` |  |

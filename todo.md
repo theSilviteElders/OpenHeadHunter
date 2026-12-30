@@ -82565,3 +82565,9 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Ursache:** eigener Fehler aus (1992) vom 2026-12-29. `stand_on_ground()` stellt Figuren ab 20 Knochen auf den Boden. Der Koffer hat über 100 Knochenplätze (Tasten) und stieg beim Aufklappen um 12,8 Einheiten.
 - **Gebaut:** `BombCase` ist davon ausgenommen.
 - **Gemessen** (Index 30, `HH_BOMB_FORCE=30 HH_BOMB_AUTO=1`): Lage bleibt −445,95; Tafel, Reihen und „DISARMED“ wie im Video. Index 11, 12, 15, 27: err=0.
+
+## (2041) Bankrätsel: Glaswürfel und heller Tunnel (`HH_BANKHACK_FLAT`)
+
+- **Gefunden** im Spielvideo (7527 s): Die Würfel sind durchscheinendes Glas mit hellen Kanten, der Tunnel ist kräftiger. Im Port waren es flache, deckende Farbflächen vor dunklem Grund.
+- **Ursachen in `draw_model()`:** Beim Einfärben war die Textur aus (die Farbe aus FUN_8c0a97dc ersetzt nur die Eckfarbe; `cube3` ist das Glasbild). `ADDI` wurde nicht beachtet (Kasten, zwei von drei Tunnelschichten). Der Kasten hat jede Seite in beiden Umlaufrichtungen, die DC verwirft eine.
+- **Gemessen** (Index 24, `HH_FIRE_EVENT=6:642 HH_BANKHACK_AUTO=play`): rote Würfelmitte 141, im Video 162 (dort ist alles etwas heller); vorher 255. Alle drei Stufen wie im Video.

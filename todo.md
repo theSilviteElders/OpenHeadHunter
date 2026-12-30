@@ -82416,3 +82416,15 @@ Regression 11/15/27: err=0.
 - `HH_CLASS_STACK_TRACE` druckt jetzt auch Neigung, Höhe und Feuerbild.
 
 Regression 11/15/27: err=0.
+
+(2025) vom Nutzer bestätigt: Boden, Regen und Treffer.
+
+## (2026) Filme: nur Start bricht ab, und nur frisch gedrückt (`HH_FMV_ABORT_OLD`)
+
+**Meldung des Nutzers:** Nach dem Sieg über Greywolf (16) fehlt das Video, Jack steht sofort an der Dachkante und Greywolf sitzt schon.
+- **Skript:** `S28_30_HQ_4_AS` spielt nach dem Sieg Film 26 (`API[438]`, Befehl 756), danach setzt es Jack auf (-11435, 1630, -850). Auslöser und Film stimmten im Port.
+- **ROM:** Der Abbruchhaken FUN_8c09e896 fragt nur Taste 6 = Start (Eingang 100, FUN_8c091640), und zwar aus dem `press`-Register, also frisch gedrückt.
+- **Port vorher:** Auch A und B brachen ab. Zudem fragte er die Tasten nur während eines Films ab: Eine aus dem Kampf noch gehaltene Taste galt im ersten Filmbild als neu. Der Film endete nach 0 Bildern.
+- **Gebaut:** Start (dazu Back wie bei den Szenen (1720), Return und Escape), Tastenstand jedes Bild mitgeführt. Gilt für alle Filme, auch den Vorspann.
+- **Gemessen** (Index 16, `HH_KILL_ENEMY=700:0`): Zufallstasten `HH_FUZZ=3`: alt Abbruch nach 0 Bildern, neu läuft er weiter (420 Bilder bis zum Laufende). Return seit Bild 685 gehalten: alt Abbruch nach 0, neu läuft er. Return frisch im Film: Abbruch wie gewollt.
+- Regression 11/15/27: err=0.

@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1550 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1551 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -586,10 +586,11 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1550 Variablen.
 | `HH_FLINCH_TRACE` | `src/hero_aim_pose.c:723` |  |
 | `HH_FLOOR_PROBE` | `src/camera_script.c:1415` | HH_FLOOR_PROBE="<x>:<z>": every _col polygon a vertical through that XZ crosses (+5000..-5000), once, at frame 300 |
 | `HH_FMV` | `src/fmv_player.c:187` |  |
+| `HH_FMV_ABORT_OLD` | `src/fmv_player.c:302` | (2026) FUN_8c09e896, the abort hook: FUN_8c08d890(pad, 6) = START and only START (input 100), from the `press` register, i.e. newly pressed.  The port took A and B as well and asked only while a film ran: whoever stil… |
 | `HH_FMV_FILTER_OLD` | `src/fmv_player.c:232` | (1695) The film draws its own subtitles: FUN_8c09e904 starts the clock (FUN_8c0e3dd8) and only its frame loop FUN_8c11eca4 walks the track (FUN_8c0e4006; the other callers are the cutscene and the radio link). The tit… |
 | `HH_FMV_MUSIC_OLD` | `src/fmv_player.c:150` | (1382) HH_FMV_MUSIC_OLD=1: the music plays on under a movie (old port) |
 | `HH_FMV_SUB_KEEP` | `src/fmv_player.c:171` | (1695) The film draws its own subtitles: FUN_8c09e904 starts the clock (FUN_8c0e3dd8) and only its frame loop FUN_8c11eca4 walks the track (FUN_8c0e4006; the other callers are the cutscene and the radio link). The tit… |
-| `HH_FMV_TEST` | `src/fmv_player.c:315` | HH_FMV_TEST=<name> starts Scene<name>.4xm on the first tick, without a script: every shipped call sits in an event branch (S05_LAB's '07_08' behind event 3 of a sequence), so this is the only passive route to the deco… |
+| `HH_FMV_TEST` | `src/fmv_player.c:323` | HH_FMV_TEST=<name> starts Scene<name>.4xm on the first tick, without a script: every shipped call sits in an event branch (S05_LAB's '07_08' behind event 3 of a sequence), so this is the only passive route to the deco… |
 | `HH_FOCUS_BARREL_OLD` | `src/asb_api.c:12799` | (1821) FUN_8c058a68, class 0 and the focus more than 150 away (0x8c058ab4: 22500 squared): the yaw goes to T + (body - weapon ai+0x1c8), so the BARREL points at the focus, not the body axis beside it.  While he reload… |
 | `HH_FOCUS_FRAMES_OLD` | `src/asb_api.c:23032` | (1396) HH_FOCUS_PROMPT_OLD=1: the old timeline (plate raised at frame 21, hero and items untouched).  ROM, FUN_8c0a6e7c: camera frame (0x8c0a71e0..0x8c0a73d6): camera on, hero obj+3 = 0 (hidden), FUN_8c08f886(rec->id)… |
 | `HH_FOCUS_HOLD_OLD` | `src/asb_api.c:23039` |  |

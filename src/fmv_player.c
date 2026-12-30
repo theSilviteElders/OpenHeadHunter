@@ -289,15 +289,23 @@ static void pump_audio(void)
     }
 }
 
+/* (2026) FUN_8c09e896, the abort hook: FUN_8c08d890(pad, 6) = START and only
+ * START (input 100), from the `press` register, i.e. newly pressed.  The port
+ * took A and B as well and asked only while a film ran: whoever still held or
+ * mashed A at the end of a fight skipped the film with its first frame (HQ_4:
+ * Greywolf beaten, no film 26, straight to the roof edge).  Called every
+ * frame, also without a film, like acm_abort_pressed().
+ * HH_FMV_ABORT_OLD=1 = alt. */
 static int abort_pressed(void)
 {
-    /* FUN_8c09e904's abort hook (LAB_8c09e896) fires on the pad; here the
-     * confirm and cancel keys, and gamepad A/B/Start. */
-    static int prev = 0;
+    static int prev = 0, old = -1;
+    if (old < 0) { const char *e = getenv("HH_FMV_ABORT_OLD"); old = e && e[0] == '1'; }
+    if (old && !g_playing) return 0;
     int now = g_input.keys[SDL_SCANCODE_RETURN] || g_input.keys[SDL_SCANCODE_ESCAPE]
            || g_input.keys[SDL_SCANCODE_KP_ENTER]
-           || (g_input.gp_buttons & ((1u << SDL_CONTROLLER_BUTTON_A) | (1u << SDL_CONTROLLER_BUTTON_B)
-                                     | (1u << SDL_CONTROLLER_BUTTON_START)));
+           || (g_input.gp_buttons & ((1u << SDL_CONTROLLER_BUTTON_START) |
+                                     (old ? (1u << SDL_CONTROLLER_BUTTON_A) | (1u << SDL_CONTROLLER_BUTTON_B)
+                                          : (1u << SDL_CONTROLLER_BUTTON_BACK))));
     int edge = now && !prev;
     prev = now;
     return edge;
@@ -315,6 +323,7 @@ void fmv_player_tick(void)
         const char *t = getenv("HH_FMV_TEST");
         if (t && *t) { fmv_player_init(); fmv_player_start(t); }
     }
+    int aborted = abort_pressed();                        /* (2026) every frame */
     if (!g_playing) return;
     {
         static int last_report = 0;
@@ -323,7 +332,7 @@ void fmv_player_tick(void)
             fprintf(stderr, "[fmv] %d frames shown, clock %.2f s\n", g_frames_shown, audio_clock());
         }
     }
-    if (abort_pressed()) { fprintf(stderr, "[fmv] skipped after %d frames\n", g_frames_shown); fmv_player_stop(); return; }
+    if (aborted) { fprintf(stderr, "[fmv] skipped after %d frames\n", g_frames_shown); fmv_player_stop(); return; }
     pump_audio();
     if (g_ended) {
         /* Let the audio queue drain before returning to the game. */

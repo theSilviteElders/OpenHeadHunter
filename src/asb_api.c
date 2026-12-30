@@ -18221,6 +18221,13 @@ void asb_enemy_tick(void)
         for (int k = 0; k < g_enemy_spawn_count && nb < BODY_PUSH_MAX; k++) {
             AsbEnemySpawn *e = &g_enemy_spawns[k];
             if (e->dead || enemy_scene_held(e->object)) continue;
+            /* (2024) state 0x16, throttled: FUN_8c058dcc leaves his obj+0x1e3
+             * at 0, so he is not in the list.  Jack stands 62 behind him, the
+             * push drove them 80 apart and the arm closed on nothing.
+             * HH_STEALTH_PUSH_OLD=1 = alt. */
+            static int spo = -1;
+            if (spo < 0) { const char *v = getenv("HH_STEALTH_PUSH_OLD"); spo = v && v[0] == '1'; }
+            if (!spo && e->stealth_wait > 0) continue;
             GameObject *o = asb_resolve_obj(e->object);
             if (!o || !(o->flags & OBJ_FLAG_ACTIVE) || o->render_mode == 2) continue;
             bodies[nb] = o; idx[nb++] = k;

@@ -82380,3 +82380,13 @@ Auswertung in `docs/funktionen_zuordnung.md`. 59 sind Kopien umgesetzter Funktio
 - **Gebaut:** `traffic_lights_init()`, `HH_TRAFFIC_LAMP_INIT=0` = alt. Gemessen (Index 54): die Lampen schalten vor dem ersten Phasenwechsel; am Bildschirm nicht verglichen.
 
 Regression 11/15/27: err=0.
+
+## (2024) Genickgriff: Jacks Arm griff ins Leere, weil der Körperstoß den Gewürgten wegschob (`HH_STEALTH_PUSH_OLD`)
+
+**Meldung des Nutzers:** Im HQ (27) wirkt der Genickgriff unvollständig.
+- **ROM:** Die Körpertrennung FUN_8c03fb84 (Mindestabstand 80, (813)) nimmt nur Gegner mit `obj+0x1e3` ≠ 0. FUN_8c058dcc setzt das Feld jeden Takt auf 0, wenn das Zustandsbyte `gegner+0xd` = 0x16 ist (0x8c058e24..2e), also während `Stealth_Attacked` läuft. Die Ausnahme stand schon in `body_push.h`, gebaut war sie nicht.
+- **Port vorher:** Jack steht laut (1832) 62 hinter dem Gegner, die Trennung schob beide auf 80. Den Zug des Clips an Jack heran hob sie auf.
+- **Gebaut:** Der Rufer in `asb_api.c` lässt Gegner mit `stealth_wait > 0` aus. `HH_STEALTH_PUSH_OLD=1` = alt.
+- **Gemessen** (Abstand in der Mitte des Clips): HQ (27) 32 bis 34 statt 80, Tankstelle (22) 34 statt 80, Index 12 (`FAT_STEALTH_ATTACKED`) 43. Bildfolge: Arm um den Hals, Ruck am Kopf, der Gegner sackt zusammen.
+- Regression 11/15/27: err=0.
+- **Offen:** `obj+0x1e3` = 0 nimmt ihn im ROM auch aus den Kollisionsabfragen (0x8c044e2c, 0x8c0444fe). Im Port nicht geprüft.

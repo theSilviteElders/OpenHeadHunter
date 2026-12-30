@@ -545,6 +545,10 @@ Stadt (54), Parkplatzausfahrt: seitlich an der gelben Säule vorbeirutschen wie 
 
 ## Gegnergang, Schmerzlaute, Ampeln (todo (2022)/(2023)) -- offen
 
-- HQ E2 (27): Gegner losgehen, rennen und nach einem Treffer weiterlaufen lassen. Die Beine sollen beim Wechsel nicht mehr springen.
+- HQ E2 (27): Gegner losgehen, rennen und nach einem Treffer weiterlaufen lassen. Die Beine sollen beim Wechsel nicht mehr springen.  **Vom Nutzer bestätigt (2026-12-30).**
 - Greywolf (16): Treffer geben jetzt Schmerzlaute, etwa jeder zweite, höchstens einer je Sekunde. Zielt er sauber mit ruhigem Becken?
 - Stadt (54): gleich nach dem Start an einer Ampel stehen; je Richtung brennt nur eine Lampe.
+
+## Genickgriff (todo (2024)) -- offen
+
+HQ (27), leise von hinten an einen Gegner: Der Arm liegt um den Hals, der Gegner lehnt an Jack. Mit Flycast vergleichen.

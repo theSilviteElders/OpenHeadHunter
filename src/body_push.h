@@ -10,7 +10,9 @@
  *              then every enemy record with word +0 != 0 (alive, not held
  *              by a cutscene, (810)) whose object has +0x1e3 set --
  *              FUN_8c058dcc sets that flag on every live enemy each tick
- *              unless its byte +0xd is 0x16.
+ *              unless its byte +0xd is 0x16
+ *              (throttled by the silent attack; the caller leaves him out,
+ *              (2024)).
  *   THE PAIRS  i < j, both read from the positions as they were BEFORE
  *              this pass (FUN_8c09aeb2), the pushes summed into a copy:
  *                |y_i - y_j| < 100          (0x8c03fd78), else no pair

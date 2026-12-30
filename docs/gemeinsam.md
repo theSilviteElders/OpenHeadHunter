@@ -481,7 +481,7 @@ Mit Kopfhörern: Eine Klangquelle im Bild suchen (Getränkeautomat an der Tankst
 
 `./headhunter --ahf-index 51 --video-hz 50`: Er sitzt jetzt tiefer und weiter vorn. In schnellen Kurven rückt das Becken nach innen, beide Hände bleiben am Lenker. Mit Flycast vergleichen, links und rechts.
 
-## Licht auf Figuren (todo (1994)) -- offen
+## Licht auf Figuren (todo (1994)) -- im HQ (27) vom Nutzer bestätigt (2026-12-30); Mall-Garage (19) offen
 
 Mall-Garage (19), Kanalisation (20): Figuren nehmen keine Farbe mehr von Lampen anderer Stockwerke oder Räume an. Achten auf plötzliche Helligkeitssprünge beim Gehen, und ob sie im Original an derselben Stelle sind.
 
@@ -503,7 +503,7 @@ Disc 2, Index 59: Adam1 hat jetzt einen hellen Schimmer um den Körper. Stärke 
 
 ## Geneigte Kameras (todo (2001)) -- offen
 
-**29.12.2026:** Tankstelle (12) vom Nutzer im Port geprüft: „sieht gut aus“. HQ und Labor stehen noch aus.
+**29.12.2026:** Tankstelle (12) vom Nutzer im Port geprüft: „sieht gut aus“. **30.12.2026:** HQ (27) vom Nutzer geprüft, passt sehr gut. HQ (15) und Labor (Disc 2) stehen noch aus.
 
 Über die Hälfte der festen Kameras war leicht schief gestellt gemeint und stand im Port gerade. Beim Spielen auf Stellen achten, die jetzt unerwartet schräg wirken, besonders HQ (15, 27) und Labor (Disc 2).
 
@@ -525,6 +525,6 @@ Gegen Flycast anhören: Jacks Kommentare (Sicherungskasten, verschlossene Türen
 
 Gemeint war die dritte Wache, nicht die Mine. Ursache und Messung in `todo.md` (2012). Bestätigt: Nachrückende Wache sichtbar, alle Getöteten verschwinden, auch durch die Mine.
 
-## Kamera beim Laufen zu Fuß (todo (2015)) -- offen
+## Kamera beim Laufen zu Fuß (todo (2015)–(2017)) -- im HQ (27) vom Nutzer bestätigt (2026-12-30)
 
 Die Kamera bleibt beim Laufen näher an Jack als bisher (rund 10 %). In einem langen Gang geradeaus laufen, stehen bleiben, um Ecken biegen und mit Flycast vergleichen. Dazu (2016): gegen eine Wand rollen, das Bild darf nicht mehr zucken. (2017): dicht an einer Wand den Kameraknopf drücken, der Schwenk soll ruhig laufen.

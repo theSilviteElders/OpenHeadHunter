@@ -82708,3 +82708,15 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen:** Index 45, back, 2 × dpdown, a: alt WEITER, neu VRMenu. Game Over (Index 11, `HH_DIE_TEST=500`), dpdown, a: alt Continue, neu EXIT → MainMenu. Aus dem VRMenu führt B weiter nach LEILA_OFFICE. Zeitanzeige im Bild mit vollem Umriss; VR-Menü, Pausenmenü und Game Over ohne Auffälligkeit.
 - Regression 11/15/27: err=0.
 - **(2039) vom Nutzer bestätigt (2026-12-30):** Startgitter, Startsperre, rote Gitter, Pfeil.
+- **(2055) vom Nutzer bestätigt (2026-12-30):** Zeitanzeige und VERLASSEN.
+
+## (2056) L.E.I.L.A-Menü: stehengebliebener Countdown, fehlende Beschriftung, schwarze Kästen, englische Texte
+
+**Meldung des Nutzers:** Bild `leila_return_from_a1.png`: große „3“ im Menü, C/B/A/AAA und 1–4 fehlen, schwarze Kästen um A und B.
+- **„3“:** Die Bilder von `API[207]` (Liste `DAT_8c151c74`) löscht das ROM in `FUN_8c094e6c` bei jedem Levelwechsel. `ui_marker_reset()` gab es, gerufen wurde es nie. Jetzt in `asb_level_tables_reset()` (`HH_UI_MARKER_KEEP=1` = alt).
+- **Countdown in der Pause:** Er lief weiter. `FUN_8c0afa84` zählt nur, solange `0x8c247664` null ist (0x8c0afaac); die Pausenliste `FUN_8c09308a` setzt es. `HH_RACE_PAUSE_OLD=1` = alt.
+- **Beschriftung:** Der Schriftspeicher in `ui_text.c` fasste 8 Schriften und gab nie eine frei; die neunte (`font_menu`) blieb leer. Jetzt 40, voll wird gemeldet. `HH_FONT_CACHE_OLD=1` = alt.
+- **Kästen:** Die Texturen sind deckend mit schwarzem Feld. Auf der DC haben alle Teile eine Tiefe: erst die deckenden, dann der additive Hintergrund darüber (im Spielvideo, 1915 s: Rot + Türkis = Rosa). Der Port staffelte sie davor. `vr_menu.c` legt deckende Teile jetzt hinter den Hintergrund. Dazu pulsiert das Leuchten der Auswahl, Alpha 150 + 105 · Dreieck über 30 Takte (0x8c119e04..0x8c119ec2). `HH_VRMENU_STACK_OLD=1` = beides alt.
+- **Aufgabentext:** `VRMENU.AHF` hat `LICENCEBRIEFINGS.TXT` nur englisch, die übrigen Sprachen liegen in `HIGHPOLY.AHF`. Das ROM öffnet es mit `API[230]` (`FUN_8c095274`) vor dem Zeilenlader. `HH_BRIEFING_OLD=1` = alt.
+- **Gemessen:** Index 45, Pause im Countdown, VERLASSEN: alt „GO!“ im Menü und zwei Countdown-Schritte in der Pause, neu keins von beiden. Game Over in 11, dann LICENCE_A01, VRMenu: alt „font cache full (8): 'font_menu'“ und leere Köpfe, neu vollständig.
+- Regression 11/15/27/45: err=0.

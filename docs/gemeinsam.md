@@ -627,6 +627,10 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 
 `env HH_ENEMY_HURT_AT=1500:0:40:0 ./headhunter --ahf-index 16`: Szene 18 s, dann Kampf mit vollem Balken; ab Bild 1500 (rund 50 s bei 30 Bildern/s) hat Greywolf nur noch 40 von 300 Leben. Zu prüfen: Verlauf des Balkens, nach dem Film Kamera sofort hinter Jack an der Dachkante.
 
-## Zeitanzeige und Pausenmenü im Rennen (todo (2055)) -- offen
+## Zeitanzeige und Pausenmenü im Rennen (todo (2055)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 `./headhunter --ahf-index 45`: Die Ziffern haben links einen vollständigen schwarzen Rand. Start, mit dem Steuerkreuz auf VERLASSEN, A: Es folgt das L.E.I.L.A-Menü. Dasselbe Kreuz wählt auch nach Jacks Tod zwischen WEITER und VERLASSEN.
+
+## L.E.I.L.A-Menü (todo (2056)) -- offen
+
+`./headhunter --ahf-index 45`, während „3, 2, 1“ Pause, VERLASSEN: Der Countdown steht in der Pause, im Menü bleibt keine Zahl stehen, C/B/A/AAA und 1–4 sind da, A und B ohne schwarze Kästen, die Auswahl pulsiert leicht. A auf einer freigeschalteten Lizenz: Aufgabentext auf Deutsch.

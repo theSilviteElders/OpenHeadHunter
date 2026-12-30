@@ -177,6 +177,18 @@ static void show_page(void)
 
 /* LOCALE\<LANG>\LICENCECAPTIONS.TXT / LICENCEBRIEFINGS.TXT: one line per
  * licence in name order (C.1 .. AAA.4), read from the open VRMENU.AHF. */
+static void parse_lines(const char *d, int len, char *out, int n, int cap)
+{
+    int line = 0, col = 0;
+    for (int b = 0; b < len && line < n; b++) {
+        char c = d[b];
+        if (c == '\r') continue;
+        if (c == '\n') { out[line * cap + col] = 0; line++; col = 0; continue; }
+        if (col + 1 < cap) out[line * cap + col++] = c;
+    }
+    if (line < n) out[line * cap + col] = 0;
+}
+
 static void load_lines(const char *file, char *out, int n, int cap)
 {
     static const char *dir[5] = { "ENGLISH", "GERMAN", "FRENCH", "SPANISH", "ITALIAN" };
@@ -192,16 +204,20 @@ static void load_lines(const char *file, char *out, int n, int cap)
             int plen = p ? (int)strlen(p) : 0;
             if (plen < wlen || strcasecmp(p + plen - wlen, want) != 0) continue;
             if (!game_ahf_find_entry(p)) continue;
-            const char *d = (const char *)game_ahf_entry_data();
-            int len = game_ahf_entry_size(), line = 0, col = 0;
-            for (int b = 0; b < len && line < n; b++) {
-                char c = d[b];
-                if (c == '\r') continue;
-                if (c == '\n') { out[line * cap + col] = 0; line++; col = 0; continue; }
-                if (col + 1 < cap) out[line * cap + col++] = c;
-            }
-            if (line < n) out[line * cap + col] = 0;
+            parse_lines((const char *)game_ahf_entry_data(), game_ahf_entry_size(), out, n, cap);
             return;
+        }
+        /* (2056) API[230] = FUN_8c095274 opens AHFDATA\HighPoly.ahf after
+         * every level load, VRMENU.ASB before API[529](5,1): VRMENU.AHF has
+         * the briefings in English only, the other languages lie there.
+         * HH_BRIEFING_OLD=1 = English as before. */
+        if (!getenv("HH_BRIEFING_OLD")) {
+            static ahf_archive_t *hp; static int tried;
+            if (!tried) { tried = 1; hp = game_ahf_open_file("HIGHPOLY.AHF"); }
+            char full[128];
+            snprintf(full, sizeof(full), "HEADHUNTER\\LOCALE%s", want);
+            ahf_entry_t *e = hp ? ahf_find(hp, full) : NULL;
+            if (e && e->data) { parse_lines((const char *)e->data, (int)e->stored_size, out, n, cap); return; }
         }
     }
     fprintf(stderr, "[vrmenu] %s not found in the archive\n", file);
@@ -271,6 +287,26 @@ static void bake_world(GameObject *o)
     aob_bone_table_sync(m);
 }
 
+/* (2056) All widgets share one depth on the DC, so its list order decides:
+ * the opaque ones first, the additive backdrop over them.  That is why the
+ * black field round A and B is not seen there.  The z ladder put them in
+ * front instead; now they lie behind the backdrop, in the drawer's order.
+ * HH_VRMENU_STACK_OLD=1 = old (also the glow without its pulse). */
+#define OPAQUE_Z  0.50f
+static int stack_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_VRMENU_STACK_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+static int widget_opaque(const GameObject *o)
+{
+    const AOBModel *m = o->aob_model;
+    for (int si = 0; si < m->surface_count; si++)
+        if (m->surf_additive[si] || m->surf_has_alpha[si]) return 0;
+    return 1;
+}
+
 static GameObject *make_widget(int i)
 {
     char path[256];
@@ -281,6 +317,7 @@ static GameObject *make_widget(int i)
     snprintf(o->name, sizeof(o->name), "vrmenu:%s", k_w[i].name);
     o->flags |= OBJ_FLAG_NO_SHADOW | OBJ_FLAG_STATIC;
     bake_world(o);
+    if (!stack_old() && widget_opaque(o)) { o->pos[2] = OPAQUE_Z - 0.005f * (float)i; bake_world(o); }
     g.loaded++;
     return o;
 }
@@ -481,6 +518,13 @@ void vr_menu_tick(Camera *cam, GameObject *player, float dt, const TitleInput *i
     if (steps > 4) steps = 4;
     g.frame_acc -= (float)steps;
     if (steps <= 0) return;
+    /* (2056) 0x8c119e04..0x8c119ec2: the glow's alpha 150 + 105 * tri(n % 30) / 15 */
+    if (g.w[W_GLOW] && g.w[W_GLOW]->aob_model && g.page == 0 && g.glow && !stack_old()) {
+        static unsigned n = 0;
+        float t = (float)((n += (unsigned)steps) % 30u);
+        if (t > 15.0f) t = 30.0f - t;
+        g.w[W_GLOW]->aob_model->model_alpha = (int)(150.0f + 105.0f * t / 15.0f);
+    }
     int nx, ny, a, b;
     read_input(in, &nx, &ny, &a, &b);
     step(nx, ny, a, b);

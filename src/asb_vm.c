@@ -34,6 +34,7 @@ void asb_adam_armour_tick(void); void asb_adam_armour_reset(void);
 #include "race_track.h"
 #include "bike.h"
 #include "race_gate.h"
+#include "licence_test.h"
 #include "ui_marker.h"
 #include "inventory.h"
 #include "document_db.h"
@@ -2810,6 +2811,9 @@ void asb_manager_execute_all(asb_manager_t *m)
     /* Same reason, and the same order as the DC's main loop, which runs the
      * timer service (FUN_8c0cef40) ahead of the script executor. */
     asb_logic_steps_begin();
+    /* (2056) 0x8c0afaac: the race's tick counter stands while 0x8c247664 is
+     * set (pause list, FUN_8c09308a).  HH_RACE_PAUSE_OLD=1 = it ran on. */
+    if (!licence_test_paused() || getenv("HH_RACE_PAUSE_OLD"))
     race_clock_tick(s_logic_steps);    /* (691) the race countdown, per logic tick */
     seq_puzzle_tick(s_logic_steps);    /* (1323) FUN_8c030d58, the bomb timer */
     asb_manager_tick_timers(m);

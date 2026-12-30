@@ -35824,6 +35824,9 @@ void asb_level_tables_reset(void)
         follow_job_reset(); glow_pool_reset(); vr_status_reset();
         indicator_reset(); use_prompt_reset(); morph_anim_reset();
     }
+    /* (2056) FUN_8c094e6c: DAT_8c151c74 = 0, the objects of API[207].  Left
+     * during the countdown, the race's "3" stood on the licence page. */
+    if (!getenv("HH_UI_MARKER_KEEP")) ui_marker_reset();
     cani_play_stop();                              /* it holds a path */
     for (int i = 0; i < g_cani_count; i++) cani_free(&g_cani_paths[i]);
     g_cani_count = 0;

@@ -174,7 +174,10 @@ static int load_font(const char *basename, Font2DFont *out)
 #define UI_SCREEN_SLOTS 64          /* the DC's per-bank slot count       */
 #define UI_SCREEN_TEXT  128         /* DC record field is 0x80 bytes      */
 #define UI_SCREEN_FONT  64          /* DC record field is 0x20 bytes      */
-#define UI_FONT_CACHE   8
+/* (2056) every font name of the disc fits.  With 8 the race plus its menus
+ * filled the cache for good and font_menu came back empty: the licence
+ * page lost its C B A AAA and 1..4. */
+#define UI_FONT_CACHE   40
 
 typedef struct {
     int          active;
@@ -201,7 +204,13 @@ static const Font2DFont *screen_font(const char *name)
         if (strcasecmp(g_fc[i].name, name) == 0)
             return g_fc[i].ok ? &g_fc[i].f : NULL;
 
-    if (g_fc_n >= UI_FONT_CACHE) return NULL;
+    static int cap = 0;                 /* HH_FONT_CACHE_OLD=1 = 8 fonts */
+    if (!cap) { const char *e = getenv("HH_FONT_CACHE_OLD"); cap = e && e[0] == '1' ? 8 : UI_FONT_CACHE; }
+    if (g_fc_n >= cap) {
+        static int said = 0;
+        if (!said) { said = 1; fprintf(stderr, "[ui_text] font cache full (%d): '%s' not drawn\n", cap, name); }
+        return NULL;
+    }
     int i = g_fc_n++;
     snprintf(g_fc[i].name, sizeof(g_fc[i].name), "%s", name);
     g_fc[i].ok = (load_font(name, &g_fc[i].f) == 0);

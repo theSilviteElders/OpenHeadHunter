@@ -48,6 +48,7 @@ static struct {
 } g;
 
 int  licence_test_active(void) { return g.active; }
+int  licence_test_paused(void) { return g.active && g.result == 2; }
 int  licence_test_result(void) { return g.active ? g.result : -1; }
 
 static void menu_sound(int n)

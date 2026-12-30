@@ -50,6 +50,7 @@ int  hero_weapon_shot_sound(const float pos[3]);
 void hero_weapon_tick(struct GameObject *hero, float g);
 /* FUN_8c101f9c on a model, and mark the hero for re-equipping. */
 void hero_weapon_hide_all(struct GameObject *hero);
+void hero_weapon_scene(struct GameObject *hero, int entering);   /* (2044) FUN_8c04ad62 */
 /* (1644) FUN_8c101f9c + FUN_8c1022c8 at once (pause-menu hero preview) */
 void hero_weapon_reequip_now(struct GameObject *hero);
 void hero_weapon_possessed(void);   /* (1737) API[241] */

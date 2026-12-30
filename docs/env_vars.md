@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1569 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -9,31 +9,32 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
 | `HH_A1P_GAS` | `src/adam1_pipes.c:202` | 0x8c01a2f2..0x8c01a442: the pipe nearest to Adam, or, when he is hidden, the one nearest to the hero among those in front of him.  None = pipe 0. static int pipe_choice(GameObject *o) { static int old = -1; if (old < … |
 | `HH_A1P_TRACE` | `src/adam1_pipes.c:87`, `src/adam1_pipes.c:112` |  |
 | `HH_ACM_ACTOR_AUTOANIM` | `src/asb_api.c:29377` | (983) wie API[14] und der DYNO-Lader: FUN_8c09934a startet keinen Clip -- und die DC laedt hier auch keinen; die Posen kommen allein aus den CHCK-Schluesseln (FUN_8c0bcf24 bei 0x8c04a870, Platz = Warteschlangenindex).… |
-| `HH_ACM_BARS_OLD` | `src/acm_play.c:697` | (1699) 0x8c04bb68, der Bildrumpf der Szene: szene[+0x28] (AMCT, erstes Zusatzwort ab Unterversion 2) ungleich 0 -> FUN_8c04b9f8, die Balken. 58 von 60 Szenen tragen 1, LAB_REDFIGHT und LAB_REDFIGHTDIE 0.  Nicht in der… |
-| `HH_ACM_CAMCLOCK_OFF` | `src/acm_play.c:608` | (894) FUN_8c04b51a, Bildart 3 (0x8c04b742..): erst +0x14 = f[3] -> FUN_8c037c60 (Fahrt AUS, Uhr 0, kein aktiver Pfad), dann +0x10 = f[2] -> FUN_8c037d0a (Fahrt AN). Der Start UEBERNIMMT die Uhr des laufenden Pfads (0x… |
-| `HH_ACM_CHASE_OLD` | `src/acm_play.c:539` | (1944) FUN_8c0ff994 puts the chase camera behind the hero at his new place too: FUN_8c0339e4(0, *0x8c2051f0), with the course ctx+0x88 he had before the scene.  The port left the anchor at the old place, so after S22_… |
-| `HH_ACM_ENDFADE_OLD` | `src/acm_play.c:789` | (1720) 0x8c04b968..0x8c04b988: counter + 15 == length and szene[0xb] == 0 (always, see (861)) -> FUN_8c070114(0, 1, 0xf), the fade to black. HH_ACM_ENDFADE_OLD=1 = old (none). |
-| `HH_ACM_END_BLEND` | `src/acm_play.c:359` | (1860) a cut, no blend: his own tick poses him again from the next frame on.  The scene clips turn the figure in the root bone, so the blend swung him round by 180 degrees after the scene. HH_ACM_END_BLEND=1 = alt. |
-| `HH_ACM_ENEMY_STAY` | `src/acm_play.c:155` | (810) Gegner-Akteure fuer die Dauer der Szene anhalten (enemy_freeze.h). static void acm_hold_enemies(const AcmScene *sc, int on) { int n = 0; if (getenv("HH_ACM_NOHOLD")) return;   /* the control arm for (int t = 0; … |
-| `HH_ACM_FORCE` | `src/acm_play.c:663` | (450) `HH_ACM_FORCE=<name>` startet einmalig die so benannte, bereits geladene Szene. Nur zum Hinsehen: welche Cutscene ein Level tatsaechlich ausloest, haengt am Skriptverlauf, und die FX-Spuren stecken in Szenen, di… |
-| `HH_ACM_FORCE_AT` | `src/acm_play.c:666` | (450) `HH_ACM_FORCE=<name>` startet einmalig die so benannte, bereits geladene Szene. Nur zum Hinsehen: welche Cutscene ein Level tatsaechlich ausloest, haengt am Skriptverlauf, und die FX-Spuren stecken in Szenen, di… |
-| `HH_ACM_FOV_KEEP` | `src/acm_play.c:299` | (1349) FUN_8c04ad62(szene, 1), Spurart 4: FUN_8c0d7918(4) -- die Weltemitter ruhen, solange die Tonspur laeuft; beim Verlassen FUN_8c0d7918(0).  HH_SND_MODE_OLD=1 = nicht. if (!pos_audio_snd_mode_old()) { pos_audio_me… |
-| `HH_ACM_FOV_OLD` | `src/acm_play.c:462` | (1697) Nur die Projektion dieses Bildes: level_frame_camera() baut sie nur bei GEAENDERTEM cam->fov_y neu; am Szenenende stellt acm_play_stop() sie deshalb selbst zurueck ((1944), vorher blieb der Szenenwinkel stehen). |
-| `HH_ACM_FX_OFF` | `src/acm_play.c:438` | (893) und schalten: s[1] EIN, s[2] AUS (FUN_8c04b382(1/0, ...)). HH_ACM_FX_OFF=1 = Kontrollarm (nur melden, wie vor (893)). |
-| `HH_ACM_HERO_YAW_OLD` | `src/acm_play.c:520` | (1432) Held (Spurart 1): FUN_8c0ff994 setzt nur die Lage; die Blickrichtung traegt die Wurzeldrehung der Szenenpose, die vom Kurs 0 aus gilt (wie bei den mit Drehung 0 angelegten Akteuren). Der Port liess Jacks alten … |
-| `HH_ACM_HIP_OLD` | `src/acm_play.c:713` | (1697) Die Huefte einer Szenenfigur haengt an der Lage ihres CHCK- Schluessels (FUN_8c058cfc / FUN_8c0ff994 -> FUN_8c011130 auf obj+8), dazu kommt nur die Bewegung des Clips.  Im Korpus ist CHCK-y in 24 von 24 Gegners… |
+| `HH_ACM_BARS_OLD` | `src/acm_play.c:706` | (1699) 0x8c04bb68, der Bildrumpf der Szene: szene[+0x28] (AMCT, erstes Zusatzwort ab Unterversion 2) ungleich 0 -> FUN_8c04b9f8, die Balken. 58 von 60 Szenen tragen 1, LAB_REDFIGHT und LAB_REDFIGHTDIE 0.  Nicht in der… |
+| `HH_ACM_CAMCLOCK_OFF` | `src/acm_play.c:617` | (894) FUN_8c04b51a, Bildart 3 (0x8c04b742..): erst +0x14 = f[3] -> FUN_8c037c60 (Fahrt AUS, Uhr 0, kein aktiver Pfad), dann +0x10 = f[2] -> FUN_8c037d0a (Fahrt AN). Der Start UEBERNIMMT die Uhr des laufenden Pfads (0x… |
+| `HH_ACM_CHASE_OLD` | `src/acm_play.c:548` | (1944) FUN_8c0ff994 puts the chase camera behind the hero at his new place too: FUN_8c0339e4(0, *0x8c2051f0), with the course ctx+0x88 he had before the scene.  The port left the anchor at the old place, so after S22_… |
+| `HH_ACM_ENDFADE_OLD` | `src/acm_play.c:798` | (1720) 0x8c04b968..0x8c04b988: counter + 15 == length and szene[0xb] == 0 (always, see (861)) -> FUN_8c070114(0, 1, 0xf), the fade to black. HH_ACM_ENDFADE_OLD=1 = old (none). |
+| `HH_ACM_END_BLEND` | `src/acm_play.c:368` | (1860) a cut, no blend: his own tick poses him again from the next frame on.  The scene clips turn the figure in the root bone, so the blend swung him round by 180 degrees after the scene. HH_ACM_END_BLEND=1 = alt. |
+| `HH_ACM_ENEMY_STAY` | `src/acm_play.c:156` | (810) Gegner-Akteure fuer die Dauer der Szene anhalten (enemy_freeze.h). static void acm_hold_enemies(const AcmScene *sc, int on) { int n = 0; if (getenv("HH_ACM_NOHOLD")) return;   /* the control arm for (int t = 0; … |
+| `HH_ACM_FORCE` | `src/acm_play.c:672` | (450) `HH_ACM_FORCE=<name>` startet einmalig die so benannte, bereits geladene Szene. Nur zum Hinsehen: welche Cutscene ein Level tatsaechlich ausloest, haengt am Skriptverlauf, und die FX-Spuren stecken in Szenen, di… |
+| `HH_ACM_FORCE_AT` | `src/acm_play.c:675` | (450) `HH_ACM_FORCE=<name>` startet einmalig die so benannte, bereits geladene Szene. Nur zum Hinsehen: welche Cutscene ein Level tatsaechlich ausloest, haengt am Skriptverlauf, und die FX-Spuren stecken in Szenen, di… |
+| `HH_ACM_FOV_KEEP` | `src/acm_play.c:308` | (1349) FUN_8c04ad62(szene, 1), Spurart 4: FUN_8c0d7918(4) -- die Weltemitter ruhen, solange die Tonspur laeuft; beim Verlassen FUN_8c0d7918(0).  HH_SND_MODE_OLD=1 = nicht. if (!pos_audio_snd_mode_old()) { pos_audio_me… |
+| `HH_ACM_FOV_OLD` | `src/acm_play.c:471` | (1697) Nur die Projektion dieses Bildes: level_frame_camera() baut sie nur bei GEAENDERTEM cam->fov_y neu; am Szenenende stellt acm_play_stop() sie deshalb selbst zurueck ((1944), vorher blieb der Szenenwinkel stehen). |
+| `HH_ACM_FX_OFF` | `src/acm_play.c:447` | (893) und schalten: s[1] EIN, s[2] AUS (FUN_8c04b382(1/0, ...)). HH_ACM_FX_OFF=1 = Kontrollarm (nur melden, wie vor (893)). |
+| `HH_ACM_HERO_YAW_OLD` | `src/acm_play.c:529` | (1432) Held (Spurart 1): FUN_8c0ff994 setzt nur die Lage; die Blickrichtung traegt die Wurzeldrehung der Szenenpose, die vom Kurs 0 aus gilt (wie bei den mit Drehung 0 angelegten Akteuren). Der Port liess Jacks alten … |
+| `HH_ACM_HIP_OLD` | `src/acm_play.c:722` | (1697) Die Huefte einer Szenenfigur haengt an der Lage ihres CHCK- Schluessels (FUN_8c058cfc / FUN_8c0ff994 -> FUN_8c011130 auf obj+8), dazu kommt nur die Bewegung des Clips.  Im Korpus ist CHCK-y in 24 von 24 Gegners… |
 | `HH_ACM_NOBLOCK` | `src/asb_api.c:29629` | (808) ... und jetzt doch BLOCKIEREND fuer das aufrufende Skript, ueber denselben Wartemechanismus wie API[438]s Film. Ohne das lief das Skript sofort weiter: in S22_GS hob es den Weltalarm auf 3 und weckte die Biker b… |
-| `HH_ACM_NOHOLD` | `src/acm_play.c:148` | the control arm |
+| `HH_ACM_NOHOLD` | `src/acm_play.c:149` | the control arm |
 | `HH_ACM_POSE_LAST` | `src/asb_api.c:29417`, `src/asb_api.c:29434` | (1697) The slot remembered by API[431] is only good while the object keeps its clip list.  On the DC the clips hang at the TYPE (API[82]) and stay; in the port obj_play_anim() throws an object's whole list away, and e… |
-| `HH_ACM_POSE_LOOP` | `src/acm_play.c:569` | (1742) FUN_8c04ab9c clears the clip's loop byte (+1): at the end the object tick holds the last frame (0x8c0f25d4..0x8c0f2608). The port started over -- shot Jack stood up again. HH_ACM_POSE_LOOP=1 = old. |
+| `HH_ACM_POSE_LOOP` | `src/acm_play.c:578` | (1742) FUN_8c04ab9c clears the clip's loop byte (+1): at the end the object tick holds the last frame (0x8c0f25d4..0x8c0f2608). The port started over -- shot Jack stood up again. HH_ACM_POSE_LOOP=1 = old. |
 | `HH_ACM_POSE_OLD` | `src/asb_api.c:29440` |  |
-| `HH_ACM_PREROLL_OFF` | `src/acm_play.c:200` | (861) FUN_8c04b1bc, before anything else: `if (szene[0xb] == 0) { FUN_8c070114(0, 1, 0x14); FUN_8c073a3a(0x14); FUN_8c070114(0, 0, 0xf); }` -- fade to black over 20, wait 20 frames in mode 0x11, then start the fade ba… |
-| `HH_ACM_ROOT` | `src/acm_play.c:734` | (1105) Szenenposen tragen ihren Akteur mit -- als ZEICHENversatz. ROM: der Objekttakt FUN_8c0f2380.. nimmt fuer ein Objekt im Posenweg (+0x1e5 == 2, vom Szenenstart FUN_8c04ab9c gesetzt) den Clip +0x1d8 bei Bild +0x1d… |
-| `HH_ACM_ROOT_TRACE` | `src/acm_play.c:325`, `src/acm_play.c:543`, `src/acm_play.c:754` | (1106) nur Figuren: der Held baut seine Matrix jedes Bild aus der Lage neu, ein Objekt behaelt die Verschiebung in seiner Matrix (obj+8) -- das Garagentor aus GAS_CUTX bleibt offen, die Kabine aus E3_HQ_CUT03 unten |
-| `HH_ACM_SHOTS` | `src/acm_play.c:648` | (446) Nur zum Hinsehen: `HH_ACM_SHOTS=<n>` legt alle n Bilder einer laufenden Szene ein Bild ab (Verzeichnis aus `headhunter.cfg`s `screenshot_dir`). Ohne die Variable passiert nichts. Ein Abspieler, der nur Zaehler v… |
-| `HH_ACM_SKIP_AT` | `src/acm_play.c:806` | HH_ACM_SKIP_AT=<scene frame>: the key from the outside |
-| `HH_ACM_STCK` | `src/acm_play.c:492` | (1117) FUN_8c04b51c Schluesseltyp 5 (0x8c04b7c2..): Wert -1 pausiert Platz 3 (FUN_8c02e4a8) und merkt es sich (Spur+0x18); sonst hebt er eine Pause auf (FUN_8c02e4be) und setzt den Pegel Wert/100 (FUN_8c02e488, 0x8c04… |
-| `HH_ACM_VIS_OFF` | `src/acm_play.c:223` | (892) Sichtbarkeit der Akteure, wie FUN_8c04ad62 / FUN_8c04b51a sie schalten (obj+3 = OBJ_FLAG_VISIBLE, derselbe Schalter wie API[21]/[22]). Betreten: der Held (Typ 1) wird sichtbar. CHCK-Schluessel: +0x34 (f[6]) vers… |
+| `HH_ACM_PREROLL_OFF` | `src/acm_play.c:201` | (861) FUN_8c04b1bc, before anything else: `if (szene[0xb] == 0) { FUN_8c070114(0, 1, 0x14); FUN_8c073a3a(0x14); FUN_8c070114(0, 0, 0xf); }` -- fade to black over 20, wait 20 frames in mode 0x11, then start the fade ba… |
+| `HH_ACM_ROOT` | `src/acm_play.c:743` | (1105) Szenenposen tragen ihren Akteur mit -- als ZEICHENversatz. ROM: der Objekttakt FUN_8c0f2380.. nimmt fuer ein Objekt im Posenweg (+0x1e5 == 2, vom Szenenstart FUN_8c04ab9c gesetzt) den Clip +0x1d8 bei Bild +0x1d… |
+| `HH_ACM_ROOT_TRACE` | `src/acm_play.c:334`, `src/acm_play.c:552`, `src/acm_play.c:763` | (1106) nur Figuren: der Held baut seine Matrix jedes Bild aus der Lage neu, ein Objekt behaelt die Verschiebung in seiner Matrix (obj+8) -- das Garagentor aus GAS_CUTX bleibt offen, die Kabine aus E3_HQ_CUT03 unten |
+| `HH_ACM_SHOTS` | `src/acm_play.c:657` | (446) Nur zum Hinsehen: `HH_ACM_SHOTS=<n>` legt alle n Bilder einer laufenden Szene ein Bild ab (Verzeichnis aus `headhunter.cfg`s `screenshot_dir`). Ohne die Variable passiert nichts. Ein Abspieler, der nur Zaehler v… |
+| `HH_ACM_SKIP_AT` | `src/acm_play.c:815` | HH_ACM_SKIP_AT=<scene frame>: the key from the outside |
+| `HH_ACM_STCK` | `src/acm_play.c:501` | (1117) FUN_8c04b51c Schluesseltyp 5 (0x8c04b7c2..): Wert -1 pausiert Platz 3 (FUN_8c02e4a8) und merkt es sich (Spur+0x18); sonst hebt er eine Pause auf (FUN_8c02e4be) und setzt den Pegel Wert/100 (FUN_8c02e488, 0x8c04… |
+| `HH_ACM_VIS_OFF` | `src/acm_play.c:224` | (892) Sichtbarkeit der Akteure, wie FUN_8c04ad62 / FUN_8c04b51a sie schalten (obj+3 = OBJ_FLAG_VISIBLE, derselbe Schalter wie API[21]/[22]). Betreten: der Held (Typ 1) wird sichtbar. CHCK-Schluessel: +0x34 (f[6]) vers… |
+| `HH_ACM_WEAPON_OLD` | `src/acm_play.c:243` | (2044) the CTCH word at +0x28 (f[5], sub-version 2 on, else 0): 0 = Jack plays the scene without his weapon; leaving always re-equips.  HH_ACM_WEAPON_OLD=1 = alt. |
 | `HH_ACTIONPOINTS` | `src/asb_api.c:16282` |  |
 | `HH_ACTION_GATES_OLD` | `src/hero_action.c:108`, `src/hero_action.c:222` | 0x8c10b03e..0x8c10b084: the gates, in the ROM's order: ctx+0x128 a parked shot, +0xc4 falling, +0x2d4 the light hit sequence, +0x188 a body action, +0xfc the gun raised.  (1929) all but the last were missing: a door c… |
 | `HH_ACTION_GATE_OLD` | `src/hero_aim_pose.c:169` | (1823) ctx+0x188 == 1 with a clip that is not the crouch: he is in another hero state (stumble, roll ...), whose tick does not park a press |
@@ -365,7 +366,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
 | `HH_CAN_KICK_STR` | `src/projectile.c:811` | Pruefvariable |
 | `HH_CAR_HULL_DUMP` | `src/bike.c:1039` | (1617) FUN_8c0406c8 / FUN_8c040820 / FUN_8c0408ec / FUN_8c041860: the steered vehicle against its NEIGHBOURS' COLS hulls, before the static `_col` test (0x8c04d870: FUN_8c0406c8, then FUN_8c044df4). FUN_8c040820: ever… |
 | `HH_CC_RANGE_OLD` | `src/asb_api.c:17708` | (1533) FUN_8c064f14 picks by range: hero's back turned (\|yaw diff\| < pi/2) and 110 < d < 200 -> run in (Go_To, tolerance 109) and Gun_Attack; d <= 110 -> Gun_Attack only, the BLOW -- no shot; else Fire / the MP5 bur… |
-| `HH_CHARGE_TEST` | `src/hero_weapon.c:454` | (804) the NeuroStunner's charge -- see hero_weapon.h int hero_weapon_fire_held(void) { return s_fire_held; }   /* (1004) |
+| `HH_CHARGE_TEST` | `src/hero_weapon.c:464` | (804) the NeuroStunner's charge -- see hero_weapon.h int hero_weapon_fire_held(void) { return s_fire_held; }   /* (1004) |
 | `HH_CHOICE_AUTO` | `src/choice_menu.c:127` |  |
 | `HH_CK_ALERT_OLD` | `src/asb_api.c:10905` | (1800) FUN_8c056dd8 zeroes every enemy's level +0x4c8c, the values FUN_8c0591ac takes the maximum of.  Only the total was set to 0, so the radar's per-enemy table rebuilt alert 3 in the next frame and a Continue after… |
 | `HH_CK_EARLY_OLD` | `src/asb_api.c:10752` | (1520) FUN_8c0954b4 takes the checkpoint AFTER the init handlers have run (they load the AGD: LOAT bank 0x30, door/item flags) and right before event 7.  The port saves at the end of level_scene_init(), before the scr… |
@@ -412,7 +413,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
 | `HH_CULL_CTX_OLD` | `sdk/impl/kamui2.c:3013` | (1652) current_cull is per context: an object renderer that switches to TRANS0/PUNCHTHROUGH for a surface and resets only its base context left the last surface's cull in those lists -- inherited by every later drawer… |
 | `HH_CULL_NODE_MIRROR` | `src/object.c:1529` | (1625) a mirror inside the FILE's node chain (BikeJack's Pipe and Windshield, nodes 19/20, det -1) is baked into the strip winding by the exporter: flipping for it showed the pipe's INSIDE.  Only the object's own hand… |
 | `HH_CURVE_DUMP` | `src/positional_audio.c:1172` | Rampen zuerst: die Lautstaerke dieses Bildes soll die neue sein, nicht die des vorigen. |
-| `HH_CUTSCENE_BEAT_OFF` | `src/acm_play.c:776`, `src/acm_play.c:776` | (860) Der Cutscene-Takt, 0x8c04b940..0x8c04b964: je Bild FUN_8c0dc278(slot, 0x14, P, *P) an -2 (DAT_8c151de8) und -1 (DAT_8c151dec), P = der Szenensatz, *P = sein Bildzaehler, den FUN_8c04b1bc auf 0 setzt. Die Skripte… |
+| `HH_CUTSCENE_BEAT_OFF` | `src/acm_play.c:785`, `src/acm_play.c:785` | (860) Der Cutscene-Takt, 0x8c04b940..0x8c04b964: je Bild FUN_8c0dc278(slot, 0x14, P, *P) an -2 (DAT_8c151de8) und -1 (DAT_8c151dec), P = der Szenensatz, *P = sein Bildzaehler, den FUN_8c04b1bc auf 0 setzt. Die Skripte… |
 | `HH_CUT_HEADING_OLD` | `src/hero_input.c:128` |  |
 | `HH_CUT_TRACE` | `src/hero_input.c:131`, `src/hero_input.c:146` |  |
 | `HH_CW_DIGITS` | `src/asb_vm.c:2593` |  |
@@ -563,7 +564,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
 | `HH_FADE` | `src/asb_vm.c:1947`, `src/asb_vm.c:1947`, `src/positional_audio.c:1167` | Rampen zuerst: die Lautstaerke dieses Bildes soll die neue sein, nicht die des vorigen. |
 | `HH_FADE_OVER_FMV` | `src/screen_fade.c:258` | (815) the frame's dt, not the wall clock: the DC steps its fades per FRAME ("in over 17 frames"), so under HH_FIXED_DT a fade must take the same number of frames however fast they are drawn. float dt = kmyGetDeltaTime… |
 | `HH_FADE_TEST` | `src/asb_vm.c:1955`, `src/screen_fade.c:172` | HH_FADE_TEST=<frames> starts a fade-OUT to opaque black that many frames into the run (default 240), so the ordering above can be verified headlessly -- with the fade last, the radar and the map must disappear behind … |
-| `HH_FADE_TICKS30` | `src/acm_play.c:843`, `src/screen_fade.c:143` | (1960) FUN_8c073a3a(0x14) waits game frames, like the fade it waits for |
+| `HH_FADE_TICKS30` | `src/acm_play.c:852`, `src/screen_fade.c:143` | (1960) FUN_8c073a3a(0x14) waits game frames, like the fade it waits for |
 | `HH_FAKE_SOLDIER_TEST` | `src/fake_soldier.c:362` |  |
 | `HH_FALLDOWN_OLD` | `src/asb_api.c:15326` | (1534) FUN_8c0de018 (95 .PPF rows, the Explosions+Died blocks): the directional fall clip of (946), not any FALL clip for 30 ticks.  HH_FALLDOWN_OLD=1 = alt. |
 | `HH_FALL_ANY_MODE` | `src/player_death.c:186` | (1914) the counter lives in the hero controller, so it needs the level tick and the hero's own gate.  Without them the VR menu, which has no ground, killed him 5 s after he came in from a level. HH_FALL_ANY_MODE=1 = alt. |
@@ -720,7 +721,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
 | `HH_HERO_BODY` | `src/hero_body.c:389` |  |
 | `HH_HERO_BODY_MASK` | `src/hero_aim_pose.c:316` | (1769) 0x8c103f48..0x8c104070: the sounds of the gun coming up (ctx+0xfc crosses 0.2; not at the wall, ctx+0x328, unless peeking, ctx+0x158) and going down (below 0.9 again). if (aim > 0.2f && s_aim <= 0.2f && (hero_w… |
 | `HH_HERO_BODY_TRACE` | `src/hero_body.c:483` |  |
-| `HH_HERO_BONE_DUMP` | `src/hero_weapon.c:551` | (1644) FUN_8c087354, the pause menu's hero preview, on foot: FUN_8c101f9c, G_8c2e1bc4 = 1, FUN_8c1022c8 -- re-equipped at once, before the pose. void hero_weapon_reequip_now(GameObject *hero) { if (hero && hero->aob_m… |
+| `HH_HERO_BONE_DUMP` | `src/hero_weapon.c:561` | (1644) FUN_8c087354, the pause menu's hero preview, on foot: FUN_8c101f9c, G_8c2e1bc4 = 1, FUN_8c1022c8 -- re-equipped at once, before the pose. void hero_weapon_reequip_now(GameObject *hero) { if (hero && hero->aob_m… |
 | `HH_HERO_BONE_TRACE` | `src/object.c:469` | (794) the hero's weapon layer, slots 0..14 (FUN_8c10fc30) bike_rider_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (912) hero_gait_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);  … |
 | `HH_HERO_CLIP_TRACE` | `src/object.c:550` | (1956) the roll's lowest frame has 9.9: left out, the hip kept the frame before (20.2) and he hung 10 units over the ground if (hon && (h > 10.0f \|\| (h > 0.0f && hero_roll_active()))) model->nodes[ni].local_matrix[7… |
 | `HH_HERO_CROUCH` | `src/hero_crouch.c:35` |  |
@@ -756,7 +757,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
 | `HH_HERO_PUSH` | `src/hero_stealth.c:250` | (1019) HH_STEALTH_BEHIND=<gegner>[:<abstand>[:v]]: Jack in diesem Bild hinter (v = vor) den Gegner stellen, gleiche Hoehe, Blick auf ihn -- ohne Koerperstoss (813) und ohne dass er wegpatrouilliert const char *bh = ge… |
 | `HH_HERO_ROLL` | `src/hero_roll.c:40` |  |
 | `HH_HERO_RUSTLE` | `src/footsteps.c:254` |  |
-| `HH_HERO_SHOT_FX` | `src/hero_weapon.c:396` | (1771) The list ctx+0x1b4/+0x1b8, filled when a weapon is drawn (0x8c1023d0..0x8c102572): weapons 1..5 and 10 have two, the launcher only the muzzle, 7/8/9 none; one name missing on the model empties the list. The Neu… |
+| `HH_HERO_SHOT_FX` | `src/hero_weapon.c:406` | (1771) The list ctx+0x1b4/+0x1b8, filled when a weapon is drawn (0x8c1023d0..0x8c102572): weapons 1..5 and 10 have two, the launcher only the muzzle, 7/8/9 none; one name missing on the model empties the list. The Neu… |
 | `HH_HERO_STACK` | `src/hero_aim_pose.c:606` |  |
 | `HH_HERO_STAIRS` | `src/hero_stairs.c:18` | hero_stairs.c -- see hero_stairs.h; the numbers are todo.md (1067)'s. #include <math.h> #include <stdio.h> #include <stdlib.h> #include "hero_stairs.h" #include "object.h" #include "asw_loader.h" #include "aoa_loader.… |
 | `HH_HERO_STAIRS_AIR` | `src/game_main.c:3931` | (1135) backwards on a slope (ctx+0xe4 < 0, FUN_8c10c266 0x8c10d590..0x8c10d5e4): the _AIR rows, reversed -- table [0x20] WALK_STAIRS_UP_AIR while ctx+0xd8 < 0 (the facing uphill: hero_stairs.c's UP), else [0x30] WALK_… |
@@ -764,8 +765,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
 | `HH_HERO_STEALTH` | `src/hero_stealth.c:177` |  |
 | `HH_HERO_STEALTH_TEST` | `src/hero_stealth.c:187` | HH_HERO_STEALTH_TEST=<Bild>: einmal alle Gegner mit Entfernung und Gierdifferenz ausdrucken und in diesem Bild die Taste druecken -- kopflos gibt es sonst weder Eingabe noch Messwerte. |
 | `HH_HERO_STEALTH_TRACE` | `src/hero_stealth.c:86`, `src/hero_stealth.c:179`, `src/hero_stealth.c:276` |  |
-| `HH_HERO_SURF_DUMP` | `src/hero_weapon.c:570` | (1644) FUN_8c087354, the pause menu's hero preview, on foot: FUN_8c101f9c, G_8c2e1bc4 = 1, FUN_8c1022c8 -- re-equipped at once, before the pose. void hero_weapon_reequip_now(GameObject *hero) { if (hero && hero->aob_m… |
-| `HH_HERO_SURF_HIDE` | `src/hero_weapon.c:589` | (1644) FUN_8c087354, the pause menu's hero preview, on foot: FUN_8c101f9c, G_8c2e1bc4 = 1, FUN_8c1022c8 -- re-equipped at once, before the pose. void hero_weapon_reequip_now(GameObject *hero) { if (hero && hero->aob_m… |
+| `HH_HERO_SURF_DUMP` | `src/hero_weapon.c:580` | (1644) FUN_8c087354, the pause menu's hero preview, on foot: FUN_8c101f9c, G_8c2e1bc4 = 1, FUN_8c1022c8 -- re-equipped at once, before the pose. void hero_weapon_reequip_now(GameObject *hero) { if (hero && hero->aob_m… |
+| `HH_HERO_SURF_HIDE` | `src/hero_weapon.c:599` | (1644) FUN_8c087354, the pause menu's hero preview, on foot: FUN_8c101f9c, G_8c2e1bc4 = 1, FUN_8c1022c8 -- re-equipped at once, before the pose. void hero_weapon_reequip_now(GameObject *hero) { if (hero && hero->aob_m… |
 | `HH_HERO_SWEEP` | `src/hero_body.c:259` |  |
 | `HH_HERO_SWEEP_TRACE` | `src/hero_body.c:311` |  |
 | `HH_HERO_SWEEP_WHY` | `src/hero_body.c:296` | what the sphere touches at `from`, by height |
@@ -1285,8 +1286,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
 | `HH_SHADOW_RIDER_OLD` | `src/shadow_volume.c:265` | Die Seiten: Anfangskante (0,1), gerade Kette, ungerade Kette, Endkante (n-2, n-1) -- der Rand eines Dreiecksstreifens. sv_quad(nearp[0], nearp[1], farp[0], farp[1]); for (k = 0; k + 2 < n; k += 2) sv_quad(nearp[k], ne… |
 | `HH_SHADOW_TEST` | `src/asb_vm.c:2223`, `src/shadow_volume.c:597` |  |
 | `HH_SHADOW_TRACE` | `sdk/impl/kamui2.c:1921` | Tiefe zurueck glDepthMask(GL_TRUE); bindfb(GL_READ_FRAMEBUFFER, fbo); bindfb(GL_DRAW_FRAMEBUFFER, RZ_FB); blit(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST); bindfb(GL_FRAMEBUFFER, RZ_FB); if (!g_tsh_gray_t… |
-| `HH_SHELL_SOUND` | `src/hero_weapon.c:337` | (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail G_8c152114, c… |
-| `HH_SHELL_TRACE` | `src/hero_weapon.c:361` | (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail G_8c152114, c… |
+| `HH_SHELL_SOUND` | `src/hero_weapon.c:347` | (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail G_8c152114, c… |
+| `HH_SHELL_TRACE` | `src/hero_weapon.c:371` | (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail G_8c152114, c… |
 | `HH_SHIP_PUZZLE` | `src/ship_puzzle.c:35` | (1745) ship_puzzle.c -- see ship_puzzle.h. #include <math.h> #include <stdio.h> #include <stdlib.h> #include <string.h> #include <GL/gl.h> #include <SDL2/SDL.h> #include "ship_puzzle.h" #include "asb_vm.h" #include "a… |
 | `HH_SHIP_PUZZLE_AUTO` | `src/ship_puzzle.c:76` | win = solves it; lose = picks 0 only, then CANCEL |
 | `HH_SHOOT_N` | `src/asb_api.c:20674` | (776) HH_SHOOT_TEST=<tick>[:<name part>] -- ten hits, ten ticks apart, on the first object with linked scripts (or the first whose name contains <name part>), damage 10, the hero as shooter, through the object-hit not… |
@@ -1546,7 +1547,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1568 Variablen.
 | `HH_WANDER_TRACE` | `src/asb_api.c:14393` | (1548) Messzeile |
 | `HH_WARP_CAM_OLD` | `src/asb_api.c:8927` | (2027) FUN_8c0339e4 writes more than the anchor: the eye (slot+0x9c, +0x148, its matrix, 0x8c2055e4) and the look angles (+0x90, +0x154, 0x8c2055f8) -- slot 8 is THERE, it does not glide.  Another active slot keeps it… |
 | `HH_WATER_FX` | `src/footsteps.c:226` |  |
-| `HH_WEAPON` | `src/hero_weapon.c:82`, `src/hero_weapon.c:284`, `src/hero_weapon.c:602` | (800) FUN_8c100c7e, 0x8c101eec..0x8c101f70, before the refill: Jack (ctx+0x28 == 0) carrying nothing or Angela's Wp_Gun takes his pistol back -- item 3 (the upgrade) if held, else 2; Angela (ctx+0x28 == 1) takes item … |
+| `HH_WEAPON` | `src/hero_weapon.c:82`, `src/hero_weapon.c:284`, `src/hero_weapon.c:612` | (800) FUN_8c100c7e, 0x8c101eec..0x8c101f70, before the refill: Jack (ctx+0x28 == 0) carrying nothing or Angela's Wp_Gun takes his pistol back -- item 3 (the upgrade) if held, else 2; Angela (ctx+0x28 == 1) takes item … |
 | `HH_WEAPON_TEST` | `src/player_fire.c:265` | (724) the DC's aim assist (weapon_table.c): a target whose lateral offset from the aim line stays inside the distance ramp wins over one that is merely inside the cone.  Used to PREFER, never to reject -- what FUN_8c1… |
 | `HH_WEAPON_TRACE` | `src/asb_api.c:25351`, `src/hero_aim_pose.c:291`, `src/hero_aim_pose.c:392` … | DC: pops 1 int (resource_id), forwards it to FUN_8c08feb4. A special `-1` clears the current selection (`FUN_8c1020b4 (0x8c2e1a14, 0)` — `0x8c2e1a14` is the confirmed shared UI/text- rendering context already tied to … |
 | `HH_WHIZ` | `src/projectile.c:1127` | (1099) FUN_8c0d7c1a, the hero-side scan: an ENEMY's bullet (record +0x24 = the shooter's enemy record, non-zero) whose swept segment prev->cur passes the ACTIVE CAMERA (DAT_8c148848 + 0x9c) -- the projection must fall… |

@@ -588,4 +588,8 @@ Bei Greywolf (Index 16) oder Adam: Der Balken oben verläuft von Rot nach Orange
 
 ## Feste Kameras und Rätsel (todo (2040)–(2042)) -- offen
 
-Alle Räume mit festen Kameras zeigten seit gestern einen etwas zu großen Ausschnitt; jetzt wie im Original. Beim Spielen auf Räume im HQ und in der Mall achten. Dazu: Bankrätsel (Glaswürfel) und Bombenkoffer (drei Codereihen sichtbar).
+Räume mit festen Kameras zeigten seit heute früh (2019) einen falschen, meist zu großen Ausschnitt; jetzt wie im Original. Beim Spielen auf Räume im HQ und in der Mall achten. Dazu: Bankrätsel (Glaswürfel) und Bombenkoffer (drei Codereihen sichtbar).
+
+## Szenen ohne Waffe in der Hand (todo (2044)) -- offen
+
+In Zwischenszenen in Spielgrafik trägt Jack keine Pistole mehr, danach ist sie wieder da. Test: Mall (Index 17), Lüftungsgitter im Büro öffnen.

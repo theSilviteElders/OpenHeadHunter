@@ -82584,3 +82584,13 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 
 - **Gefunden** bei 853×480: Das Foto war schräg verzerrt, danach brach das Programm ab (auch über die Taste P). `glReadPixels` füllte die Zeilen auf 4 Byte auf und schrieb über das Ende des Puffers.
 - **Gebaut:** `GL_PACK_ALIGNMENT` = 1 in `kmySaveScreenshot` und `tools/aob_preview.c`. `tools/asset_debug.c` (Datei des Nutzers) hat dieselbe Stelle und ist unverändert.
+
+## (2044) In Szenen in Spielgrafik trägt Jack keine Waffe (`HH_ACM_WEAPON_OLD`)
+
+- **Gefunden** im Spielvideo an `cut05` (Mall, Lüftungsgitter, 5981 s): Im Port hatte Jack beim Aushängen des Gitters die Pistole in der Hand.
+- **ROM:** FUN_8c04ad62, Heldenspur. Betreten: Ist das Zusatzwort der CTCH-Spur (`+0x28`, `f[5]`, ab Unterversion 2, sonst 0) null, blendet FUN_8c101f9c alle Waffenflächen aus (0x8c04aec4..d0). Verlassen: 0x8c2e1bc4 = 1, neu ausrüsten (0x8c04aed6). (793) hatte das notiert, gebaut war es nicht.
+- **Korpus:** 59 von 60 Szenen mit 0; nur `LAB_REDFIGHTWIN` behält die Waffe.
+- **Gebaut:** `hero_weapon_scene()`, gerufen in `acm_actor_visibility()`.
+- **Gemessen:** `cut05` (Index 17, `HH_FIRE_EVENT=0x13:1515`) ohne Pistole, mit Schalter wie vorher; Tankstelle (Index 12): nach der Eröffnungsszene ist die Pistole wieder da. `LAB_REDFIGHTWIN` nicht im Bild geprüft.
+- **Verglichen ohne Abweichung:** `cut05` und `cut08` (Kamerafahrt, Balken, Untertitel), Satellitenkamera (Disc 2, 70), Farbmischer (Disc 2, 76).
+- Regression 11/15/27: err=0.

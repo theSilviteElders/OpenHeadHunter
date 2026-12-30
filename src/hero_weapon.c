@@ -320,6 +320,16 @@ void hero_weapon_hide_all(GameObject *hero)
     s_equip = 1;
 }
 
+/* (2044) FUN_8c04ad62, player track of an in-engine scene: entering hides every
+ * weapon surface without asking for a re-equip (0x8c04aec4..0x8c04aed0), leaving
+ * sets ctx+0x1b0 = 1 (0x8c04aed6). */
+void hero_weapon_scene(GameObject *hero, int entering)
+{
+    if (!entering) { s_equip = 1; return; }
+    if (hero && hero->aob_model) hide_all(hero->aob_model);
+    s_equip = 0;
+}
+
 /* (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for
  * weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a
  * 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail

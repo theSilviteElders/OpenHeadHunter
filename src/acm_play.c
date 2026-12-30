@@ -1,4 +1,5 @@
 /* (445) Siehe acm_play.h fuer die Herkunft jedes Schrittes. */
+#include "hero_weapon.h"
 #include "camera_script.h"
 #include "acm_play.h"
 #include "vfs.h"
@@ -233,7 +234,15 @@ static void acm_actor_visibility(const AcmScene *sc, int entering)
         if (t->kind != ACM_CTCH || t->port_slot < 0) continue;
         GameObject *o = objman_get(mgr, t->port_slot);
         if (!o) continue;
-        if (t->f[0] == ACM_ACTOR_PLAYER) o->flags |= OBJ_FLAG_VISIBLE;
+        if (t->f[0] == ACM_ACTOR_PLAYER) {
+            o->flags |= OBJ_FLAG_VISIBLE;
+            /* (2044) the CTCH word at +0x28 (f[5], sub-version 2 on, else 0):
+             * 0 = Jack plays the scene without his weapon; leaving always
+             * re-equips.  HH_ACM_WEAPON_OLD=1 = alt. */
+            static int wold = -1;
+            if (wold < 0) { const char *e = getenv("HH_ACM_WEAPON_OLD"); wold = (e && e[0] == '1'); }
+            if (!wold && (!entering || t->f[5] == 0)) hero_weapon_scene(o, entering);
+        }
         else if (!entering && t->f[0] == ACM_ACTOR_MODEL) o->flags &= ~OBJ_FLAG_VISIBLE;
     }
 }

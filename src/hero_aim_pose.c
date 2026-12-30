@@ -648,6 +648,15 @@ static void hero_turn_step_bone(const GameObject *obj, int slot, float *qx, floa
     }
     float a = 1.0f - fabsf(e0 > 1.0f ? 1.0f : e0 < -1.0f ? -1.0f : e0);
     float w = 1.0f - a * a * a;
+    /* (2028) the clip of a full-body action is pushed AFTER the turning step,
+     * with ctx+0x188 (0x8c10d95c..0x8c10d978), and states 4/5 (push, silent
+     * attack) play nothing but their clip (0x8c108400..0x8c108434).  The port
+     * laid the step on top: whoever grabbed a guard while aiming still steered
+     * towards the lock, and the arm round the neck faded into STAND.
+     * HH_TURN_OVER_BODY_OLD=1 = alt. */
+    static int bold = -1;
+    if (bold < 0) { const char *v = getenv("HH_TURN_OVER_BODY_OLD"); bold = v && v[0] == '1'; }
+    if (!bold && !s_body_crouch) w *= 1.0f - s_body;
     float base[4] = { *qx, *qy, *qz, *qw }, out[4];
     slerp4(out, base, q, w);
     if (slot == 15 && getenv("HH_HERO_TURN_TRACE")) {

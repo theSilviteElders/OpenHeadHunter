@@ -82441,3 +82441,15 @@ Regression 11/15/27: err=0.
 - **Gemessen:** Zwei Läufe mit verschiedener Blickrichtung: Kamera im ersten Bild nach dem Film bei (-11085, 1726, -862) und bleibt dort. Bild gegen das Video des Originals: Fässer, Geländer und Tank an derselben Stelle.
 - **Reichweite:** 23 Skripte benutzen `API[254]`/`[255]` (u. a. Tankstelle, Bank, Mall-Garage, Labor, Schiff); nur Index 16 ist angesehen.
 - Regression 11/15/27: err=0.
+
+(2027) Der Film und der Weg zur Dachkante sind vom Nutzer gesehen; die Kamera danach ist noch nicht bestätigt.
+
+## (2028) Genickgriff aus dem Zielen: Drehschritt und Kopfblick lagen über dem Griff (`HH_TURN_OVER_BODY_OLD`, `HH_STEALTH_HEAD_OLD`)
+
+**Meldung des Nutzers:** Video `ahf_27_genick.webm`: Greift Jack aus dem Zielen zu, hängen beide Arme herunter, der Gegner steht neben ihm. (2024) war nur ohne Zielen geprüft.
+- **ROM, Drehschritt:** Die Posenfolge legt den Körperclip mit `ctx+0x188` nach dem Drehschritt auf (0x8c10d868, dann 0x8c10d96c..78). Zustand 4/5 spielt ohnehin nur seinen Clip (0x8c108400..34).
+- **ROM, Kopf:** Zustand 4/5 löscht Bit 6 des Knochensatzes (FUN_8c030592, 0x8c1083e2): kein Kopfblick.
+- **Port vorher:** Der Drehschritt überblendete alle Knochen mit STAND/WALK, sein Gewicht ist 1 − (1 − |Lenkwert|)³. Beim Zielen lenkt Jack auf das Ziel ein. Der Kopfblick drehte den Kopf bis 71 Grad vom Clip weg.
+- **Gebaut:** Gewicht mal (1 − Körpergewicht), außer beim CROUCH-Clip; kein Kopfblick, solange der Griff oder Stoß läuft. Das erste gilt auch für Granate, Mine, schweren Treffer und Skriptaktionen.
+- **Gemessen** (Index 27, Zieltaste gehalten): Mit Lenkwert 0,6 (fest gesetzt, nur für den Test) zeigt der alte Stand das Bild aus dem Video, der neue den Arm um den Hals und den Kopf beim Gegner. Den Lenkwert im Lauf des Nutzers habe ich nicht gemessen.
+- Regression 11/15/27: err=0.

@@ -549,7 +549,7 @@ Stadt (54), Parkplatzausfahrt: seitlich an der gelben Säule vorbeirutschen wie 
 - Greywolf (16): Treffer geben jetzt Schmerzlaute, etwa jeder zweite, höchstens einer je Sekunde. Zielt er sauber mit ruhigem Becken?
 - Stadt (54): gleich nach dem Start an einer Ampel stehen; je Richtung brennt nur eine Lampe.
 
-## Genickgriff (todo (2024)) -- offen
+## Genickgriff (todo (2024), (2028)) -- offen, bitte auch aus dem Zielen heraus
 
 HQ (27), leise von hinten an einen Gegner: Der Arm liegt um den Hals, der Gegner lehnt an Jack. Mit Flycast vergleichen.
 

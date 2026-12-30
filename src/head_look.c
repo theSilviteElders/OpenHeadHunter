@@ -1,5 +1,6 @@
 /* head_look.c -- see head_look.h for the ground truth. */
 #include "head_look.h"
+#include "hero_stealth.h"
 #include "object.h"
 #include "acm_play.h"
 #include "agd_loader.h"
@@ -365,6 +366,13 @@ void head_look_bone_rotation(const struct GameObject *obj, int slot,
      * both and object.c needs to know about neither. */
     float pitch = s_pitch, yaw = s_yaw, w = s_weight;
     int ps_ = asb_get_player_slot(), enemy = 0;
+    {   /* (2028) states 4/5 clear bit 6 of his override set at once (FUN_8c030592,
+         * 0x8c1083e2): the head is the clip's.  It looked past the man in his
+         * arm, up to 71 degrees.  HH_STEALTH_HEAD_OLD=1 = alt. */
+        static int so = -1;
+        if (so < 0) { const char *v = getenv("HH_STEALTH_HEAD_OLD"); so = v && v[0] == '1'; }
+        if (!so && hero_stealth_owns() && ps_ >= 0 && objman_get(objman_get_global(), ps_) == obj) return;
+    }
     if (ps_ < 0 || objman_get(objman_get_global(), ps_) != obj) {
         enemy = 1;
         if (!enemy_head_get(obj, &pitch, &yaw, &w)) return;

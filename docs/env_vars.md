@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1552 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1554 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -583,7 +583,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1552 Variablen.
 | `HH_FIRE_WAIT_OLD` | `src/asb_api.c:9719`, `src/game_main.c:4697` | (1882) |
 | `HH_FIXED_DT` | `sdk/impl/kamui2.c:2482`, `src/positional_audio.c:71`, `src/ui_text.c:346` | `HH_FIXED_DT=<bilder je sekunde>` -- die Bildzeit NICHT von der Uhr nehmen, sondern fest. Warum das noetig war (todo.md 556): ein Bildvergleich zur Pruefung einer Renderaenderung war in diesem Projekt gar nicht moegli… |
 | `HH_FLINCH_TEST` | `src/hero_hit.c:403` | (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1 FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind", ctx+0x2d8) the record's own +0x1c = 3, HitBack if (light_enabled() && (kind == 0 … |
-| `HH_FLINCH_TRACE` | `src/hero_aim_pose.c:723` |  |
+| `HH_FLINCH_TRACE` | `src/hero_aim_pose.c:732` |  |
 | `HH_FLOOR_PROBE` | `src/camera_script.c:1415` | HH_FLOOR_PROBE="<x>:<z>": every _col polygon a vertical through that XZ crosses (+5000..-5000), once, at frame 300 |
 | `HH_FMV` | `src/fmv_player.c:187` |  |
 | `HH_FMV_ABORT_OLD` | `src/fmv_player.c:302` | (2026) FUN_8c09e896, the abort hook: FUN_8c08d890(pad, 6) = START and only START (input 100), from the `press` register, i.e. newly pressed.  The port took A and B as well and asked only while a film ran: whoever stil… |
@@ -694,14 +694,14 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1552 Variablen.
 | `HH_GW_STRAFE_GAIT` | `src/asb_api.c:12834` | (1566) also Greywolf_KillHero's strafe (FUN_8c0fe930 hands the mixer a facing != path direction); HH_GW_STRAFE_GAIT=0 = alt |
 | `HH_GW_STRAFE_OLD` | `src/asb_api.c:17557` | (1563) FUN_8c0fe930(ai, ai+0x74 - pi/2, 0.8): sideways at 0.8 of the walk, the facing stays on the hero (the gait mixer picks the side clip).  HH_GW_STRAFE_OLD=1 = stand (1562). |
 | `HH_GW_TAUNT_OLD` | `src/asb_api.c:17631` | (1567) FUN_8c0dc278(*0x8c151dec = the level's _AS script, 0xb, 0, 2): S28_30_HQ_4_AS.ASB's event-0xb handler, arg1 == 2, plays 'GreywolfTaunt4' once (flag 189,10).  HH_GW_TAUNT_OLD=1 = alt. |
-| `HH_HEADLOOK_ROM` | `src/head_look.c:101` | (1261) 0x8c07baf0: FUN_8c046e96(*0x8c148ce0 = _dec, ., ., 1, rec) with rec+0x28 = 0x400 (0x8c07bab8) -- the enemy sight line itself (asb_enemy_sight_line).  HH_HEADLOOK_ROM=0 = the old _col test. |
-| `HH_HEAD_ACTION_OLD` | `src/head_look.c:297` |  |
-| `HH_HEAD_ADD_OLD` | `src/head_look.c:382` | (1837) MEASURED on the drawn bone: its x axis points UP, y sideways, z out of the face.  (717) nodded about x and turned about y, i.e. the two were swapped: a look 60 degrees aside bent the head 60 degrees back.  HH_H… |
-| `HH_HEAD_AXES` | `src/head_look.c:382`, `src/head_look.c:400` | (1837) MEASURED on the drawn bone: its x axis points UP, y sideways, z out of the face.  (717) nodded about x and turned about y, i.e. the two were swapped: a look 60 degrees aside bent the head 60 degrees back.  HH_H… |
+| `HH_HEADLOOK_ROM` | `src/head_look.c:102` | (1261) 0x8c07baf0: FUN_8c046e96(*0x8c148ce0 = _dec, ., ., 1, rec) with rec+0x28 = 0x400 (0x8c07bab8) -- the enemy sight line itself (asb_enemy_sight_line).  HH_HEADLOOK_ROM=0 = the old _col test. |
+| `HH_HEAD_ACTION_OLD` | `src/head_look.c:298` |  |
+| `HH_HEAD_ADD_OLD` | `src/head_look.c:390` | (1837) MEASURED on the drawn bone: its x axis points UP, y sideways, z out of the face.  (717) nodded about x and turned about y, i.e. the two were swapped: a look 60 degrees aside bent the head 60 degrees back.  HH_H… |
+| `HH_HEAD_AXES` | `src/head_look.c:390`, `src/head_look.c:408` | (1837) MEASURED on the drawn bone: its x axis points UP, y sideways, z out of the face.  (717) nodded about x and turned about y, i.e. the two were swapped: a look 60 degrees aside bent the head 60 degrees back.  HH_H… |
 | `HH_HEAD_COIN_OLD` | `src/enemy_head.c:134` | (1584) Muenzwurf = FUN_8c0b6c4c() & 1 (0x8c0fe3b0 jsr, 0x8c0fe3b6 tst #1), der GEMEINSAME DC-LCG -- nicht libc-rand. HH_HEAD_COIN_OLD=1 = alt. |
-| `HH_HEAD_LOOK_OLD` | `src/head_look.c:180` | (1836) the branches of FUN_8c1108de the port did not have: crouch and wall pitch, no look-at with the gun up, the look along the wall to its end, the head on the locked target, the idle yaw. HH_HEAD_LOOK_OLD=1 = alt. |
-| `HH_HEAD_LOOK_TEST` | `src/head_look.c:167` | HH_HEAD_LOOK_TEST="<dx>:<dy>:<dz>" -- a fixed world point that far from the hero's feet instead of the LOAT table (the axis check) |
-| `HH_HEAD_LOOK_TRACE` | `src/head_look.c:157` |  |
+| `HH_HEAD_LOOK_OLD` | `src/head_look.c:181` | (1836) the branches of FUN_8c1108de the port did not have: crouch and wall pitch, no look-at with the gun up, the look along the wall to its end, the head on the locked target, the idle yaw. HH_HEAD_LOOK_OLD=1 = alt. |
+| `HH_HEAD_LOOK_TEST` | `src/head_look.c:168` | HH_HEAD_LOOK_TEST="<dx>:<dy>:<dz>" -- a fixed world point that far from the hero's feet instead of the LOAT table (the axis check) |
+| `HH_HEAD_LOOK_TRACE` | `src/head_look.c:158` |  |
 | `HH_HEAD_MODE_OLD` | `src/asb_api.c:15420` | (1536) push FUN_8c0e1814 (mode = a[0], point = a[1..3]), executor 0x8c05a510 case 0x17 -> FUN_8c05d444(enemy, mode, point), done at once.  The corpus pushes only `8 23 , 0 , 5` (1218 rows): mode 5 = selector 2 with th… |
 | `HH_HEALTH_BITS` | `src/asb_api.c:14485` | (948) FUN_8c059384, 0x8c059840..0x8c05988e: +0x4be0 (Treffer) >= .PPF Tag 9 (+0x8640) -> 0x80 (Hitcounter), dazu 0x10000, wenn die Trefferrichtung +0x4bc4 mehr als 90 Grad vom Blick abweicht. 0x8c0599c2..0x8c059a42: h… |
 | `HH_HEAR_ROM` | `src/asb_api.c:19925` | (1265) FUN_8c05cbbe 0x8c05cc72 / FUN_8c05cd38 0x8c05cdca: FUN_8c046e96(_col, at, enemy+0x5c, 1, rec) with rec+0x28 = 64 = 0x40, the SOUND category -- only sound-blocking leaves stop the noise; two-sided walk.  The por… |
@@ -763,13 +763,13 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1552 Variablen.
 | `HH_HERO_SWEEP_WHY` | `src/hero_body.c:296` | what the sphere touches at `from`, by height |
 | `HH_HERO_TARGET` | `src/hero_target.c:42` | hero_target.c -- (789) see hero_target.h. #include "hero_target.h" #include "aob_loader.h" #include "object.h" #include "asb_vm.h" #include "asb_level.h" #include "act_loader.h" #include "hero_input.h" #include "hero_… |
 | `HH_HERO_TURN_STEP` | `src/hero_aim_pose.c:623` | (1131) THE HERO'S TURNING STEP, FUN_8c10c266 0x8c10c6a8..0x8c10c8d4 and 0x8c10d83e..0x8c10d868 -- the twin of the enemy's (1126): while \|ctx+0xe4\| < 0.9 and the steer value ctx+0xe0 is not 0, a pose STAND frame 0 (r… |
-| `HH_HERO_TURN_TRACE` | `src/hero_aim_pose.c:653`, `src/hero_aim_pose.c:655`, `src/hero_turn.c:123` … | 0x8c10732a: the steer value is what the turn ACHIEVED, measured against 6 degrees a frame, low-passed with 0.5 * G. { float d = wrap_pi(yaw - cur_yaw) / (STEER_UNIT * g); if (d >  1.0f) d =  1.0f; if (d < -1.0f) d = -… |
+| `HH_HERO_TURN_TRACE` | `src/hero_aim_pose.c:662`, `src/hero_aim_pose.c:664`, `src/hero_turn.c:123` … | (2028) the clip of a full-body action is pushed AFTER the turning step, with ctx+0x188 (0x8c10d95c..0x8c10d978), and states 4/5 (push, silent attack) play nothing but their clip (0x8c108400..0x8c108434).  The port lai… |
 | `HH_HERO_WALL` | `src/hero_wall.c:162` | -B zuerst, wie der DC. if (side_free_and_ends(pos, n, -n[2],  n[0])) return -1; if (g_side_blocked && !seed_old()) return 0;         /* (1873) 0x8c1116ce: +B is not asked then |
 | `HH_HERO_WALL_TEST` | `src/hero_wall.c:173` | HH_HERO_WALL_TEST=1: einmal alle 16 Richtungen messen -- eine Sonde, die WERTE druckt, statt nur „nichts gefunden". |
 | `HH_HERO_WALL_TRACE` | `src/hero_wall.c:164`, `src/hero_wall.c:402`, `src/hero_wall.c:606` |  |
 | `HH_HERO_WATCH` | `src/hero_fuzz.c:143` | (1931) the motorbike: the walking rules do not fit, these do static void bike_watch(const GameObject *h, int sim) { static float x, y, z, ox, oz; static int have, still, off, held; static const GameObject *who; if (!s… |
 | `HH_HERO_WIGGLE` | `src/hero_aim_pose.c:241` | (1119) THE HERO'S WIGGLE.  FUN_8c10fc30 0x8c10fef2..0x8c1101ce builds, over slots 0..14, the WIGGLE pose of the weapon row (+24, table 0x8c15213c) with pose_wiggle's formula: phase ctx+0x110 (= ctx+0x2c + 0.25, 0x8c10… |
-| `HH_HERO_WIGGLE_TRACE` | `src/hero_aim_pose.c:593`, `src/hero_aim_pose.c:684`, `src/hero_aim_pose.c:695` | (1124) THE HERO'S STACK AS THE ROM BUILDS IT (FUN_8c10fc30): L   = WIGGLE -> aim (ctx+0x104) -> RELOAD (fade)     0x8c10fef2..0x8c11046a buf = slerp(pose, L, fc * max(1 - wall, reload, fire))     0x8c110552 buf = 15 %… |
+| `HH_HERO_WIGGLE_TRACE` | `src/hero_aim_pose.c:593`, `src/hero_aim_pose.c:693`, `src/hero_aim_pose.c:704` | (1124) THE HERO'S STACK AS THE ROM BUILDS IT (FUN_8c10fc30): L   = WIGGLE -> aim (ctx+0x104) -> RELOAD (fade)     0x8c10fef2..0x8c11046a buf = slerp(pose, L, fc * max(1 - wall, reload, fire))     0x8c110552 buf = 15 %… |
 | `HH_HGT_ABS` | `src/object.c:537` | (1200) Cutscene clips carry HGT_ as an ABSOLUTE world height: CUTY_JACK_1 (Angelas_CutY) has 640.5 = villa floor 542 + hip 98.5, and the hip went to 542 + 640.5 = 1182 -- Jack floated 540 units up.  The DC hangs the r… |
 | `HH_HIDE_OBJ` | `src/asw_loader.c:5519` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
 | `HH_HIDE_OBJ_DUMP` | `src/asw_loader.c:5523` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
@@ -1117,7 +1117,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1552 Variablen.
 | `HH_PORTAL_TRACE` | `src/asw_loader.c:3619` |  |
 | `HH_POSE_ROOT` | `src/pose_root.c:21` |  |
 | `HH_POSE_ROOT_TRACE` | `src/asb_api.c:4977`, `src/pose_root.c:69` | (1197) the popped byte is the clip record's LOOP flag: FUN_8c0f1d86 0x8c0f25c4..0x8c0f2608 wraps the cursor when clip[+1] != 0 and holds the last frame otherwise. Was always "once". HH_API34_LOOP_OLD=1 = always once. |
-| `HH_POSE_SPLIT` | `src/hero_aim_pose.c:837` |  |
+| `HH_POSE_SPLIT` | `src/hero_aim_pose.c:846` |  |
 | `HH_POSE_TEST` | `src/pose_root.c:34` | HH_POSE_TEST="<frame>:<object-name substring>:<aoa path>" -- at that frame of the first matching object, what API[34] does: pose path, the clip once.  Prints the position (and a hull corner) every 30 frames. |
 | `HH_POSSESS_CLIPS` | `src/asb_api.c:22098` | (1735) The port's hero code picks its clips by NAME from the object's own list (jack_clip_index), and only level_spawn_jack() ever filled one.  A possessed Angela -- 13 levels of disc 2 -- came with her bare model: sh… |
 | `HH_POSSESS_KEEP_OLD` | `src/asb_api.c:22225` | (1418) Port: der Platzhalter-Held (JackHalfAction) blieb beim Wechsel aufs Motorrad sichtbar stehen -- "Jack zweimal".  Ein abgeloester Spieler mit eigenem Modell wird ausgeblendet.  HH_POSSESS_KEEP_OLD=1 = alt. |
@@ -1352,6 +1352,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1552 Variablen.
 | `HH_STEADY_OLD` | `src/player_fire.c:74` | (1704) 0x8c0ff530..0x8c0ff54a: max(\|ctx+0xe8\|, ctx+0xe4), the walking weights.  (725) took the trigger factor ctx+0xfc for it, which (792) showed to be AIMING: raising the gun made him unsteady. |
 | `HH_STEALTH_BEHIND` | `src/hero_stealth.c:194` | (1019) HH_STEALTH_BEHIND=<gegner>[:<abstand>[:v]]: Jack in diesem Bild hinter (v = vor) den Gegner stellen, gleiche Hoehe, Blick auf ihn -- ohne Koerperstoss (813) und ohne dass er wegpatrouilliert |
 | `HH_STEALTH_CLIP_OLD` | `src/game_main.c:3889` | (1950) 4/5: begun while walking, the stop put STAND over the clip |
+| `HH_STEALTH_HEAD_OLD` | `src/head_look.c:373` | the player's own head, or -- (719) -- an enemy's: the DC applies both on bone 6 (FUN_8c1112a0 / FUN_8c0fe79c), so one hook serves both and object.c needs to know about neither. float pitch = s_pitch, yaw = s_yaw, w = … |
 | `HH_STEALTH_LEVEL` | `src/hero_stealth.c:166` | (1019) 0x8c10f14c..0x8c10f15a: \|Heldenboden ctx+0x6c - Boden unter dem Gegner (FUN_8c077d9c(aiobj+0x34))\| < 10 -- dieselbe Ebene.  Im Port stehen beide mit pos[1] auf dem Boden.  HH_STEALTH_LEVEL=0 = ohne. |
 | `HH_STEALTH_NOPRESS` | `src/hero_stealth.c:190` | (1831) =1: only put him there, the fire button does the rest |
 | `HH_STEALTH_PUSH_OLD` | `src/asb_api.c:18252` | (2024) state 0x16, throttled: FUN_8c058dcc leaves his obj+0x1e3 at 0, so he is not in the list.  Jack stands 62 behind him, the push drove them 80 apart and the arm closed on nothing. HH_STEALTH_PUSH_OLD=1 = alt. |
@@ -1473,6 +1474,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1552 Variablen.
 | `HH_TRANS_SHADOW_TRACE` | `sdk/impl/kamui2.c:1901` |  |
 | `HH_TRANS_SORT` | `sdk/impl/kamui2.c:1157` | (1454) Durchscheinendes der Welt je Dreieck von hinten nach vorn. ROM: FUN_8c04e7de setzt fuer Durchgang 0 (die Welt) dwRegionArrayFlag = 0xa0, KM_PASSINFO_AUTOSORT -- der PVR2 sortiert die durchscheinende Liste je PI… |
 | `HH_TRANS_SORT_TRACE` | `sdk/impl/kamui2.c:1208` |  |
+| `HH_TURN_OVER_BODY_OLD` | `src/hero_aim_pose.c:658` | (2028) the clip of a full-body action is pushed AFTER the turning step, with ctx+0x188 (0x8c10d95c..0x8c10d978), and states 4/5 (push, silent attack) play nothing but their clip (0x8c108400..0x8c108434).  The port lai… |
 | `HH_TURN_TO_OLD` | `src/asb_api.c:15069` | (1818) Turn Towards (FUN_8c0de2d8) and Quick Turn Towards (FUN_8c0de348) write ai+0x318 every tick and are done once the yaw is within 3 degrees (0x8c0de344 = 0.0523599).  The quick one turns at the profile's third pa… |
 | `HH_TURN_TRACE` | `src/asb_api.c:12916`, `src/asb_api.c:15084` | (1818) ai+0x318 is a latch: nobody wrote a new target since the filter left its output here, so the old one still stands.  HH_YAW_LATCH_OLD=1 = alt. |
 | `HH_TYPECHK` | `src/asb_api.c:18670` | (937) Pruefung: Typgriff gegen Verzeichnis |

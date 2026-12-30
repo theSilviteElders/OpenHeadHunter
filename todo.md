@@ -82475,3 +82475,7 @@ Regression 11/15/27: err=0.
 - Gegenstück zu (2028). **ROM:** Drehschritt mit `+0x98` bei 0x8c067000, Körperclip mit `+0x108` danach bei 0x8c0670ca (Klasse 1 ebenso, 0x8c06ad24 und 0x8c06adee).
 - **Port vorher:** Der Drehschritt überblendete auch fallende und stolpernde Gegner mit der Standhaltung. **Gebaut:** Gewicht mal (1 − Körpergewicht).
 - **Gemessen** (Index 27, `HH_FUZZ_HITS=20:e`, 14 s, `HH_ENEMY_TURN_BODY_TRACE=1`): 23 Bilder mit beiden Schichten, bei Sturz (FALL1, FALLBACK2B) und Stolpern. Index 16: keine. Am Bildschirm nicht verglichen.
+
+### Nachtrag zu (2026): Return bei „Continue“ übersprang den Film
+
+Beim Neuladen läuft der Leveltakt nicht, die Tastenabfrage hatte also eine Lücke: Return wählte „Continue“ und brach den Film im ersten Bild ab. Eine beim Filmstart gedrückte Taste gilt jetzt nie als neu. Gemessen (Index 57, Disc 2): vorher Abbruch nach 0 Bildern, jetzt erst beim nächsten Druck (60 Bilder).

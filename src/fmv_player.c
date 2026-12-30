@@ -152,6 +152,7 @@ static int fmv_music_rom(void)
     return on;
 }
 
+static int g_fresh;   /* (2026) the film has just started: a key already down is no new press */
 static int world_runs(void)
 {
     static int v = -1;
@@ -248,7 +249,7 @@ int fmv_player_start(const char *scene)
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
     glBindTexture(GL_TEXTURE_2D, 0);
     snprintf(g_name, sizeof(g_name), "Scene%s.4xm", scene);
-    g_playing = 1;
+    g_playing = 1; g_fresh = 1;
     if (!world_runs()) pos_audio_film(1);                 /* (2029) FUN_8c02e084 */
     if (fmv_music_rom()) music_pause(1);                  /* (1382) FUN_8c09ffd4 */
     /* The DC shows nothing but the movie (game mode 4 skips the HUD tick):
@@ -316,6 +317,9 @@ static int abort_pressed(void)
            || (g_input.gp_buttons & ((1u << SDL_CONTROLLER_BUTTON_START) |
                                      (old ? (1u << SDL_CONTROLLER_BUTTON_A) | (1u << SDL_CONTROLLER_BUTTON_B)
                                           : (1u << SDL_CONTROLLER_BUTTON_BACK))));
+    /* A key that is down when the film starts is not a new press, whoever
+     * looked last (after Continue the reload had skipped the frames between). */
+    if (!old && g_playing && g_fresh) { g_fresh = 0; prev = now; return 0; }
     int edge = now && !prev;
     prev = now;
     return edge;

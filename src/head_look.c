@@ -396,6 +396,16 @@ void head_look_bone_rotation(const struct GameObject *obj, int slot,
     if (ps_ < 0 || objman_get(objman_get_global(), ps_) != obj) {
         enemy = 1;
         if (!enemy_head_get(obj, &pitch, &yaw, &w)) return;
+        /* (2032) 0x8c0fcaae: state 0x16 (Stealth_Attacked) clears bits 2 and 6
+         * and plays its clip alone.  HH_THROTTLED_HEAD_OLD=1 = alt. */
+        extern int asb_enemy_throttled(const struct GameObject *o);
+        static int to = -1;
+        if (to < 0) { const char *v = getenv("HH_THROTTLED_HEAD_OLD"); to = v && v[0] == '1'; }
+        if (asb_enemy_throttled(obj)) {
+            if (getenv("HH_STATE_HEAD_TRACE")) fprintf(stderr, "[kopfsperre] Bild %u Gewuergter: Kopfblick %.0f/%.0f Grad, Gewicht %.2f\n",
+                                                       (unsigned)kmyGetFrameCount(), yaw * 57.29578f, pitch * 57.29578f, w);
+            if (!to) return;
+        }
         if (s_trace > 0) head_bone_trace(obj, "Gegner", pitch, yaw, w);
     }
     if (w <= 0.0f) return;

@@ -82486,3 +82486,7 @@ Beim Neuladen läuft der Leveltakt nicht, die Tastenabfrage hatte also eine Lüc
 - **Port vorher:** Der Kopfblick ersetzte die Kopfhaltung auch in diesen Clips. **Gebaut:** gemeinsame Sperre in `head_look_bone_rotation()`.
 - **Gemessen** (Index 27, `HH_FUZZ=7 HH_FUZZ_HITS=60:h HH_STATE_HEAD_TRACE=1`, 20 s): Die Sperre griff in Rolle und Treffer. Die anderen Zustände kamen im Lauf nicht vor. Am Bildschirm nicht verglichen.
 - Regression 11/15/27: err=0.
+
+## (2032) Der Gewürgte schaut nicht mehr umher (`HH_THROTTLED_HEAD_OLD`)
+
+Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fcaae) und spielt nur seinen Clip. Im Port klang der Kopfblick noch aus: 22 Bilder ab Gewicht 0,1 (Index 27 und 12). Jetzt sofort aus. Regression 11/15/27: err=0.

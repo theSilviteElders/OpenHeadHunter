@@ -18303,6 +18303,14 @@ void asb_enemy_tick(void)
  * -- sonst 0, und `hero_stealth.c` nimmt den direkten Trefferpfad.
  * (728) hatte behauptet, der Port fuehre Subgoals gar nicht aus; das war
  * falsch (der Verteiler steht in dieser Datei). */
+/* (2032) state 0x16, Stealth_Attacked: this object is being throttled */
+int asb_enemy_throttled(const GameObject *o)
+{
+    ObjectManager *mgr = objman_get_global();
+    for (int i = 0; o && mgr && i < g_enemy_spawn_count; i++)
+        if (g_enemy_spawns[i].stealth_wait > 0 && g_enemy_spawns[i].object >= 0 && objman_get(mgr, g_enemy_spawns[i].object) == o) return 1;
+    return 0;
+}
 int asb_enemy_stealth_attack(int idx)
 {
     if (idx < 0 || idx >= g_enemy_spawn_count) return 0;

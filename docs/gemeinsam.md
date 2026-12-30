@@ -501,7 +501,7 @@ Motorradlevel (51, 54) und Tankstelle (12): Das Bild am Horizont war um 180° ve
 
 **30.12.2026, todo (2019):** Richtung am Video vom 29.12. geprüft, stimmt. Dabei Blickwinkel der Stadtkamera (war zu weit) und Verzerrung des Panoramas behoben. Noch vom Nutzer anzusehen: Turm und Häuser so groß wie in Flycast, Horizont beim Drehen im Gleichlauf mit den Häusern, auch im Vollbild.
 
-## Schimmer um Adam (todo (2000)) -- offen
+## Schimmer um Adam (todo (2000)) -- ERLEDIGT: im Spielvideo (18 445 s) ist wie im Port kein auffälliger Schein zu sehen
 
 Disc 2, Index 59: Adam1 hat jetzt einen hellen Schimmer um den Körper. Stärke und Größe mit Flycast vergleichen.
 

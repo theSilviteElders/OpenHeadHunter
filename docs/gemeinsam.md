@@ -647,7 +647,7 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 
 `./headhunter --ahf-index 54`: Beim Start steht die Kamera etwas weiter weg als bisher, Hinterrad und Auspuff sind zu sehen. X schaltet wie bekannt weiter (weit, nah, mittel). Fährt es sich so wie in Flycast?
 
-## Geparkte Autos am Strand (todo (2062)) -- offen
+## Geparkte Autos am Strand (todo (2062)) -- Geländewagen vom Nutzer bestätigt (2026-12-30)
 
 `./headhunter --ahf-index 72`: Der Geländewagen vor Jack ist dunkelgrau mit rotem Kennzeichen statt knallblau. Fallen beim Fahren noch Autos oder Räder mit falscher Farbe auf?
 

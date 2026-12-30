@@ -252,7 +252,7 @@ Stand 2026-12-29, todo (1974). `tools/count_functions.py --unknown` nannte unter
 - **139 sind nahezu Kopien** (Form ≥ 0,9, ab 12 Befehlen). Die nicht zum Skript-API gehörenden sind fast alle Helfer, die der Compiler je Modul neu erzeugt hat, zum Beispiel Winkel falten (8c0fa63a, 14-mal), auf einen Bereich begrenzen (8c0fa5dc, 18-mal; 8c0f2778), einen Wert heranführen (8c0e4190), Sinus und Kosinus (8c038f10). Ihre Wirkung hat der Port unter der Adresse der Schwester.
 - Gleiche Form heißt nicht gleiche Wirkung: Bei den wirkungslosen API-Handlern stimmt nur das Abholen der Argumente überein (Datenähnlichkeit 0,05 bis 0,3).
 - **Oberkörper der Gegnerklassen 1..6** (8c06ae24, 8c06d9fc, 8c0698bc, 8c05e8c8, 8c05faf8, 8c062a00): Schwestern von 8c067100 ohne WIGGLE. 1, 2 und 5 mischen die Zielclips über die Teile 0..34, 3 und 4 kennen nur den Überlagerungsclip (Teile 0..14), 6 hat gar keinen Clip. Port: 5 seit (1724), 1 und 2 seit (2022).
-- **Klassentakte** 2, 3, 4, 6 (8c06e2f4, 8c069c40, 8c05ec4c, 8c062dec): Die Klassen 3, 4 und 6 zielen nicht (kein `+0xbc`).
+- **Klassentakte** 2, 3, 4, 6 (8c06e2f4, 8c069c40, 8c05ec4c, 8c062dec): kein `+0xbc`, also kein Zielen; Waffenart 0 (2, 3, 4); Trefferzucken jeden Takt gelöscht. Die Schicht `+0x248` (Clip `+0x24c`) steigt nur bei `+0x334` oder `+0x338`, und die setzt niemand: tot. Port: (2023).
 
 Von Ghidra nie angelegt, jetzt benannt:
 
@@ -260,3 +260,20 @@ Von Ghidra nie angelegt, jetzt benannt:
 |---|---|
 | `0x8c053cd0` | Takt von Spielmodus 21: Decal-Testmenü der Entwickler |
 | `0x8c0ce1fc` | Discprüfung (`_syBtCheckDisc`, dann `_gdFsReinit`); auf dem PC ohne Gegenstück |
+
+## Durchsicht der 422 nicht umgesetzten Funktionen mit umgesetztem Rufer (2023)
+
+- **59** sind in Form und Daten gleich mit einer umgesetzten Funktion.
+- **363** nach Beschreibung und Rufer sortiert. Der größte Teil ist Unterbau, den der PC ersetzt (Speicher, VMU, GD-ROM, Klangtreiber, Texturen, Debug), oder Rechenhilfe.
+- Rund **65**, an denen Verhalten hängen kann, sind neu im ROM gelesen. **Lücken: 4**, alle in (2023) geschlossen. Die übrigen hat der Port unter anderem Namen, oder sie sind tot.
+
+| Adresse | Befund |
+|---|---|
+| `0x8c0fdf52` (Rumpf), Klassentakte | Schmerzlaut hängt nur an der Klasse 0..2, nicht am Zuckclip; Klassen 1..6 zucken nicht; Klasse 0 spiegelt die Gangphase |
+| `0x8c0fb6f0` 0x8c0fbd00 | eine gemeinsame Gangphase `ai+0x30`, im Stand 0,85 |
+| `0x8c0f0f1c` | Ampeln beim Verkehrsstart: Richtung 0 grün, übrige rot |
+| `0x8c05eda2` `0x8c061320` `0x8c063040` `0x8c069d96` `0x8c06bcd4` `0x8c06e574` | Cliptabelle je Bossklasse anlegen (8c0991b0) und Eintrag 0 setzen (8c0bdaac) |
+| `0x8c11ffd4` | `_a64FileInit` |
+| `0x8c0b6faa` | leere Funktion (Partikel) |
+| `0x8c0cdd74` | Randzeichen und Zähler beim Warten auf die Disc |
+| `0x8c0ccae0` | Partikel 3D + ausgerichtet; Port: `pfx_align3d()` |

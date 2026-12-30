@@ -7315,6 +7315,7 @@ static void api_103(asb_script_t *s)   /* [103] init_pedestrian_crowd(count, sca
     int32_t radius = asb_pop_int(s);
     int32_t count  = asb_pop_int(s);
 
+    traffic_lights_init();                               /* (2023) 0x8c03a38a */
     int want = traffic_begin(count, radius);
     if (want <= 0) return;
 
@@ -10433,6 +10434,7 @@ typedef struct {
     int   idle_age;             /* (1700) +0x4c38: KI-Takte seit der letzten Geste */
     unsigned gait_patrol_fr;    /* (1700) letztes Bild des Patrouillengangs (Tempo 1,15) */
     float gait_wr;              /* (1700) ai+0xa4, Laufanteil */
+    int   gait_was; float gait_phase, gait_still;   /* (2023) last gait clip, ai+0x30, ticks without a gait */
     float slope_steep, slope_dir;   /* (1875) ai+0x94, ai+0x90 */
     int   gait_tried;
     char  gait_clip[3][48], gait_path[3][160];   /* WALK, WALK_WEAPON, RUN (AAD 2, 3, 8) */
@@ -10500,6 +10502,7 @@ typedef struct {
     float wig_phase;            /* (1119) ai+0xc8 = gait phase ai+0x30 + 0.25 */
     float split_cache[4][4];    /* (1121) slots 0/1: locomotion and buf */
     int   flinch_on, flinch_up; /* (1122) ai+0x2c8 / +0x2d8 > 0 */
+    uint32_t flinch_tick;       /* (2023) classes 1..6: the tick of the last start + 1 */
     float flinch_w;             /* (1122) ai+0x2d4 */
     char  flinch_clip[48];      /* SHOT_FRONT / SHOT_BACK (clip 17/18), bare */
     char  flinch_path[160];
@@ -11912,21 +11915,9 @@ static int asb_enemy_flinch_on(void)
     if (on < 0) { const char *v = getenv("HH_ENEMY_FLINCH"); on = !(v && v[0] == '0'); }
     return on;
 }
-static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int front)
+static float asb_enemy_gait_phase(const GameObject *o);
+static void asb_enemy_grunt(int idx, const GameObject *o)
 {
-    if (e->flinch_on) return;                            /* 0x8c0fdf5e */
-    const char *model = asb_named_res_ahf_path(e->res_handle);
-    const char *path = model ? objtype_find_clip_like_t(e->res_handle, model, front ? "SHOT_FRONT" : "SHOT_BACK") : NULL;
-    if (!path || !o) return;
-    const char *b = path;
-    for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
-    int n = 0;
-    while (b[n] && b[n] != '.' && n < 47) { e->flinch_clip[n] = (char)toupper((unsigned char)b[n]); n++; }
-    e->flinch_clip[n] = 0;
-    snprintf(e->flinch_path, sizeof e->flinch_path, "%s", path);
-    if (asb_enemy_clip_index(o, e->flinch_clip) < 0) obj_append_anim_clip(o, path);
-    if (asb_enemy_clip_index(o, e->flinch_clip) < 0) { e->flinch_clip[0] = 0; return; }
-    e->flinch_on = 1; e->flinch_up = 1; e->flinch_w = 0.0f;
     /* the grunt, 0x8c0fe102..0x8c0fe156 */
     static uint32_t lock = 0;
     /* (1585) Beide Wuerfe mit dem DC-LCG: Muenze FUN_8c0b6cc4(0, 1) == 0
@@ -11941,6 +11932,46 @@ static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int
         lock = s_tick30 + 30;
         if (getenv("HH_ENEMY_FLINCH_TRACE")) fprintf(stderr, "[asb] Gegner %d Schmerzlaut %s -> %s\n", idx, name, h >= 0 ? "spielt" : "kein Klang");
     }
+}
+static void asb_enemy_flinch_start(int idx, AsbEnemySpawn *e, GameObject *o, int front)
+{
+    if (e->flinch_on) return;                            /* 0x8c0fdf5e */
+    /* (2023) What FUN_8c0fdf52 does by class.  Class 0 mirrors its gait phase,
+     * ai+0x30 = 1 - ai+0x30 (0x8c0fe0b8..c8): hit in mid-stride the legs jump.
+     * The grunt asks for class 0..2 only, not for a clip -- Greywolf has no
+     * SHOT clip and was dumb here, class 3 and up never grunt.  The ticks of
+     * the classes 1..6 clear +0x2c8 and +0x2d4 every tick (0x8c06bad2,
+     * 0x8c06e41c, 0x8c0610f8 ...): no flinch, and one start a tick.
+     * HH_HIT_CLASS_OLD=1 = alt. */
+    static int cls = -1;
+    if (cls < 0) { const char *v = getenv("HH_HIT_CLASS_OLD"); cls = !(v && v[0] == '1'); }
+    if (cls && o) {
+        if (e->behaviour != 0) {
+            if (e->flinch_tick == s_tick30 + 1) return;
+            e->flinch_tick = s_tick30 + 1;
+        } else if (o->anim && o->anim_clip >= 0 && o->anim_clip < o->anim->clip_count) {
+            const AoaClip *c = &o->anim->clips[o->anim_clip];
+            if (c->fps > 0 && c->frame_count > 1 && (strstr(c->name, "WALK") || strstr(c->name, "RUN"))) {
+                float p = asb_enemy_gait_phase(o);
+                o->anim_time = (1.0f - p) * (float)c->frame_count / (float)c->fps;
+                if (getenv("HH_ENEMY_FLINCH_TRACE")) fprintf(stderr, "[asb] Gegner %d Gangphase %.2f -> %.2f (%s)\n", idx, p, asb_enemy_gait_phase(o), c->name);
+            }
+        }
+    }
+    const char *model = asb_named_res_ahf_path(e->res_handle);
+    const char *path = model && !(cls && e->behaviour != 0) ? objtype_find_clip_like_t(e->res_handle, model, front ? "SHOT_FRONT" : "SHOT_BACK") : NULL;
+    if (cls && o && e->behaviour <= 2) asb_enemy_grunt(idx, o);
+    if (!path || !o) return;
+    const char *b = path;
+    for (const char *q = path; *q; q++) if (*q == '\\' || *q == '/') b = q + 1;
+    int n = 0;
+    while (b[n] && b[n] != '.' && n < 47) { e->flinch_clip[n] = (char)toupper((unsigned char)b[n]); n++; }
+    e->flinch_clip[n] = 0;
+    snprintf(e->flinch_path, sizeof e->flinch_path, "%s", path);
+    if (asb_enemy_clip_index(o, e->flinch_clip) < 0) obj_append_anim_clip(o, path);
+    if (asb_enemy_clip_index(o, e->flinch_clip) < 0) { e->flinch_clip[0] = 0; return; }
+    e->flinch_on = 1; e->flinch_up = 1; e->flinch_w = 0.0f;
+    if (!cls) asb_enemy_grunt(idx, o);
     if (getenv("HH_ENEMY_FLINCH_TRACE")) fprintf(stderr, "[asb] Gegner %d zuckt (%s)\n", idx, e->flinch_clip);
 }
 static void asb_enemy_flinch_tick(AsbEnemySpawn *e, GameObject *o)
@@ -12375,6 +12406,25 @@ static void asb_enemy_gait_tick(AsbEnemySpawn *e, GameObject *o, float ticks)
                     (unsigned)kmyGetFrameCount(), (int)(e - g_enemy_spawns), a * 57.29578f, e->gait_wr, t);
     }
     o->anim_rate = 0.0f;
+    {   /* (2023) ONE PHASE for all gaits, ai+0x30: walk, weapon walk and run share
+         * it, so a change of clip goes on where the last one was.  Standing
+         * (+0x9c == 0, +0xa0 == 0, turning less than 0.2) it is held at 0.85
+         * (0x8c0fbd00..bd42): that is where a gait begins.  +0x9c is down to 0
+         * thirteen ticks after the last step.  obj_play_anim began every clip at
+         * 0.  HH_GAIT_PHASE_OLD=1 = alt. */
+        static int ph = -1;
+        if (ph < 0) { const char *v = getenv("HH_GAIT_PHASE_OLD"); ph = !(v && v[0] == '1'); }
+        if (b < 0) { if (e->gait_still < 1000.0f) e->gait_still += ticks; e->gait_was = -1; }
+        else {
+            const AoaClip *g = &o->anim->clips[o->anim_clip];
+            float now = asb_enemy_gait_phase(o), want = e->gait_still >= 13.0f ? 0.85f : e->gait_phase;
+            if (e->gait_was != b && ph && g->fps > 0) o->anim_time = want * (float)g->frame_count / (float)g->fps;
+            if (e->gait_was != b && getenv("HH_GAIT_PHASE_TRACE"))
+                fprintf(stderr, "[gangphase] Bild %u Gegner %d: %d -> %d (%s), vorher %.2f, Clip begann bei %.2f, jetzt %.2f, Stand %.0f Takte\n",
+                        (unsigned)kmyGetFrameCount(), (int)(e - g_enemy_spawns), e->gait_was, b, g->name, e->gait_phase, now, asb_enemy_gait_phase(o), e->gait_still);
+            e->gait_was = b; e->gait_still = 0.0f; e->gait_phase = asb_enemy_gait_phase(o);
+        }
+    }
     if (b < 0) return;
     for (int k = 0; k < 3; k++)                          /* obj_play_anim drops appended clips */
         if (e->gait_clip[k][0] && asb_enemy_clip_index(o, e->gait_clip[k]) < 0) obj_append_anim_clip(o, e->gait_path[k]);
@@ -12961,7 +13011,8 @@ void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, 
          * the class-0 stack without WIGGLE.  buf = the gait pose, the FIRE clips
          * on it with +0xbc (0x8c06dc26..ddbc), and buf over the gait with +0xb0
          * by the same split as class 0 (0x8c06ddea..deda): slots 0/1 keep the
-         * gait, slot 2 makes up for it.  Slots 0..0x22, not 0..14.  They fell
+         * gait, slot 2 makes up for it.  Slots 0..0x22, not 0..14.  (Ramirez'
+         * tick never raises +0xbc, 0x8c06e2f4, and he has no FIRE clips.)  They fell
          * into old_stack below, which turned the pelvis as well.
          * HH_CLASS_STACK_OLD=1 = alt. */
         static int cls = -1;
@@ -18432,7 +18483,7 @@ static void api_173(asb_script_t *s)   /* [173] FUN_8c0240c4  spawn_enemy */
     e->wiggle_clip[0] = 0; e->wiggle_path[0] = 0; e->wiggle_tried = 0;  /* (1119) */
     e->wig_walk = e->wig_run = e->wig_phase = 0.0f;
     e->slope_steep = e->slope_dir = 0.0f;
-    e->gait_tried = 0; e->gait_wr = 0.0f; e->gait_patrol_fr = 0; e->idle_age = 0; e->patrol_turn = 0;   /* (1700) */
+    e->gait_tried = 0; e->gait_wr = 0.0f; e->gait_was = -1; e->gait_phase = 0.85f; e->gait_still = 1000.0f; e->gait_patrol_fr = 0; e->idle_age = 0; e->patrol_turn = 0;   /* (1700) */
     e->flinch_on = e->flinch_up = 0; e->flinch_w = 0.0f; e->flinch_clip[0] = 0;   /* (1122) */
     e->ov_on = 0; e->ov_w = 0.0f; e->ov_clip[0] = 0;                     /* (1123) */
     e->other_w = 0.0f;                                                    /* (1125) */

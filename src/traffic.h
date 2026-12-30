@@ -124,6 +124,7 @@
 
 /* Alles vergessen -- pro Levelskriptwechsel, wie die Fahrzeugtabelle. */
 void traffic_reset(void);
+void traffic_lights_init(void);            /* (2023) FUN_8c0f0f1c */
 
 /* Das Tor `DAT_8c14adc0` aus der Bildschleife, gesetzt von `API[520]`.
  * Anfangswert im ROM-Abbild ist 1, also offen. */

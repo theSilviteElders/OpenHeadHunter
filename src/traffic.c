@@ -947,8 +947,8 @@ static void ring_tick(void)
  * [11]) whose group phase != road+0x32 (byte [13], its green phase) makes a
  * car with 0 < stop < 4000 and stop < gap slow to (stop/4000)*cruise, stop =
  * remaining road length - 300; 1 % of drivers (car+0x10 >= 0.99) run it.
- * The lamp meshes (byte +5 in G_8c2d3030 via FUN_8c0f0ce0/0db0) are not
- * drawn here.  HH_TRAFFIC_LIGHTS=0 = no lights (old). */
+ * The lamp meshes (byte +5 in G_8c2d3030 via FUN_8c0f0ce0/0db0): tl_lamps().
+ * HH_TRAFFIC_LIGHTS=0 = no lights (old). */
 static int traffic_lights_on(void)
 {
     static int on = -1;
@@ -957,8 +957,8 @@ static int traffic_lights_on(void)
 }
 /* (1203) FUN_8c0f0ce0 (on) / FUN_8c0f0db0 (off): byte +5 of every lamp of
  * one colour of one direction in the object register G_8c2d3030 -- the
- * OBJS reader starts every static object at +5 = 1 (0x8c0baecc), so all
- * lamps show until their direction first switches, as on the DC.  The port
+ * OBJS reader starts every static object at +5 = 1 (0x8c0baecc), the start of
+ * the traffic then sets green / red (2023, traffic_lights_init).  The port
  * maps +5 to OBJ_FLAG_VISIBLE.  HH_TRAFFIC_LAMPS=0 = lamps left alone. */
 static void tl_lamps(int g, int dir, int col, int on)
 {
@@ -981,9 +981,22 @@ static void tl_lamps(int g, int dir, int col, int on)
         if (on) o->flags |= OBJ_FLAG_VISIBLE; else o->flags &= ~OBJ_FLAG_VISIBLE;
     }
 }
+/* (2023) FUN_8c0f0f1c, called by the start of the traffic (0x8c03a38a, before
+ * anything can end it): in every group direction 0 gets green, all others red,
+ * the rest is dark.  Without it every lamp of a direction burnt until that
+ * direction switched for the first time.  HH_TRAFFIC_LAMP_INIT=0 = alt. */
+static int s_tl_init;
+void traffic_lights_init(void) { s_tl_init = 1; }
 static void traffic_lights_tick(float dt)
 {
     if (!traffic_lights_on()) return;
+    if (s_tl_init) {
+        const char *v = getenv("HH_TRAFFIC_LAMP_INIT");
+        s_tl_init = 0;
+        if (!(v && v[0] == '0'))
+            for (int g = 0; g < 3; g++)
+                for (int d = 0; d < g + 2; d++) { tl_lamps(g, d, 0, d != 0); tl_lamps(g, d, 1, 0); tl_lamps(g, d, 2, d == 0); }
+    }
     for (int g = 0; g < 3; g++) {
         s_tl_timer[g] -= dt;
         if (s_tl_timer[g] > 0.0f) continue;

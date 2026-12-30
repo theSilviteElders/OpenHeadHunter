@@ -542,3 +542,9 @@ Stadt (54): X schaltet die Kamera weiter, Start in der mittleren Stufe, dann wei
 ## Motorrad an Säulen, Wänden und Autos (todo (2021)) -- vom Nutzer bestätigt (2026-12-30)
 
 Stadt (54), Parkplatzausfahrt: seitlich an der gelben Säule vorbeirutschen wie in Flycast. Danach Autos und Hausecken aus schrägen Richtungen anfahren.
+
+## Gegnergang, Schmerzlaute, Ampeln (todo (2022)/(2023)) -- offen
+
+- HQ E2 (27): Gegner losgehen, rennen und nach einem Treffer weiterlaufen lassen. Die Beine sollen beim Wechsel nicht mehr springen.
+- Greywolf (16): Treffer geben jetzt Schmerzlaute, etwa jeder zweite, höchstens einer je Sekunde. Zielt er sauber mit ruhigem Becken?
+- Stadt (54): gleich nach dem Start an einer Ampel stehen; je Richtung brennt nur eine Lampe.

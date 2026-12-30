@@ -82356,3 +82356,27 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 **Gemessen** (Index 16, Greywolf, 12 s, volles Zielen, Gier < 5° neben Jack): Lauf neben Jack im Stand 2,8° ± 2,8 (alt 2,3° ± 3,2), im Gehen ± 0,1 (alt ± 1,7, nur 7 und 8 Bilder). Teil 2 weicht in einzelnen Bildern bis 33° vom Zielclip ab, das ist der Ausgleich für das Becken. Die Wirkung ist klein. Ramirez nicht gemessen (kein Ziel ohne Spieler). Regression 11/15/27: err=0.
 
 **Offen:** Überlagerungsclip `+0x13c` der Klassen 3 und 4 am Bildschirm nicht verglichen.
+
+## (2023) Durchsicht der 422 Funktionen mit umgesetztem Rufer: Gangphase, Treffer je Klasse, Ampeln (`HH_GAIT_PHASE_OLD`, `HH_HIT_CLASS_OLD`, `HH_TRAFFIC_LAMP_INIT`)
+
+Auswertung in `docs/funktionen_zuordnung.md`. 59 sind Kopien umgesetzter Funktionen, der Rest ist nach Beschreibung und Rufer sortiert, rund 65 davon neu im ROM gelesen. Vier Lücken:
+
+**1. Eine Gangphase für alle Gänge** (FUN_8c0fb6f0):
+- **ROM:** Gehen, Gehen mit Waffe und Laufen teilen `ai+0x30`; ein Wechsel macht an derselben Stelle weiter. Im Stand (`+0x9c` = 0, `+0xa0` = 0, |`+0x98`| < 0,2) steht sie auf 0,85 (0x8c0fbd00..bd42).
+- **Port vorher:** Jeder neue Gangclip begann bei 0, die Beine sprangen.
+- **Gebaut:** in `asb_enemy_gait_tick()`; ab 13 Takten ohne Gang beginnt er bei 0,85. `HH_GAIT_PHASE_OLD=1` = alt, `HH_GAIT_PHASE_TRACE=1`.
+- **Gemessen** (Index 27, 10 s mit Treffern): 96 Übergänge, alt alle bei 0,02 bis 0,04, neu bei der letzten Phase oder 0,85. Wächter (`HH_ENEMY_WATCH`, 12 s): keine Meldung, alt wie neu.
+- **Nicht gebaut:** Rückwärts beginnt der Gang bei 0,25 (0x8c0fbd60).
+
+**2./3. Treffer je Klasse** (FUN_8c0fdf52):
+- **ROM:** Klasse 0 spiegelt die Gangphase (`+0x30` = 1 − `+0x30`, 0x8c0fe0b8..c8). Der Schmerzlaut hängt nur an der Klasse 0..2, Schalter 0x84/255, der Münze und der 30-Takte-Sperre. Die Takte der Klassen 1..6 löschen `+0x2c8`/`+0x2d4` jeden Takt: kein Zucken.
+- **Port vorher:** Ohne SHOT-Clip brach er vor dem Laut ab, Greywolf war stumm.
+- **Gemessen** (Index 16, `HH_FUZZ_HITS=20:e`, 8 s): 68 Treffer, 20 Laute, alt 0. Index 27: 45 Treffer, 14 Laute, 11 Spiegelungen.
+- `HH_HIT_CLASS_OLD=1` = alt.
+
+**4. Ampeln** (FUN_8c0f0f1c, gerufen aus FUN_8c03a368 bei 0x8c03a38a, also aus `API[103]`):
+- **ROM:** Richtung 0 jeder Gruppe grün, alle anderen rot, sonst dunkel.
+- **Berichtigung zu (1203):** „Anfangs leuchten alle Lampen“ stimmt nur ohne Verkehr. Der Port ließ in jeder Richtung alle drei Lampen brennen, bis sie zum ersten Mal schaltete.
+- **Gebaut:** `traffic_lights_init()`, `HH_TRAFFIC_LAMP_INIT=0` = alt. Gemessen (Index 54): die Lampen schalten vor dem ersten Phasenwechsel; am Bildschirm nicht verglichen.
+
+Regression 11/15/27: err=0.

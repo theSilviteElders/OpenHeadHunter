@@ -82469,3 +82469,9 @@ Regression 11/15/27: err=0.
 - **Bank:** alt schwarze Fläche mit Lichtpunkten; neu Rechnerschrank mit Glas und Rahmen. **Musikladen:** Tastatur mit Tasten statt schwarzer Platte.
 - Ohne sichtbaren Unterschied in meinem Bildausschnitt: Labor-Korridor, Funkwand des Schiffs, Laborkeller (zu dunkel), Labor-Aufzug (Kamera stand falsch).
 - Nicht angesehen: Strandwasser (BEACHAREA), Hafen bei Nacht, HQ_3-Fenster, Automat im Tankstellenladen.
+
+## (2030) Gegner: Drehschritt lag über Sturz und Stolpern (`HH_ENEMY_TURN_OVER_BODY_OLD`)
+
+- Gegenstück zu (2028). **ROM:** Drehschritt mit `+0x98` bei 0x8c067000, Körperclip mit `+0x108` danach bei 0x8c0670ca (Klasse 1 ebenso, 0x8c06ad24 und 0x8c06adee).
+- **Port vorher:** Der Drehschritt überblendete auch fallende und stolpernde Gegner mit der Standhaltung. **Gebaut:** Gewicht mal (1 − Körpergewicht).
+- **Gemessen** (Index 27, `HH_FUZZ_HITS=20:e`, 14 s, `HH_ENEMY_TURN_BODY_TRACE=1`): 23 Bilder mit beiden Schichten, bei Sturz (FALL1, FALLBACK2B) und Stolpern. Index 16: keine. Am Bildschirm nicht verglichen.

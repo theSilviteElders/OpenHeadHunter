@@ -12168,7 +12168,17 @@ static int asb_enemy_turn_pose(const GameObject *obj, int slot, const AsbEnemySp
     }
     float a = 1.0f - fabsf(e->turn_t);
     *w = 1.0f - a * a * a;
-    return 1;
+    /* (2030) the twin of (2028): the body clip is pushed after the turning
+     * step, with +0x108, so a man who turns while he staggers does not fade
+     * into STAND.  HH_ENEMY_TURN_OVER_BODY_OLD=1 = alt. */
+    static int old = -1, tr = -1;
+    if (old < 0) { const char *v = getenv("HH_ENEMY_TURN_OVER_BODY_OLD"); old = v && v[0] == '1'; }
+    if (tr < 0) tr = getenv("HH_ENEMY_TURN_BODY_TRACE") ? 1 : 0;
+    if (tr && slot == 0 && e->other_w > 0.0f)
+        fprintf(stderr, "[drehkoerper] Bild %u %s: Drehschritt %.2f, Koerperclip %.2f\n", (unsigned)kmyGetFrameCount(),
+                obj->anim && obj->anim_clip >= 0 && obj->anim_clip < obj->anim->clip_count ? obj->anim->clips[obj->anim_clip].name : "-", *w, e->other_w);
+    if (!old) *w *= 1.0f - e->other_w;
+    return *w > 0.0f;
 }
 
 /* (1122)/(1123) the flinch and the overlay on the weapon buffer */

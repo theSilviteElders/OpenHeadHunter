@@ -82618,5 +82618,5 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **ROM:** FUN_8c08d180 holt die Höhe über FUN_8c09aeb2 (0x8c08d1a4), also das Becken, wie die Zonen in (1411). Schwelle F2 = −265, Füße −345, Becken −248.
 - **Gebaut:** `map_hud_floor_tick()` bekommt dieselbe Stelle wie die Zonen.
 - **Gemessen** (Disc 2, 74): F2 wie im Video. In 14, 15, 17, 18, 21, 22, 23, 28 am Startplatz dieselbe Karte wie vorher; auf Treppen wechselt sie jetzt rund 97 Einheiten früher.
-- **Offen, dieselbe Stelle:** Im Original hat das Meer unter dem Horizont einen schmalen blauen Streifen, im Port nicht. Nicht untersucht.
+- **Offen, dieselbe Stelle (Disc 2, 74, Startkamera, 640x480):** Im Original endet das Meer bei Bildzeile 222 mit einem 3 Zeilen hohen blauen Streifen, darüber ist es bis zum Bergfuß (Zeile 198) schwarz. Im Port reicht das Meer bis Zeile 198, ohne Streifen. Die Farbe des Meeres stimmt (Nebelfarbe 10,10,20). Die Fernebene (20000) ist umgesetzt; Ursache offen.
 - Regression 11/15/27: err=0.

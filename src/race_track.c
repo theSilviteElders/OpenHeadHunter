@@ -1,6 +1,7 @@
 /* race_track.c -- checkpoints, start and finish of the bike licences (694).
  * The ROM sources are listed in race_track.h. */
 #include "race_track.h"
+#include "race_gate.h"
 #include "bike.h"
 #include "object.h"
 #include "asb_level.h"
@@ -60,6 +61,7 @@ static struct {
     HudSprite sp_on, sp_off;
     int sp_state;                        /* 0 not loaded, 1 loaded, -1 failed */
     GameObject *arrow;                   /* (1318) DAT_8c151b84 */
+    int settle;                          /* (2039) frames until the markers are static again */
 } g = { -1, {0}, NULL, NULL, {0}, 0, 0, 0, {0}, 0, 0, {0}, {0}, 0, NULL };
 
 __attribute__((weak)) const char *asb_named_res_model_path(int handle) { (void)handle; return NULL; }
@@ -123,6 +125,14 @@ static float ground_under(const float p[3])
     return y;
 }
 
+static void settle_markers(void)
+{
+    if (g.settle <= 0 || --g.settle) return;
+    for (int i = 0; i < RACE_TRACK_MAX_CP; i++) if (g.marker[i]) g.marker[i]->flags |= OBJ_FLAG_STATIC;
+    if (g.start)  g.start->flags  |= OBJ_FLAG_STATIC;
+    if (g.finish) g.finish->flags |= OBJ_FLAG_STATIC;
+}
+
 static void place(GameObject *o, const float p[3], float heading)
 {
     float y = ground_under(p);
@@ -134,6 +144,10 @@ static void place(GameObject *o, const float p[3], float heading)
     obj_set_pos(o, p[0], y, p[2]);
     obj_set_rot(o, 0.0f, heading, 0.0f);
     set_visible(o, 1);
+    /* (2039) a static object keeps the nodes it was created with -- at the
+     * origin: neither the start grid nor a checkpoint was ever seen.  Two
+     * ticks as a moving one put them here (settle_markers). */
+    if (!race_start_old()) { o->flags &= ~OBJ_FLAG_STATIC; g.settle = 3; }
 }
 
 int race_track_setup(int race)
@@ -400,6 +414,7 @@ void race_track_set_arrow(int type)
 
 void race_track_arrow_tick(const float eye[3], const float fwd[3], const float up[3], int running)
 {
+    settle_markers();
     if (!g.arrow) return;
     const RaceTrackDef *d = race_track_def(g.race);
     if (!running || !d || g.finish_ms) { set_visible(g.arrow, 0); return; }
@@ -420,7 +435,10 @@ void race_track_arrow_tick(const float eye[3], const float fwd[3], const float u
     }
     float dx = t[0] - P[0], dz = t[2] - P[2];
     if (dx * dx + dz * dz < 1e-6f) return;
-    obj_set_pos(g.arrow, P[0], P[1], P[2]);
+    /* (2039) the nodes of this picture are built already: with obj_set_pos the
+     * arrow trailed the camera and climbed out of the picture with the speed */
+    if (race_start_old()) obj_set_pos(g.arrow, P[0], P[1], P[2]);
+    else                  obj_move_late(g.arrow, P[0], P[1], P[2]);
     obj_set_rot(g.arrow, 1.5707964f, obj_yaw_for_direction(dx, dz), 0.0f);
     set_visible(g.arrow, 1);
     static int tr = -1, n = 0;

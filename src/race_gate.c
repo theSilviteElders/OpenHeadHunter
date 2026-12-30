@@ -298,6 +298,15 @@ static int race_clock_ms(void)      /* FUN_8c0b1014 */
 }
 
 int race_clock_running(void) { return g_rc_running; }   /* (1318) tracker state 3 */
+/* (2039) the grid hold 0x8c2e1724 (vehicle record +0x1b8): 1 from the placing
+ * (0x8c0b0f10) to the start (0x8c0afb5e).  HH_RACE_START_OLD=1 = alt. */
+int race_start_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_RACE_START_OLD"); v = (e && e[0] == '1'); }
+    return v;
+}
+int race_clock_held(void) { return !race_start_old() && g_rc_start_ms >= 0 && !g_rc_running; }
 
 void race_clock_reset(void)
 {

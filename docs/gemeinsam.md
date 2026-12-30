@@ -581,3 +581,7 @@ Beim Spielen darauf achten: Schiffsbrücke (Disc 2), Zweibergs Kamin, Rechnersch
 ## Lebensbalken der Bosse (todo (2037)) -- offen
 
 Bei Greywolf (Index 16) oder Adam: Der Balken oben verläuft von Rot nach Orange wie Jacks eigener.
+
+## Motorradrennen der Lizenztests (todo (2039)) -- offen
+
+`./headhunter --ahf-index 45`: grünes Startgitter um das Motorrad, während des Countdowns kein Losfahren, rote Gitter an den Kontrollpunkten, der Pfeil bleibt auch bei hohem Tempo an seinem Platz.

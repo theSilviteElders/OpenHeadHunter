@@ -1,6 +1,7 @@
 /* (908) Laengsdynamik des Motorrads -- siehe bike_drive.h fuer die ROM-Grundlage. */
 #include "skillpoint_hud.h"
 #include "bike.h"
+#include "race_gate.h"
 #include "bike_drive.h"
 #include "bike_drive_math.h"
 #include "video_mode.h"
@@ -296,6 +297,7 @@ static void tick(BikeDrive *d, float ax0, float ax1, float ax2, float axs)
     v += (drive * carry - air - grade) / T_MASS * bike_dt();   /* 0x8c0f7a6c */
     if (v > T_VMAX) v = T_VMAX;
     if (v < 0.0f && d->creep == 0.0f) v = 0.0f;
+    if (race_clock_held()) v = 0.0f;                           /* (2039) 0x8c0f7ace: satz+0x1b8 */
     d->v = v;
 }
 

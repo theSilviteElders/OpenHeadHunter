@@ -4608,7 +4608,7 @@ static void level_scene_render(void)
     camera_view_axis_set(g_cam.pos, g_cam.target);             /* (1311) */
     camera_view_up_set(g_cam.up);                              /* (1318) */
     {   float fw[3], ey[3], up[3];                             /* (1318) FUN_8c0b02bc */
-        if (camera_view_axis(fw) && camera_view_eye_up(ey, up)) race_track_arrow_tick(ey, fw, up, race_clock_running()); }
+        if (camera_view_axis(fw) && camera_view_eye_up(ey, up)) race_track_arrow_tick(ey, fw, up, race_clock_running() || race_clock_held()); }
 
     /* Update OpenAL listener — follows the camera by default, or a
      * script-driven override (API[381]-[384]: player / fixed pos / object). */

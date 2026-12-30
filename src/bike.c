@@ -511,7 +511,9 @@ static void bike_vertical(GameObject *player, float dt)
                 if (g_wh[w].air == air_was[w]) { if (!win[w]) cnt[w] = 0; }
                 else { win[w] = 20; cnt[w]++; }
             }
-            if (g_drv.v > 4.0f) cnt[0] = cnt[1] = g_rs_cnt[0] = g_rs_cnt[1] = 0;   /* 0x8c0f62c8 */
+            /* PORT RULE (2039): on the grid with the throttle open the port's front
+             * wheel flutters at speed 0; no rescue while the start hold stands */
+            if (g_drv.v > 4.0f || race_clock_held()) cnt[0] = cnt[1] = g_rs_cnt[0] = g_rs_cnt[1] = 0;   /* 0x8c0f62c8 */
             const char *why = no_ground ? "no ground under a wheel" : cnt[0] > 9 ? "front wheel jitter"
                             : cnt[1] > 9 ? "rear wheel jitter" : g_rs_cnt[0] > 59 ? "front contact flicker"
                             : g_rs_cnt[1] > 59 ? "rear contact flicker" : (tick == force ? "forced (HH_BIKE_RESCUE_AT)" : NULL);

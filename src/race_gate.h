@@ -228,6 +228,8 @@ void race_gate_selftest(void);
 void race_clock_arm(void);              /* API[490]: start in 5 s */
 void race_clock_tick(int steps);        /* per logic tick(s) */
 int  race_clock_running(void);           /* (1318) the race runs (tracker state 3) */
+int  race_clock_held(void);              /* (2039) on the grid, before the start */
+int  race_start_old(void);
 void race_clock_reset(void);            /* level teardown (API[492] too) */
 
 #endif /* HH_RACE_GATE_H */

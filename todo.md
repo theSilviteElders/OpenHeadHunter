@@ -82542,3 +82542,14 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - Regression 11/15/27: err=0.
 - **Offen:** SXX_LAB_SEWER, Jack im Stand mit der Wand im Rücken: Das Auge steht im Original etwa 191 über den Füßen, im Port 200 (Tunnelende bei Bildhöhe 82 statt 52). Die ROM-Abfolge in FUN_8c033d9c ergibt nach dieser Lesart 200. Ursache unbekannt.
 - **Geprüft im Labortunnel (Disc 2, Index 68, `HH_CONDFLAG=189:6`):** Jacks Kampfanzug mit Weste und Holster sieht aus wie im Original.
+
+## (2039) Motorradrennen: Startgitter, Kontrollpunkte, Pfeil und Startsperre (`HH_RACE_START_OLD`)
+
+- **Gefunden** im Spielvideo (Lizenz C-1, 1935 s). Vier Abweichungen:
+  1. **Das grüne Startgitter und die roten Gitter der Kontrollpunkte fehlten ganz.** Die Marken entstehen bei (0, 0, 0) als feste Objekte und werden danach platziert; die Knoten fester Objekte rechnet der Port nicht neu. Jetzt laufen sie nach dem Platzieren zwei Takte als bewegliche Objekte (`settle_markers()`).
+  2. **Man konnte während des Countdowns losfahren.** ROM: FUN_8c0b0d28 setzt `0x8c2e1724` = 1 (0x8c0b0f10), der Start setzt 0 (0x8c0afb5e); der Fahrschritt schreibt solange Tempo 0 (0x8c0f7ace..d8). Gebaut als `race_clock_held()`.
+  3. **Der rote Pfeil** erschien erst mit dem Start. ROM zeichnet ihn auch in Zustand 1, also ab dem Aufstellen.
+  4. **Der Pfeil rutschte mit dem Tempo nach oben** aus dem Bild: Er hing ein Bild hinter der Kamera. Jetzt `obj_move_late()`.
+- **Portregel:** Während der Sperre löst das wippende Vorderrad keine Rettung (1805) aus, sonst landete das Motorrad 4500 Einheiten weiter hinten.
+- **Gemessen** (Index 45, 50 Hz, Vollgas ab dem Countdown), Tempo in den Sekunden 2 bis 6 nach dem Start: Original 150, 167, 182, 205, 217; Port 145, 164, 181, 206, 217. Bildfolge gleich.
+- Regression 11/15/27: err=0.

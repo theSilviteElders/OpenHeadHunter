@@ -524,3 +524,7 @@ Gegen Flycast anhören: Jacks Kommentare (Sicherungskasten, verschlossene Türen
 ## „Die dritte war da, aber unsichtbar“ (Kanalisation, 2026-12-29) -- behoben in (2012), vom Nutzer bestätigt
 
 Gemeint war die dritte Wache, nicht die Mine. Ursache und Messung in `todo.md` (2012). Bestätigt: Nachrückende Wache sichtbar, alle Getöteten verschwinden, auch durch die Mine.
+
+## Kamera beim Laufen zu Fuß (todo (2015)) -- offen
+
+Die Kamera bleibt beim Laufen näher an Jack als bisher (rund 10 %). In einem langen Gang geradeaus laufen, stehen bleiben, um Ecken biegen und mit Flycast vergleichen.

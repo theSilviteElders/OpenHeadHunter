@@ -7,6 +7,7 @@
 #include <math.h>
 #include "kamui2.h"   /* kmyGetFrameCount for HH_CAM_QSTATS */
 #include "camera_script.h"
+#include "video_mode.h"
 #include "bike.h"
 #include "hero_body.h"
 #include "object.h"
@@ -188,8 +189,21 @@ int asb_camera_tree_present(void);
  * port used to stop at E: no query, the anchor b away even through a
  * wall (S05_LAB, camera button at a wall: the eye outside the room).
  * HH_RECENTER_CAM=0 = alt. */
+static int cam_smooth_old(void)   /* (2015) */
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_CAM_SMOOTH_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+
 void camera_script_init_behind(float angle_rad, const float hero_pos[3], float hero_yaw)
 {
+    /* (2015) placed somewhere else (level start, Continue): no step, no lead.
+     * More than 30 units is no picture's walk (the run is 21.5 a tick at 50 Hz). */
+    if (g_hero_prev_valid && !cam_smooth_old()) {
+        float jx = hero_pos[0] - g_hero_prev[0], jz = hero_pos[2] - g_hero_prev[2];
+        if (jx * jx + jz * jz > 30.0f * 30.0f) memcpy(g_hero_prev, hero_pos, sizeof g_hero_prev);
+    }
     float y = hero_yaw + angle_rad;
     float off = g_look_h;
     float E[3] = { hero_pos[0] + sinf(y) * g_band[1], hero_pos[1] + off, hero_pos[2] + cosf(y) * g_band[1] };
@@ -328,6 +342,7 @@ static void band_collide(CsCamera *k, const float L[3], const float old_anchor[3
     g_anchor[0] = C[0]; g_anchor[1] = C[1] - lift; g_anchor[2] = C[2];
 }
 
+static float g_cam_dt30;
 static void band_step(CsCamera *k, const float hero_pos[3])
 {
     float L[3] = { hero_pos[0], hero_pos[1], hero_pos[2] };
@@ -337,9 +352,13 @@ static void band_step(CsCamera *k, const float hero_pos[3])
      * difference has to reject a jump: more than 100 units (the run is
      * ~14 per frame) is a spawn or a script, not a step */
     if (g_hero_prev_valid) {
-        float jx = hero_pos[0] - g_hero_prev[0], jz = hero_pos[2] - g_hero_prev[2];
-        if (jx * jx + jz * jz < 100.0f * 100.0f)
-            for (int i = 0; i < 3; i += 2) L[i] += 2.0f * (hero_pos[i] - g_hero_prev[i]);
+        /* (2015) 0x8c033e28: twice the step of a GAME tick (25 or 30 a second);
+         * two pictures' worth put the lead closer the more pictures were drawn,
+         * and the camera hung further back.  The jump test goes by the tick too. */
+        float t = cam_smooth_old() ? 1.0f : g_cam_dt30 * (float)video_tick_rate() / 30.0f;
+        if (t < 0.01f) t = 0.01f;
+        float jx = (hero_pos[0] - g_hero_prev[0]) / t, jz = (hero_pos[2] - g_hero_prev[2]) / t;
+        if (jx * jx + jz * jz < 100.0f * 100.0f) { L[0] += 2.0f * jx; L[2] += 2.0f * jz; }
     }
     memcpy(g_hero_prev, hero_pos, sizeof(g_hero_prev)); g_hero_prev_valid = 1;
     /* (710) the hero controller's FUN_8c0345c4(0) -- FUN_8c0339e4 at
@@ -683,6 +702,15 @@ static float wrap_pi(float a)
 static void approach(float *cur, float *lim, float goal, float rate, float smooth, float G, int angle)
 {
     float k = smooth * G; if (k > 1.0f) k = 1.0f;
+    /* (2015) 0x8c0a77de multiplies by G once a GAME tick (25 or 30 a second).
+     * Taken per picture the same factor trails further behind a moving goal,
+     * the more pictures the more: v (1-k)/k.  As (1986): k1 = the tick's
+     * factor, t / (t + (1-k1)/k1) for t ticks.  HH_CAM_SMOOTH_OLD=1 = alt. */
+    if (!cam_smooth_old() && G > 0.0f) {
+        float hz = (float)video_tick_rate(), k1 = smooth * 30.0f / hz, t = G * hz / 30.0f;
+        k = k1 >= 1.0f ? 1.0f : k1 <= 0.0f ? 0.0f : t / (t + (1.0f - k1) / k1);
+        if (k > 1.0f) k = 1.0f;
+    }
     float d = goal - *lim;
     if (angle) d = wrap_pi(d);
     /* (788) the step against the remaining distance, not a sign test after
@@ -1477,7 +1505,7 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (trace < 0) trace = getenv("HH_CAMSCRIPT_TRACE") ? 1 : 0;
     static int every = -1; if (every < 0) { const char *e = getenv("HH_CAMSCRIPT_EVERY"); every = e ? atoi(e) : 60; if (every < 1) every = 1; }
     if (trace && (++n % every) == 0)
-        fprintf(stderr, "[camscript] slot %d eye (%.0f, %.0f, %.0f) rot (%.2f, %.2f) goal_rot (%.2f, %.2f) lim_rot (%.2f, %.2f) hero (%.0f, %.0f, %.0f) locks %d/%d scale %.2f/%.2f\n",
+        fprintf(stderr, "[camscript] slot %d eye (%.1f, %.1f, %.1f) rot (%.4f, %.4f) goal_rot (%.2f, %.2f) lim_rot (%.2f, %.2f) hero (%.0f, %.0f, %.0f) locks %d/%d scale %.2f/%.2f\n",
                 slot, k->eye[0], k->eye[1], k->eye[2], k->rot[0], k->rot[1], k->goal_rot[0], k->goal_rot[1], k->lim_rot[0], k->lim_rot[1],
                 hero_pos[0], hero_pos[1], hero_pos[2], k->lock_pitch, k->lock_yaw, k->scale[0], k->scale[1]);
     return 1;

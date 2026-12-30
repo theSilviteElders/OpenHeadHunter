@@ -82255,3 +82255,13 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Port:** begann `THROW_LONG` bei Bild 0, der Loslasszähler lief weiter.
 - **Gebaut:** `hero_grenade.c` setzt den Clip auf den Zählerstand, ohne Überblendung. `HH_THROW_LONG_OLD=1` = alt.
 - **Gemessen** (27, `HH_KEYS=600:E:80`): Zähler 22 bei 50 Hz, Clip dabei alt Bild 14,2, neu 22,2; bei 60 Hz 26 und 26,0. Köder ebenso. Kurzer Wurf 17 und 17,5, unverändert.
+
+## (2015) Kamera zu Fuß hing je nach Bildrate weiter zurück als im Original
+
+- **Anlass:** offener Punkt aus (1986). Die Verfolgerkamera dort ist zu Fuß nur Reserve; es führt die Bandkamera (Platz 8, `FUN_8c033d9c`).
+- **ROM:** Die Glättung `FUN_8c0a77c0` rechnet Faktor · G einmal je **Spieltakt** (0x8c0a77de). Der Zielpunkt liegt zwei **Taktschritte** vor Jack (0x8c033e14..0x8c033e28).
+- **Port:** beides je Anzeigebild. Je mehr Bilder, desto weiter hing die Kamera zurück.
+- **Gebaut** (`camera_script.c`): Glättungsfaktor wie in (1986) aus dem Taktfaktor, Vorausschau und Sprunggrenze je Takt; Hinstellen an einen anderen Ort ergibt keine Vorausschau. Gilt für alle Skriptkameras. `HH_CAM_SMOOTH_OLD=1` = alt.
+- **Gemessen** (20, 50 Hz, Lauf geradeaus, Abstand Auge–Jack waagrecht; Sonde `.claude/work/nachlauf.sh`): bei 25 Bildern/s (ein Bild je Takt wie im Original) 345. Alt bei 60: 384, bei 150: 400; neu bei 60 und 150: 345. Ruck zwischen Folgebildern praktisch gleich.
+- **Nicht gemessen:** kein Vergleich mit laufendem Flycast.
+- **Regression** mit Zufallstasten bei 60 Bildern/s: 11, 12, 15, 22, 27, 54, Disc 2 59 und 63 ohne Absturz. Kamerasprünge in engen Gängen (15, 27) alt 80, neu 73 in je vier Läufen, also schon vorher da.

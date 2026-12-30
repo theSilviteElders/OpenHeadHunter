@@ -82274,3 +82274,12 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Gebaut:** `hero_walk_preview()` rechnet das Ergebnis der kommenden Kollision ohne Nebenwirkung aus und gibt es der Skriptkamera. `HH_CAM_UNSWEPT=1` = alt.
 - **Gemessen** (15 und 27, Zufallstasten, 60 Bilder/s, je zwei Saaten): Hin-und-her-Bilder 91/100/171/267 → 0; Kamerasprünge über 80 Einheiten 73 → 14. Der Rest gehört zu Kameraschwenks in engen Gängen.
 - **Regression:** 11, 12, 20, 22, 26, 54, Disc 2 59 und 63 ohne Absturz; Abstand beim Laufen (2015) unverändert 345.
+
+## (2017) Kameraschwenk an der Wand: Blickrichtung pendelte zwischen zwei Lösungen
+
+- **Gefunden** beim Nachgehen der restlichen Kamerasprünge aus (2016), Kameraknopf mit Jack dicht an der Wand (27).
+- **ROM** (`FUN_8c0348a0`): Während des Schwenks läuft die Zielkamera mit Rate 100000 und Glättung 1 (0x8c03498c..0x8c0349a0). Sie steht sofort am Ziel und blickt von dort.
+- **Port:** glättete sie normal weiter und überschrieb sie mit der Schwenklage; das nächste Bild rechnete die Blickrichtung von der falschen Stelle.
+- **Gebaut:** Zielkamera während des Schwenks direkt am Ziel. `HH_SWING_TARGET_OLD=1` = alt.
+- **Gemessen** (15 und 27, je zwei Saaten, 60 Bilder/s): Pendelbilder 15 → 4, Sprünge 14 → 6. Der Rest ist nicht einzeln untersucht.
+- **Regression** mit Zufallstasten: 11, 12, 20, 22, 54, Disc 2 59 und 63 ohne Absturz.

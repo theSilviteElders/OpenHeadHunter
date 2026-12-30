@@ -1457,11 +1457,21 @@ int camera_script_frame(float dt, const float hero_pos[3],
     if (k->flags & 0x200) mode12_step(k, hero_pos);
     if (k->flags & 0x100) mode11_step(k, hero_pos);
     if (k->flags & 0x080) mode10_step(k, hero_pos);
-    if (!(k->flags & 0x4))
+    /* (2017) 0x8c03498c..0x8c0349a0: under a swing the target camera steps with
+     * the rates 100000 / 1.0, so it stands ON its goal and looks from there.
+     * With its usual rates, and the swing's own eye written over it below, the
+     * look yaw flipped between two answers every picture near a wall.
+     * HH_SWING_TARGET_OLD=1 = alt. */
+    static int sto = -1;
+    if (sto < 0) { const char *e = getenv("HH_SWING_TARGET_OLD"); sto = e && e[0] == '1'; }
+    const int snap = !sto && s_sw_on && slot == s_sw_slot;
+    if (snap && !(k->flags & 0x4)) { memcpy(k->eye, k->goal, sizeof(k->eye)); memcpy(k->lim, k->goal, sizeof(k->lim)); }
+    else if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->eye[i], &k->lim[i], k->goal[i], g_rate_pos, g_smooth_pos, G, 0);
     if (k->flags & 0x1) look_at(k, hero_pos);
     if (g_aim_on) { k->goal_rot[0] = g_aim[0]; k->goal_rot[1] = g_aim[1]; }
-    if (!(k->flags & 0x4))
+    if (snap && !(k->flags & 0x4)) { memcpy(k->rot, k->goal_rot, sizeof(k->rot)); memcpy(k->lim_rot, k->goal_rot, sizeof(k->lim_rot)); }
+    else if (!(k->flags & 0x4))
         for (int i = 0; i < 3; i++) approach(&k->rot[i], &k->lim_rot[i], k->goal_rot[i], g_rate_rot, g_smooth_rot, G, 1);
     static int camcol = -1;                    /* HH_CAMCOL=0: the common pass off, for a look at what a camera was placed to see */
     if (camcol < 0) { const char *e = getenv("HH_CAMCOL"); camcol = (e && e[0] == '0') ? 0 : 1; }

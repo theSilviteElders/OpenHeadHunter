@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1533 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1534 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -322,9 +322,9 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1533 Variablen.
 | `HH_CAM8` | `src/camera_script.c:1331` | (710) on by default -- 65 of the 107 scene-registry spawns arrive on slot 8, it is the DC's on-foot follow camera; HH_CAM8=0 opts out |
 | `HH_CAMBTN_SHOT` | `src/game_main.c:3736`, `src/game_main.c:3738` | HH_CAMBTN_SHOT=<datei>: ein Bild 30 Deckungstakte nach dem Druck |
 | `HH_CAMBTN_TEST` | `src/game_main.c:3727` | (1411) Pad X = DC-Taste X (711): frei, seit Pad X mit Held keine Marker mehr schaltet int now = g_input.keys[SDL_SCANCODE_V] \|\| (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_LEFTSTICK)) \|\| (g_input.gp_buttons… |
-| `HH_CAMCOL` | `src/camera_script.c:1467` | HH_FLOOR_PROBE="<x>:<z>": every _col polygon a vertical through that XZ crosses (+5000..-5000), once, at frame 300 { static int fr3 = 0, done = 0; const char *e = getenv("HH_FLOOR_PROBE"); float px, pz; if (e && !done… |
-| `HH_CAMCOL_DC` | `src/camera_script.c:1477` | (1139) FUN_8c037xxx 0x8c0371f6..0x8c03733c: `tst #128` / `bf` -- the mode-1 query from the hero (0x8c2e1a70) + 100 to the eye runs only WITH flag 0x80 (type 10, the race camera); without it, flag 0x800 (type 14) runs … |
-| `HH_CAMSCRIPT_EVERY` | `src/camera_script.c:1506`, `src/game_main.c:4582` | (1901) every hit counts, as in the ROM (0x8c0372ae..0x8c0372ee); the old exemption of the first 5 % came from the gate cameras of (708), which no longer pass here -- 0 of 3900 aim-camera queries met it. if (cs_cam_q(a… |
+| `HH_CAMCOL` | `src/camera_script.c:1477` | (2017) 0x8c03498c..0x8c0349a0: under a swing the target camera steps with the rates 100000 / 1.0, so it stands ON its goal and looks from there. With its usual rates, and the swing's own eye written over it below, the… |
+| `HH_CAMCOL_DC` | `src/camera_script.c:1487` | (1139) FUN_8c037xxx 0x8c0371f6..0x8c03733c: `tst #128` / `bf` -- the mode-1 query from the hero (0x8c2e1a70) + 100 to the eye runs only WITH flag 0x80 (type 10, the race camera); without it, flag 0x800 (type 14) runs … |
+| `HH_CAMSCRIPT_EVERY` | `src/camera_script.c:1516`, `src/game_main.c:4582` | (1901) every hit counts, as in the ROM (0x8c0372ae..0x8c0372ee); the old exemption of the first 5 % came from the gate cameras of (708), which no longer pass here -- 0 of 3900 aim-camera queries met it. if (cs_cam_q(a… |
 | `HH_CAMSCRIPT_FORCE` | `src/camera_script.c:1383` | HH_CAMSCRIPT_FORCE="<frame>:<slot>" -- select a CAMS slot from the outside, for a look at a camera no zone of the test run reaches |
 | `HH_CAMSCRIPT_LIST` | `src/camera_script.c:461` | f11..f18, f23, f24 and f29 are INTEGERS on disk (the loader does `lds fpul; float` on them, or passes them as r5/r6); agd_loader.c stores every field as a float, so take the bit patterns back k->lock_pitch = as_int(c-… |
 | `HH_CAMSCRIPT_TRACE` | `src/asb_api.c:2290`, `src/asb_api.c:8695`, `src/camera_script.c:167` … | (710) FUN_8c09568c's tail: after the hero (mode 5) or the bike (mode 6) is placed on the arrival transform, FUN_8c0339e4(slot 8, 0) puts the mode-13 camera's anchor straight behind him, then FUN_8c037520 selects the r… |
@@ -1367,6 +1367,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1533 Variablen.
 | `HH_SURF_MODE_TRACE` | `src/object.c:1465` | ADDI forces the translucent path even for an opaque texture -- FUN_8c0c3fa4's `tst #16,r0 ; bf` at 0x8c0c4532; see the full three-term condition in aob_loader.c's aob_render_with_matrix(). if (model->surf_additive[si]… |
 | `HH_SV_BOX_PROBE` | `src/shadow_volume.c:357`, `src/shadow_volume.c:380` | Kamera-y in Weltkoordinaten: die zweite Zeile der Sichtmatrix. up[0] = view[1]; up[1] = view[5]; up[2] = view[9]; n = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]); if (n == 0.0f \|\| t->shadow_tint <= 0) retur… |
 | `HH_SV_SHOW` | `sdk/impl/kamui2.c:1953`, `sdk/impl/kamui2.c:1953`, `sdk/impl/kamui2.c:1954` | HH_SV_SHOW=1: die Volumen rot; =2: Empfaenger (0x80) gruen; =3: im Schatten (0x02) gruen; =4: beides (das, was abgedunkelt wird). |
+| `HH_SWING_TARGET_OLD` | `src/camera_script.c:1466` | (2017) 0x8c03498c..0x8c0349a0: under a swing the target camera steps with the rates 100000 / 1.0, so it stands ON its goal and looks from there. With its usual rates, and the swing's own eye written over it below, the… |
 | `HH_TARGET_DUMP` | `src/asb_api.c:34926` | Per-frame ambience-zone event dispatcher -- the other half of FUN_8c04ec14 (see asb_room_check_triggers just below for its room-trigger half). Ground-truthed by reading FUN_8c04ec14 in full: iVar1 = FUN_8c0457d8(DAT_8… |
 | `HH_TARGET_LATCH_OLD` | `src/asb_api.c:15040`, `src/asb_api.c:15395`, `src/asb_api.c:17037` … | (1529) FUN_8c0ddda4's tail: while the level/aim pose are not yet 1.0 it raises ai+0x324 and the latch ai+0x320 (the Fire subgoal itself makes the enemy acquire).  HH_FIRE_LATCH_OLD=1 = alt. |
 | `HH_TARGET_ROM` | `src/hero_target.c:245` | (1266) 0x8c10de1c: FUN_8c0470da(*0x8c148ce0 = _dec, E, T, 2, rec+0x28 = 0x1000) -> one-sided walk against shot geometry. HH_TARGET_ROM=0 = the old _col test, every category. |

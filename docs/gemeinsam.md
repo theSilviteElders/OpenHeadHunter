@@ -527,4 +527,4 @@ Gemeint war die dritte Wache, nicht die Mine. Ursache und Messung in `todo.md` (
 
 ## Kamera beim Laufen zu Fuß (todo (2015)) -- offen
 
-Die Kamera bleibt beim Laufen näher an Jack als bisher (rund 10 %). In einem langen Gang geradeaus laufen, stehen bleiben, um Ecken biegen und mit Flycast vergleichen. Dazu (2016): gegen eine Wand rollen, das Bild darf nicht mehr zucken.
+Die Kamera bleibt beim Laufen näher an Jack als bisher (rund 10 %). In einem langen Gang geradeaus laufen, stehen bleiben, um Ecken biegen und mit Flycast vergleichen. Dazu (2016): gegen eine Wand rollen, das Bild darf nicht mehr zucken. (2017): dicht an einer Wand den Kameraknopf drücken, der Schwenk soll ruhig laufen.

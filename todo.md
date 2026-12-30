@@ -82523,3 +82523,11 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen** (Index 13, Wechsel nach S27_HQ_2 bei Bild 200): Schattenlage in der Kabine deckt sich im Bildvergleich mit dem Original, alt nicht. Bei einem Direktstart in Index 14 gibt es keinen Vorgänger, dort bleibt es senkrecht.
 - **Nebenbei geklärt:** Der rote Pfeil am Adrenalin bei Angela ist im Original nach dem Aufheben weg (Video, 1445 s). Der Port macht das seit (1519) genauso.
 - Regression 11/15/27: err=0.
+
+## (2037) Lebensbalken der Bosse: Verlauf statt Einheitsgelb (`HH_GAUGE_FLAT_OLD`)
+
+- **Gefunden** im Spielvideo (Adam, 18 434 s): Der Balken verläuft von Rot nach Orange. Der Port zeichnete ihn in einem geratenen Goldton (0,85; 0,65; 0,15).
+- **ROM** FUN_8c07d338 (Sätze 0 und 3): Hintergrund Schwarz 102/255 über die ganze Länge, Füllung bis x + 330 · Wert/Maximum − 1 und y + 9, links (180, 34, 10), rechts per FUN_8c047992 nach (255, 152, 26) gemischt, schwarzer Rand 254/255. Derselbe Aufbau wie Jacks Balken (1149).
+- **Gebaut:** `draw_bar()` in `hud_gauge.c`. Gilt für alle Bosse.
+- **Gemessen:** Disc 2, Index 63: Lage, Länge und Verlauf wie im Original.
+- Regression 11/15/27: err=0.

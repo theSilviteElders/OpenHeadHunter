@@ -235,16 +235,48 @@ static void draw_bar(const HudGauge *g, float rx, float ry)
     if (frac < 0.0f) frac = 0.0f;
     if (frac > 1.0f) frac = 1.0f;
 
-    glColor4f(0.0f, 0.0f, 0.0f, 0.63f * a);
-    glBegin(GL_QUADS);
-        glVertex2f(x - 2, y - 2); glVertex2f(x + w + 2, y - 2);
-        glVertex2f(x + w + 2, y + h + 2); glVertex2f(x - 2, y + h + 2);
-    glEnd();
-    glColor4f(0.85f, 0.65f, 0.15f, 0.86f * a);
-    glBegin(GL_QUADS);
-        glVertex2f(x, y); glVertex2f(x + w * frac, y);
-        glVertex2f(x + w * frac, y + h); glVertex2f(x, y + h);
-    glEnd();
+    static int flat = -1;   /* HH_GAUGE_FLAT_OLD=1 = the guessed flat yellow */
+    if (flat < 0) { const char *e = getenv("HH_GAUGE_FLAT_OLD"); flat = (e && e[0] == '1'); }
+    if (flat) {
+        glColor4f(0.0f, 0.0f, 0.0f, 0.63f * a);
+        glBegin(GL_QUADS);
+            glVertex2f(x - 2, y - 2); glVertex2f(x + w + 2, y - 2);
+            glVertex2f(x + w + 2, y + h + 2); glVertex2f(x - 2, y + h + 2);
+        glEnd();
+        glColor4f(0.85f, 0.65f, 0.15f, 0.86f * a);
+        glBegin(GL_QUADS);
+            glVertex2f(x, y); glVertex2f(x + w * frac, y);
+            glVertex2f(x + w * frac, y + h); glVertex2f(x, y + h);
+        glEnd();
+    } else {
+        /* (2037) FUN_8c07d338: black at 102/255 behind the whole length, the
+         * fill one unit short on the right and below (0x8c07d606..0x8c07d624),
+         * left corners (180,34,10), right ones FUN_8c047992 of that and
+         * (255,152,26) by value/max, black outline 254/255 (FUN_8c017850 x4)
+         * -- Jack's own bar, player_hp.c (1149). */
+        glColor4f(0.0f, 0.0f, 0.0f, 102.0f / 255.0f * a);
+        glBegin(GL_QUADS);
+            glVertex2f(x, y); glVertex2f(x + w, y); glVertex2f(x + w, y + h); glVertex2f(x, y + h);
+        glEnd();
+        float fx = x + (GAUGE_LEN * frac - 1.0f) * rx, fy = y + (GAUGE_HEIGHT - 1.0f) * ry;
+        if (fx > x) {
+            GLubyte al = (GLubyte)(254.0f * a);
+            GLubyte r = (GLubyte)(255.0f * (0.7058824f + (1.0f - 0.7058824f) * frac));
+            GLubyte g2 = (GLubyte)(255.0f * (0.1333333f + (0.5960785f - 0.1333333f) * frac));
+            GLubyte b = (GLubyte)(255.0f * (0.03921569f + (0.1019608f - 0.03921569f) * frac));
+            glBegin(GL_QUADS);
+                glColor4ub(180, 34, 10, al); glVertex2f(x, y);
+                glColor4ub(r, g2, b, al);    glVertex2f(fx, y); glVertex2f(fx, fy);
+                glColor4ub(180, 34, 10, al); glVertex2f(x, fy);
+            glEnd();
+        }
+        glColor4f(0.0f, 0.0f, 0.0f, 254.0f / 255.0f * a);
+        glLineWidth(ry > 1.0f ? ry : 1.0f);
+        glBegin(GL_LINE_LOOP);
+            glVertex2f(x, y); glVertex2f(x + w, y); glVertex2f(x + w, y + h); glVertex2f(x, y + h);
+        glEnd();
+        glLineWidth(1.0f);
+    }
     glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
     if (g->label[0]) {

@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1562 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1563 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -637,7 +637,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1562 Variablen.
 | `HH_GAME_CLOCK_OLD` | `src/aob_loader.c:1173`, `src/aob_loader.c:3158` | (1906) FUN_8c112e14 steps an object's counter from its own update (0x8c0f1f76), i.e. in the level tick; the pause menu (0x8c087e52) and the VR menu (0x8c119840..) update their own.  In the other modes without a level … |
 | `HH_GAME_CLOCK_TRACE` | `src/aob_loader.c:3170` | (1904) DAT_8c14a218 is stepped by the level tick (0x8c04da76, only with bit 1 of the mode's flags), by the pause menu (0x8c087e48) and by the Game Over screen (0x8c07334a, which puts it back on leaving, 0x8c07368a; th… |
 | `HH_GATE_FAST` | `src/bike.c:1777` | (1931) FUN_8c0c9930 counts its frames once a hero tick (30 a second), and so do the fades it starts; the port stepped it once a picture: put back to the block point at 146/255 of the fade, and through an open gate hal… |
-| `HH_GAUGE_TEST` | `src/hud_gauge.c:332` | ---- self-test --------------------------------------------------------- |
+| `HH_GAUGE_FLAT_OLD` | `src/hud_gauge.c:239` | ---- drawing: records 0 and 2 --------------------------------------- static float s_hox, s_hoy;   /* (1174) static void draw_bar(const HudGauge *g, float rx, float ry) { float a = g->alpha; if (a <= 0.0f) return; flo… |
+| `HH_GAUGE_TEST` | `src/hud_gauge.c:364` | ---- self-test --------------------------------------------------------- |
 | `HH_GBSP_DUMP` | `src/asw_loader.c:4438` | Hinter dem Baum steht die BODENDREIECKSLISTE: u16 Anzahl, dann Anzahl x 10 Bytes. Bis 2026-08-26 hat dieser Lader sie nur uebersprungen; sie ist aber die Quelle, aus der die DC Bodenhoehe UND Untergrundart nimmt (FUN_… |
 | `HH_GBSP_SENTINEL_OLD` | `src/asw_loader.c:4363` | (1407) FUN_8c0bc3c0: `node[count-1] + 0xc = 0` VOR dem Einlesen -- der Waechterplatz, auf den jedes "kein Kind" zeigt, ist ein LEERES BLATT (kein Boden). Genullt durch calloc war er ein innerer Knoten mit Ebene 0 und … |
 | `HH_GEAR_TEST` | `src/hero_gear.c:105` | HH_GEAR_TEST=1: the goggles' flag through API[552] and the pause menu, values printed (feedback_selftest_print_values) |
@@ -793,7 +794,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1562 Variablen.
 | `HH_HP_GAUGE_TRACE` | `src/hud_gauge.c:148`, `src/hud_gauge.c:176` |  |
 | `HH_HP_SET` | `src/game_main.c:4214` | NACH dem Ereignis-0-Verteiler, und das ist kein Stilfrage: beide setzen nur `pc`, ausgefuehrt wird erst unten. Wer zuerst verteilt, verliert -- beim ersten Versuch stand die Sonde davor, und Ereignis 0 hat den Einspru… |
 | `HH_HP_TRACE` | `src/game_main.c:4395`, `src/player_hp.c:79`, `src/player_hp.c:91` | (1777) WITHDRAWN: "a fresh entry comes back full".  The level change (FUN_8c0954b4) does not touch 0x8c2e1ab0; only Continue (FUN_8c0dcc50) sets it to the maximum.  What heals on the way are items and API[267] -- S52_… |
-| `HH_HUD_AH_ROM` | `src/hud_gauge.c:294` | (1148) HH_HUD_AH_ROM=0: the old port (record 1 only after a script's API[439], no level-reset hide, no alert show/hide, HP bar only below full health). |
+| `HH_HUD_AH_ROM` | `src/hud_gauge.c:326` | (1148) HH_HUD_AH_ROM=0: the old port (record 1 only after a script's API[439], no level-reset hide, no alert show/hide, HP bar only below full health). |
 | `HH_HUD_COLA_OLD` | `src/hud_sprite.c:31`, `src/pause_menu.c:1766` | (1903) COLA colour banks of the 2D models.  The DC's 2D drawers run FUN_8c113f14 on the sub-object's bank (+0x98) into its colour field before they draw (FUN_8c0c57ec at 0x8c0c58fc; the 3D one FUN_8c0c3fa4 at 0x8c0c40… |
 | `HH_HUD_EDGE_OLD` | `src/hud_sprite.c:440` | (1577) Kantengleichstand: Der Port vergroessert das DC-Bild 1,5-fach, eine Kante auf einer DC-Pixelgrenze (ganzzahlig) landet dann genau auf einer Pixelmitte (n + 0,5).  GL zeichnet diese Zeile mit dem KANTENwert der … |
 | `HH_HUD_FILTER_OLD` | `src/hud_sprite.c:399` |  |

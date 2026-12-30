@@ -82498,3 +82498,9 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Falscher Alarm unterwegs:** Zuerst fehlten im Fabrikgebiet 277 bis 826 Objekte. Das lag am 4-MB-Topf von `scene_preview`; das Spiel hat 16 MB und meldet keinen Fehlschlag. Vorschau jetzt ebenfalls 16 MB.
 - **Reserve:** Die Nachtstadt belegt im Spiel bis Platz 7795 von `MAX_OBJECTS` 8192.
 - `HH_OBJ_NEAR` druckt jetzt alle Flächen statt der ersten acht.
+
+## (2034) Alle Modellflächen gegen die Dateien abgeglichen: `tools/aob_surface_audit.py`
+
+5152 Flächen in 1523 `.AOB` (4709 mit Texturname): Anzahl und Name stimmen überall. Gegenproben: um eine Fläche verschobene Namen geben 2287 Abweichungen; der ASW-Prüfer meldet mit `HH_TEXA_SURF_OLD=1` 31.
+
+**Texturdateien:** Von 4086 in ASW und AOB genannten Namen hat jeder eine Datei (einer, `FROGGERGAME`, als `.AVQ`). Der Spielautomat im Tankstellenladen war vor (2025) schwarz, jetzt mit Holz und Aufschrift (Vorschau alt gegen neu).

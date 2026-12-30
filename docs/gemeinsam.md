@@ -529,6 +529,6 @@ Gemeint war die dritte Wache, nicht die Mine. Ursache und Messung in `todo.md` (
 
 Die Kamera bleibt beim Laufen näher an Jack als bisher (rund 10 %). In einem langen Gang geradeaus laufen, stehen bleiben, um Ecken biegen und mit Flycast vergleichen. Dazu (2016): gegen eine Wand rollen, das Bild darf nicht mehr zucken. (2017): dicht an einer Wand den Kameraknopf drücken, der Schwenk soll ruhig laufen.
 
-## Gegner nach dem Alarm (todo (2018)) -- offen
+## Gegner nach dem Alarm (todo (2018)) -- vom Nutzer bestätigt (2026-12-30), auch die Postenwache
 
 Mall-Garage (19): Alarm auslösen, verstecken, etwa 40 s warten. Die Gegner zucken mit den Schultern und gehen wieder auf Streife. Wer während des Alarms getötet wird, rückt nach. Im Vergleich mit Flycast ansehen: Wie nah kehrt die Postenwache an ihren Posten zurück?

@@ -82294,5 +82294,6 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Portregeln:** Das Umdrehen im Bogen zählt nicht als „kein Fortschritt“ (höchstens 5 s). Wer zweimal umkehren musste, geht über das Suchnetz zu Punkt 0. Weggelassen: der gerade Zwischengang (0x8c0636d4), der nach einem Alarm zum Knoten 0 des Suchnetzes zeigt.
 - **Schalter:** `HH_LOSE_INTEREST_OLD=1`, `HH_NAV_NET_OLD=1` = alt.
 - **Gemessen** (19): alt stehen beide Streifen ab Ziel 18 bis zum Laufende; neu laufen sie nach etwa 2 s los. Zwei getötete Gegner rücken bei Alarm nach (Vorrat 5 → 3, wie im Flycast-Stand des Nutzers), suchen Jack und gehen danach auf Streife. In 27 stehen Streifen in 8 von 80 Proben statt 16 von 76.
-- **Offen:** Die Postenwache endet 363 Einheiten vor ihrem Posten, weil dort der nächste Knoten des Suchnetzes liegt und `Get_To` am Zielknoten fertig ist (1692). Im Original nicht bis zum Ende beobachtet.
+- **Postenwache:** endet 363 Einheiten vor ihrem Posten, weil dort der nächste Knoten des Suchnetzes liegt und `Get_To` am Zielknoten fertig ist (1692).
+- **Vom Nutzer bestätigt (2026-12-30):** Rückkehr zur Streife, zwei Nachrücker, Postenwache.
 - **Regression:** 11, 12, 15, 20, 22, 27, 30, Disc 2 59 ohne Absturz; 27 auch bei 60 Bildern/s.

@@ -573,3 +573,11 @@ HQ (27), leise von hinten an einen Gegner: Der Arm liegt um den Hals, der Gegner
 ## Texturen an 35 weiteren Stellen (todo (2025), Nachtrag) -- offen
 
 Beim Spielen darauf achten: Schiffsbrücke (Disc 2), Zweibergs Kamin, Rechnerschrank in der Bank, Strandwasser, Automat im Tankstellenladen. Sie waren vorher weiß, schwarz oder falsch.
+
+## Levelstart in den Bombentunneln (todo (2038)) -- offen
+
+`./headhunter --ahf-index 30` (auch 73, 74, 76, 77): Das Level muss mit der Kamera hinter Jack beginnen, nicht von der Seite.
+
+## Lebensbalken der Bosse (todo (2037)) -- offen
+
+Bei Greywolf (Index 16) oder Adam: Der Balken oben verläuft von Rot nach Orange wie Jacks eigener.

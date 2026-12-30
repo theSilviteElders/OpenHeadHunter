@@ -2886,6 +2886,7 @@ void asb_manager_execute_all(asb_manager_t *m)
         if (!busy) {
             g_level_start_pending = 0;
             asb_checkpoint_refresh_on_start();       /* (1520) the ROM's checkpoint moment */
+            { extern void asb_entry_apply_on_start(void); asb_entry_apply_on_start(); }   /* (2038) */
             int n = 0;
             /* Run each handler at once, the way FUN_8c0dc7e4(-4, 7) does --
              * a PC left for "next frame" can be overwritten by the timer

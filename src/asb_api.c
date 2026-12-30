@@ -2353,6 +2353,30 @@ static void asb_apply_level_spawn(const asb_script_t *s)
     { float p[3] = { e->x, e->y, e->z }; checkpoint_entry_moved(p, e->yaw_deg * 3.14159265f / 180.0f); }
 }
 
+/* (2038) FUN_8c0954b4 calls FUN_8c09568c (0x8c095608) AFTER the scripts' init
+ * handlers and before event 7: the hero's heading back to the entrance's
+ * (0x8c0956f8..0x8c095700), the camera straight behind him (FUN_8c0339e4 at
+ * angle 0, now with the level's _cam tree loaded) and the record's slot.
+ * The port did it only when the collision came in, in the middle of the init:
+ * the body swap after it left him at 0 deg, and an API[151] of the script
+ * (S52_BOMB_SEWER_1: 90) stood -- Jack from the side.
+ * HH_ENTRY_ONCE_OLD=1 = alt. */
+void asb_entry_apply_on_start(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ENTRY_ONCE_OLD"); old = (e && e[0] == '1'); }
+    if (old || !g_entry_known || bike_active()) return;
+    GameObject *pl = asb_resolve_obj(g_asb_player_slot);
+    if (!pl) return;
+    float dx = pl->pos[0] - g_entry_pos[0], dz = pl->pos[2] - g_entry_pos[2];
+    fprintf(stderr, "[asb] entrance applied before event 7: yaw %.0f -> %.0f, %.0f units from its place (FUN_8c09568c)\n",
+            pl->rot[1] * 57.29578f, g_entry_yaw * 57.29578f, sqrtf(dx * dx + dz * dz));
+    if (dx * dx + dz * dz > 200.0f * 200.0f) return;      /* PORT: he is not at this entrance (fallback start) */
+    pl->rot[1] = g_entry_yaw;
+    camera_script_cut(); camera_script_note_hero_yaw(g_entry_yaw);
+    spawn_arrival_camera(pl->pos, g_entry_yaw, g_entry_slot);
+}
+
 /* (646) The entry transform API[234] staged in the PREVIOUS level, applied
  * after the new one is built: the same anchor + yaw asb_apply_level_spawn()
  * sets from the registry, only from the staged record. */

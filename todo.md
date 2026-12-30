@@ -82531,3 +82531,14 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** `draw_bar()` in `hud_gauge.c`. Gilt für alle Bosse.
 - **Gemessen:** Disc 2, Index 63: Lage, Länge und Verlauf wie im Original.
 - Regression 11/15/27: err=0.
+
+## (2038) Eingang eines Levels: Gier und Kamera gelten nach den Startroutinen (`HH_ENTRY_ONCE_OLD`)
+
+- **Gefunden** im Spielvideo (9340 s, Bombentunnel 1): Das Original beginnt mit der Kamera dicht hinter Jacks Kopf. Im Port sah man ihn von der Seite, in vier weiteren Bombentunneln von vorn oder von der Seite.
+- **ROM** FUN_8c0954b4: Nach den Startroutinen der Skripte und vor Ereignis 7 ruft es FUN_8c09568c (0x8c095608). Das setzt Jacks Gier auf die des Eingangs, stellt die Kamera mit Winkel 0 hinter ihn (FUN_8c0339e4, jetzt mit geladener `_cam`-Kollision) und wählt den Kameraplatz des Satzes.
+- **Port vorher:** Der Schritt lief nur beim Laden der Kollision. Danach stellte der Modelltausch die Gier zurück (Bombentunnel 1: 0° statt 260°), und API[151](90) des Skripts drehte die Kamera weg.
+- **Gebaut:** `asb_entry_apply_on_start()`, gerufen in `asb_vm.c` vor Ereignis 7. Portregel: Steht Jack mehr als 200 Einheiten vom Eingang entfernt (Ausweichstart), bleibt alles, wie es ist. Motorrad unverändert.
+- **Gemessen:** 48 Fußlevel beider Discs ohne Fehler. Die Gier ändert sich nur in S52_BOMB_SEWER_1 (0 auf 260) und SXX_LAB_ELEVATOR (0 auf 90). Bombentunnel 1 wie im Video (Bildausschnitt, Karte). Feste Raumkameras (14, 15, 18, 21, 24, 28) im Bildvergleich gleich.
+- Regression 11/15/27: err=0.
+- **Offen:** SXX_LAB_SEWER, Jack im Stand mit der Wand im Rücken: Das Auge steht im Original etwa 191 über den Füßen, im Port 200 (Tunnelende bei Bildhöhe 82 statt 52). Die ROM-Abfolge in FUN_8c033d9c ergibt nach dieser Lesart 200. Ursache unbekannt.
+- **Geprüft im Labortunnel (Disc 2, Index 68, `HH_CONDFLAG=189:6`):** Jacks Kampfanzug mit Weste und Holster sieht aus wie im Original.

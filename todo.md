@@ -82306,3 +82306,15 @@ Verglichen mit dem Spielstand auf der Statusseite (Sewers). Alles alt mit `HH_PM
 - **Ursache 2, Panorama:** Breite und Höhe wurden getrennt aus dem Fenster skaliert; in 16:9 1,33-mal zu breit (und beim Drehen schneller als die Häuser), im halben Fenster zu hoch. Jetzt ein Maßstab, auch für den Himmelsverlauf in hohen Fenstern. `HH_BACKDROP_STRETCH=1` = alt.
 - **Geprüft** (54, gleiche Kamera, 960x720, 1280x720, 640x689): Turm und Häuser in allen drei Fenstern gleich, Turmbreite 0,075 der Bildbreite wie in Flycast (0,076).
 - **Regression** mit Zufallstasten: 12, 20, 27, 51, 56, Disc 2 59 und 63 ohne Absturz.
+
+## (2020) Motorradkamera: drei Zoomstufen auf X
+
+- **Gemeldet:** In der Stadt (54) schaltet X im Original zwischen Kameraabständen um; im Port fehlte das.
+- **ROM:** Eine neue Flanke von Padtaste 4 (`0x8c23ecbc`, gegen `satz+0x1c0`) zählt `0x8c151f94` weiter, 0 → 1 → 2 → 0. `FUN_8c0f2904` schreibt die Zeile aus `0x8c151f98` (Abstand, Höhenwinkel, 0, Höhe) in die Folgekamera: 210/0,89/165, 277/0,593/140, 540/0,349/150. Startwert ist 1, die Stufe wird nie zurückgesetzt und gilt über Levelgrenzen.
+- **Startwert berichtigt:** Der Port nahm immer 300/30°/100 aus `FUN_8c037e54`. Der Motorradaufbau (0x8c0f9ad6) überschreibt das sofort mit Stufe 1; der Motorradstand zeigt 277/0,593/140 und das Auge 155,2 über dem Fahrzeug (Tabelle: 154,8). Nur das Aufstellen im Rennen (`FUN_8c0b0d28`) setzt 300/30°/100, bis X gedrückt wird.
+- **Dazu gebaut:** Blickhöhe folgt mit einem Zehntel je Takt (0x8c0388b2); näher als 300 zieht das Auge zu 200 über dem Fahrzeug (0x8c03862c); mindestens 10 über dem Boden (0x8c038550).
+- **Ohne Wirkung im Original:** Lenkanteil (`0x8c1488d8`) und Rolle (`0x8c1488dc`) der Kamera haben keinen gefundenen Schreiber und sind im Stand 0.
+- **Taste:** Pad X und Tastatur X. `HH_BIKE_ZOOM_OLD=1` = alt.
+- **Geprüft** (54): nahe Stufe neben dem Flycast-Bild des Nutzers praktisch deckungsgleich; weite Stufe im Freien rund 510 Abstand, am Startplatz verkürzt die Wand. Durchschalten 1 → 2 → 0 → 1.
+- **Rennstart geprüft** (LICENCE_C01, Index 45): Auge 260 hinter dem Motorrad = 300 · cos 30°.
+- **Regression** mit Zufallstasten: 12, 51, 56, 60, Disc 2 63 ohne Absturz.

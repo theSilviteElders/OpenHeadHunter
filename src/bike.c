@@ -1254,8 +1254,47 @@ void bike_reset(void)
     memset(&g_veh, 0, sizeof g_veh);
 }
 
+/* (2020) FUN_8c0f2904 writes the row 0x8c151f98[level] = { radius, elevation,
+ * azimuth 0, height } into the follow camera; the bike's constructor does it
+ * (0x8c0f9ad6) and so does each fresh press of pad key 4 = X (0x8c0f8c8x: the
+ * edge of G_8c23ecbc against vehicle+0x1c0), 0 -> 1 -> 2 -> 0.  The level lives
+ * in 0x8c151f94 = 1 at boot and is never reset, so it survives level changes.
+ * Placing a racer on the grid (FUN_8c0b0d28) runs FUN_8c037e54 afterwards:
+ * 300 / 30 degrees / 100 until the next press.  HH_BIKE_ZOOM_OLD=1 = always
+ * that one, as the port had it. */
+static const float k_bike_cam[3][3] = {
+    { 210.0f, 0.89f, 165.0f }, { 277.0f, 0.593f, 140.0f }, { 540.0f, 0.349f, 150.0f } };
+static int s_cam_level = 1, s_cam_prev, s_cam_race;
+
+int bike_cam_zoom_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_BIKE_ZOOM_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+
+void bike_cam_button(int down)
+{
+    if (down && !s_cam_prev && !bike_cam_zoom_old()) {
+        s_cam_level = (s_cam_level + 1) % 3;
+        s_cam_race = 0;
+        fprintf(stderr, "[bike] Kamera Stufe %d: Abstand %.0f, Hoehenwinkel %.3f, Hoehe %.0f\n", s_cam_level,
+                k_bike_cam[s_cam_level][0], k_bike_cam[s_cam_level][1], k_bike_cam[s_cam_level][2]);
+    }
+    s_cam_prev = down;
+}
+
+void bike_cam_race_start(void) { s_cam_race = 1; }
+
+void bike_cam_params(float *radius, float *elev, float *height)
+{
+    if (s_cam_race || bike_cam_zoom_old()) { *radius = 300.0f; *elev = 0.5235988f; *height = 100.0f; return; }
+    *radius = k_bike_cam[s_cam_level][0]; *elev = k_bike_cam[s_cam_level][1]; *height = k_bike_cam[s_cam_level][2];
+}
+
 void bike_set_vehicle(int handle)
 {
+    s_cam_race = 0;                          /* (2020) 0x8c0f9ad6 */
     g.vehicle = handle;
     g_wh_init = 0;                                   /* (1308) the wheels start at the rider */
     g_spin.have = 0;                                 /* (1312) */

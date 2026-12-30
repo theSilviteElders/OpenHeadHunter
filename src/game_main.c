@@ -1520,10 +1520,15 @@ static void level_chase_camera(GameObject *player, float dt)
     static float bc_eye[3], bc_rs; static int bc_valid = 0;
     if (!bco && bike_active()) {
         float yaw = player->rot[1];
-        float R = 300.0f, el = 0.5235988f;
+        float R, el, bh;
+        bike_cam_params(&R, &el, &bh);                           /* (2020) */
         float want[3] = { player->pos[0] + R * cosf(el) * sinf(yaw),
                           player->pos[1] + R * sinf(el),
                           player->pos[2] + R * cosf(el) * cosf(yaw) };
+        if (!bike_cam_zoom_old()) {                              /* (2020) 0x8c038550: at least 10 above the ground */
+            float gy = want[1];
+            if (asw_ground_probe(want[0], want[1] + 50.0f, want[2], &gy, NULL) && gy + 10.0f > want[1]) want[1] = gy + 10.0f;
+        }
         float v = (float)bike_kmh();
         float r = 10.0f * v / (274.0f - 50.0f);
         if (r > 2.0f) r = 2.0f;
@@ -1536,7 +1541,10 @@ static void level_chase_camera(GameObject *player, float dt)
         static int c60 = -1;
         if (c60 < 0) { const char *e = getenv("HH_BIKE_CAM_60"); c60 = e && e[0] == '1'; }
         float ticks = dt * (c60 ? 60.0f : (float)video_tick_rate());
-        float look[3] = { player->pos[0], player->pos[1] + 100.0f, player->pos[2] };
+        static float bc_h;                                       /* 0x8c20597c, a tenth a tick (0x8c0388b2) */
+        if (!bc_valid) bc_h = bh;
+        else bc_h += (bh - bc_h) * (1.0f - powf(0.9f, ticks));
+        float look[3] = { player->pos[0], player->pos[1] + bc_h, player->pos[2] };
         float jx = want[0] - bc_eye[0], jz = want[2] - bc_eye[2];
         if (!bc_valid || jx * jx + jz * jz > 2000.0f * 2000.0f) {
             memcpy(bc_eye, want, sizeof bc_eye); bc_rs = r; bc_valid = 1;
@@ -1548,6 +1556,12 @@ static void level_chase_camera(GameObject *player, float dt)
             bc_eye[0] += (want[0] - bc_eye[0]) * kxz;
             bc_eye[1] += (want[1] - bc_eye[1]) * ky;
             bc_eye[2] += (want[2] - bc_eye[2]) * kxz;
+            /* (2020) 0x8c03862c..0x8c038692: nearer than 300 on the flat, the
+             * eye is drawn toward 200 above the vehicle */
+            float nx = bc_eye[0] - player->pos[0], nz = bc_eye[2] - player->pos[2];
+            float gap = 300.0f - sqrtf(nx * nx + nz * nz);
+            if (gap > 0.0f && !bike_cam_zoom_old())
+                bc_eye[1] += (player->pos[1] + 200.0f - bc_eye[1]) * (1.0f - powf(1.0f - gap / 6000.0f, ticks));
         }
         float dx = bc_eye[0] - look[0], dy = bc_eye[1] - look[1], dz = bc_eye[2] - look[2];
         float dist = sqrtf(dx * dx + dy * dy + dz * dz);
@@ -3175,6 +3189,7 @@ static int level_scene_tick(float dt)
              * W/up/RT, brake S/down/LT, steer A/D/left stick. */
             int bike_owned = 0;
             if (hero_sim && bike_active() && !player_death_active()) {
+                bike_cam_button(g_input.keys[SDL_SCANCODE_X] || (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BUTTON_X)));   /* (2020) */
                 float thr = (g_input.keys[SDL_SCANCODE_W] || g_input.keys[SDL_SCANCODE_UP]) ? 1.0f : g_input.gp_trigger_r;
                 float brk = (g_input.keys[SDL_SCANCODE_S] || g_input.keys[SDL_SCANCODE_DOWN]) ? 1.0f : g_input.gp_trigger_l;
                 float str = g_input.gp_left_x;

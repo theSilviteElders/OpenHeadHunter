@@ -193,6 +193,7 @@ void race_track_place_racer(int n)
     float yaw = (dx * dx + dz * dz > 1e-6f) ? obj_yaw_for_direction(-dx, -dz) : racer->rot[1];
     bike_set_orientation(0.0f, yaw, 0.0f);
     bike_set_speed(0.0f);
+    bike_cam_race_start();                                   /* (2020) 0x8c0b0f08 */
     fprintf(stderr, "[race] Startplatz (FUN_8c0b0d28): (%.0f, %.0f, %.0f), Abstand %.0f, Richtung %.3f rad -> Kurs %.3f\n",
             p[0], p[1], p[2], off, h, yaw);
 }

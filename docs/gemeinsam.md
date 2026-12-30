@@ -493,7 +493,7 @@ Tankstelle (12), brennendes Auto: Er sitzt jetzt am Steuer.
 
 Zu Fuß: Jack ist in jedem Level gleich warm und hell beleuchtet. Auf dem Motorrad: Sitzhaltung in der Vorschau ansehen.
 
-## Horizont in den Freiluftleveln (todo (1998)) -- offen
+## Horizont in den Freiluftleveln (todo (1998), (2019)) -- in der Stadt (54) vom Nutzer bestätigt (2026-12-30)
 
 Motorradlevel (51, 54) und Tankstelle (12): Das Bild am Horizont war um 180° verdreht. Mit Flycast in dieselbe Richtung schauen und vergleichen, auch beim Drehen.
 
@@ -534,3 +534,7 @@ Die Kamera bleibt beim Laufen näher an Jack als bisher (rund 10 %). In einem la
 ## Gegner nach dem Alarm (todo (2018)) -- vom Nutzer bestätigt (2026-12-30), auch die Postenwache
 
 Mall-Garage (19): Alarm auslösen, verstecken, etwa 40 s warten. Die Gegner zucken mit den Schultern und gehen wieder auf Streife. Wer während des Alarms getötet wird, rückt nach. Im Vergleich mit Flycast ansehen: Wie nah kehrt die Postenwache an ihren Posten zurück?
+
+## Zoomstufen auf dem Motorrad (todo (2020)) -- offen
+
+Stadt (54): X schaltet die Kamera weiter, Start in der mittleren Stufe, dann weit, dann nah. Mit Flycast vergleichen, auch während der Fahrt.

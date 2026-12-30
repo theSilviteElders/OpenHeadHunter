@@ -622,3 +622,7 @@ Ausweichrollen der Gegner nach einem Treffer: Richtung und Animation passen zusa
 ## Startbefehl Lüftungsgitter, Mall (Index 17, todo (2044)) -- erledigt, vom Nutzer bestätigt (2026-12-30)
 
 `env HH_HERO_GOTO=300:2420:850:20080:1.57 ./headhunter --ahf-index 17`: Jack steht nach wenigen Sekunden vor dem Gitter, dann A. In der Szene ohne Pistole, danach wieder mit. Noch einmal A führt in den Wartungsgang.
+
+## Startbefehl Greywolf (Index 16, todo (2027), (2037)) -- offen
+
+`env HH_ENEMY_HURT_AT=1500:0:40:0 ./headhunter --ahf-index 16`: Szene 18 s, dann Kampf mit vollem Balken; ab Bild 1500 (rund 50 s bei 30 Bildern/s) hat Greywolf nur noch 40 von 300 Leben. Zu prüfen: Verlauf des Balkens, nach dem Film Kamera sofort hinter Jack an der Dachkante.

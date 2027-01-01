@@ -82926,4 +82926,4 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen:** Startbild aller vier Prüfungen neben dem Video (C-1 1937 s, B-1 4724 s, A-1 8108 s, AAA-1 14322 s) deckungsgleich, auch der schräge Pfeil der A-1.
 - Strecke 1 (Tabelle, h = π) kommt in keiner der vier Prüfungen vor und ist nicht verglichen.
 - **Außerdem:** Szenen `LAB_REDFIGHT`, `LAB_REDFIGHTWIN`, `LEILA_CUT_VR_UNIT`, `LAB_CUT05/07` mit dem Video verglichen, ohne Abweichung. Jacks Schutzweste (Flagge 189,6) wird richtig gezeigt; ein Direktstart ins Labor hat sie nicht, weil die Lizenzstufe fehlt.
-- Sonde `HH_RACE_NUDGE=dx:dz`. Regression 12/27/54 und Testfahrt durch alle vier Prüfungen: err=0.
+- Sonde `HH_RACE_NUDGE=dx:dz`. Regression 12/27/54: err=0. Testfahrt (`HH_RACE_TEST=1`, 20 bis 26 s) durch alle Kontrollpunkte ins Ziel: A-1 8, B-1 7, AAA-1 6, C-1 4 Punkte.

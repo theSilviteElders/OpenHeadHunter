@@ -263,6 +263,23 @@ static void acm_begin(void)
      * = 0), bis die Szene endet -- enemy_freeze.h. */
     acm_hold_enemies(sc, 1);
     acm_actor_visibility(sc, 1);                /* (892) */
+    /* (2074) 0x8c04b020, FUN_8c09a69c(obj+8, 0, 0, 0): entering a scene sets
+     * EVERY actor's own turn to 0, and leaving does not bring it back; the
+     * clip's root carries the whole turn.  The port did so for the hero and
+     * the enemies only, so the crane arm of DOCKS_CUT07 (placed at 167.5
+     * degrees, clip from 167.5 degrees) swung on the wrong side.
+     * HH_ACM_WORLD_ROT_OLD=1 = alt. */
+    {
+        ObjectManager *mgr = objman_get_global();
+        const char *e = getenv("HH_ACM_WORLD_ROT_OLD");
+        for (int t = 0; mgr && !(e && e[0] == '1') && t < sc->tracks_open; t++) {
+            if (sc->tracks[t].kind != ACM_CTCH || sc->tracks[t].f[0] != ACM_ACTOR_WORLD || sc->tracks[t].port_slot < 0) continue;
+            GameObject *o = objman_get(mgr, sc->tracks[t].port_slot);
+            if (!o || (o->rot[0] == 0.0f && o->rot[1] == 0.0f && o->rot[2] == 0.0f)) continue;
+            fprintf(stderr, "[acm] Weltobjekt '%s': Drehung (%.3f, %.3f, %.3f) -> 0 fuer die Szene\n", o->name, o->rot[0], o->rot[1], o->rot[2]);
+            obj_set_rot(o, 0.0f, 0.0f, 0.0f);
+        }
+    }
 
     /* (449) Der Tonruf. Die Konsole bereitet ihn in `API[432]` auf Stromplatz 3
      * vor (`FUN_8c02e41c(3, name)`) und startet ihn beim Betreten

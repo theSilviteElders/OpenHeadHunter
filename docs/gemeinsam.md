@@ -696,3 +696,7 @@ Disc 2, `./headhunter --discs 2 --ahf-index 79`, Brücke betreten: Die zwei Arbe
 ## Gespräche im Nachthafen (todo (2073)) -- offen
 
 Disc 2, `./headhunter --discs 2 --ahf-index 51`: Die Eingangsszene zeigt zwei maskierte Männer vor dem Lagerhaus, einer mit Pistole.
+
+## Kran am Ende des Nachthafens (todo (2074)) -- offen
+
+Disc 2, Index 51: Wenn Angela in den Container 242 steigt, hebt sich die Kamera zum Kran, und dessen Arm schwenkt nach rechts ins Bild.

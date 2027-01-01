@@ -82885,3 +82885,14 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** Der Schlüssel hebt `render_mode = 2` für Gegner-Akteure auf, das Szenenende setzt es zurück. Abweichung: Auf der DC bleibt der Mann danach sichtbar, aber außer Dienst; der Port kennt diesen Zustand nicht.
 - **Gemessen** (Disc 2, 51): beide Szenen neu wie im Video; mit `HH_ACM_ROOM_HIDDEN_OLD=1` wird in `CUT01` keiner gezeigt. `CUT05` über `HH_CONDFLAG=112:44 HH_FIRE_EVENT=0x13:48`.
 - Regression 12/15/20/27, Disc 2 51/79: err=0.
+
+## (2074) Szenen: Weltobjekte wurden doppelt gedreht (`HH_ACM_WORLD_ROT_OLD`)
+
+- **Gefunden** am Spielvideo, `DOCKS_CUT07` (11611 bis 11621 s): Der Kranarm schwenkte im Port auf der falschen Seite, am Ende war nur leerer Himmel zu sehen.
+- **ROM:** Beim Betreten setzt `FUN_8c04ad62` die Eigendrehung jedes Akteurs auf 0 (0x8c04b020, `FUN_8c09a69c(obj+8, 0, 0, 0)`), beim Verlassen nicht zurück. Die Drehung steckt im Wurzelknochen des Clips.
+- **Port:** tat das nur für Held und Gegner.
+- **Gebaut:** auch für Weltobjekte (Spurart 4).
+- **Betroffen** sind vier der 13 geprüften Szenen: `DOCKS_CUT07` (167,5°), `LAB_CUT03` (Alarmlampe, 90°), `E3_SHIP_CUT09A/09B` (Container, unter 1°). Die Clips beginnen mit genau diesen Winkeln. `E2_HQ_CUT03` startete im Test nicht; `GAS_CUT07/08` und `LAB_CUT12` sind nicht geprüft.
+- **Gemessen:** Kranarm wie im Video; Alarmlampe sitzt richtig an der Wand und wirft ihren roten Schein darauf (kein Videovergleich).
+- Szenen `LAB_CUT05/14/16/22` und `DOCKS_CUT05` angesehen, ohne Auffälligkeit. `LAB_CUT15/21` haben keine Kamerafahrt, das stehende Bild gehört so.
+- Regression 12/17/27, Disc 2 51/66/72: err=0.

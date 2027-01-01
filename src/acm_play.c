@@ -225,6 +225,7 @@ static int acm_vis_off(void)
     return off;
 }
 
+static uint8_t g_room_hidden[ACM_MAX_TRACKS];   /* (2073) out of play (render_mode 2) before the scene */
 static void acm_actor_visibility(const AcmScene *sc, int entering)
 {
     ObjectManager *mgr = objman_get_global();
@@ -345,6 +346,13 @@ void acm_play_stop(void)
     if (g_mode_handle) { game_mode_pop(g_mode_handle); g_mode_handle = 0; }   /* (808)/(860) */
     acm_hold_enemies(g_scene, 0);                                 /* (810) */
     acm_actor_visibility(g_scene, 0);                             /* (892) */
+    for (int ti = 0; ti < ACM_MAX_TRACKS; ti++) {                 /* (2073) 0x8c04af58: record +0 as it was */
+        if (!g_room_hidden[ti]) continue;
+        g_room_hidden[ti] = 0;
+        ObjectManager *mgr = objman_get_global();
+        GameObject *o = (mgr && ti < g_scene->tracks_open && g_scene->tracks[ti].port_slot >= 0) ? objman_get(mgr, g_scene->tracks[ti].port_slot) : NULL;
+        if (o) o->render_mode = 2;
+    }
     fprintf(stderr, "[acm] Ende nach %d Bildern (%.1f s): %d Positionen gesetzt, "
                     "%d Posen gestartet, %d Kamerapfade, Tonruf %s, %d Effektschaltungen "
                     "uebersprungen\n",
@@ -583,6 +591,19 @@ static void acm_play_step(void)
                 if (!acm_vis_off()) {                   /* (892) 0x8c04b6be.. */
                     if (k->n_f > 6 && k->f[6]) o->flags &= ~OBJ_FLAG_VISIBLE;
                     if (k->f[3])               o->flags |=  OBJ_FLAG_VISIBLE;
+                    /* (2073) obj+3 is also what the room system clears (0x8c06edbc),
+                     * so this key (0x8c04b6dc) brings back an enemy whose room was
+                     * not entered yet; he stays out of play.  The port keeps that
+                     * in render_mode: DOCKS_CUT01 played to an empty yard.
+                     * HH_ACM_ROOM_HIDDEN_OLD=1 = alt. */
+                    if (k->f[3] && t->f[0] == ACM_ACTOR_ENEMY && o->render_mode == 2 && ti < ACM_MAX_TRACKS) {
+                        static int rh_old = -1;
+                        if (rh_old < 0) { const char *e = getenv("HH_ACM_ROOM_HIDDEN_OLD"); rh_old = (e && e[0] == '1'); }
+                        if (!rh_old) {
+                            o->render_mode = 0; g_room_hidden[ti] = 1;
+                            fprintf(stderr, "[acm] Bild %d: '%s' (Raum noch nicht betreten) fuer die Szene gezeigt\n", g_frame, o->name);
+                        }
+                    }
                 }
                 /* (451) Und die Pose starten -- `FUN_8c04ab9c(objekt,
                  * schluessel[0x40])`, wobei `[0x40]` der beim Vorladen

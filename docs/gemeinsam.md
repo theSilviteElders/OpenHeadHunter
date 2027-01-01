@@ -692,3 +692,7 @@ Wolfpack-HQ F3: In der Lauschszene an der Tür hält Jack die Pistole in beiden 
 ## Gespräch auf der Schiffsbrücke (todo (2072)) -- offen
 
 Disc 2, `./headhunter --discs 2 --ahf-index 79`, Brücke betreten: Die zwei Arbeiter stehen einander zugewandt und reden beide mit den Händen.
+
+## Gespräche im Nachthafen (todo (2073)) -- offen
+
+Disc 2, `./headhunter --discs 2 --ahf-index 51`: Die Eingangsszene zeigt zwei maskierte Männer vor dem Lagerhaus, einer mit Pistole.

@@ -82876,3 +82876,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen** (Disc 2, 79, `HH_FIRE_EVENT=0x13:54`, sekündlich): beide Männer stehen und gestikulieren wie im Video.
 - Ohne Abweichung verglichen: `E3_MALL_CUT02/05/08`, `E3_SHIP_CUT08/09A/09B`, `E2_HQ_CUT08/10`.
 - Regression 12/15/16/20/27, Disc 2 79: err=0.
+
+## (2073) Szenen zeigen Gegner, deren Raum noch nicht betreten ist (`HH_ACM_ROOM_HIDDEN_OLD`)
+
+- **Gefunden** am Spielvideo: `DOCKS_CUT01` (ab 11069 s) und `DOCKS_CUT05` (ab 11350 s) liefen im Port ohne die beiden maskierten Männer, man sah nur die Wand und die Untertitel.
+- **ROM:** Das Raumsystem schaltet Gegner fremder Räume mit `gegner+0 = 0` und `objekt+3 = 0` ab (0x8c06edb4, 0x8c06edbc). Der `CHCK`-Schlüssel der Szene setzt `objekt+3 = 1` (0x8c04b6dc), und das Szenenende stellt `gegner+0` wieder her (0x8c04af58).
+- **Port:** Das Raumsystem nutzt `render_mode = 2`, der Schlüssel setzte nur `OBJ_FLAG_VISIBLE`.
+- **Gebaut:** Der Schlüssel hebt `render_mode = 2` für Gegner-Akteure auf, das Szenenende setzt es zurück. Abweichung: Auf der DC bleibt der Mann danach sichtbar, aber außer Dienst; der Port kennt diesen Zustand nicht.
+- **Gemessen** (Disc 2, 51): beide Szenen neu wie im Video; mit `HH_ACM_ROOM_HIDDEN_OLD=1` wird in `CUT01` keiner gezeigt. `CUT05` über `HH_CONDFLAG=112:44 HH_FIRE_EVENT=0x13:48`.
+- Regression 12/15/20/27, Disc 2 51/79: err=0.

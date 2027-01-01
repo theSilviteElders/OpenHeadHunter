@@ -82557,7 +82557,7 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 ### (2039) Nachtrag: Schießtest B-3 (Index 43) gegen das Spielvideo (4833 s)
 
 - Startbild, Kisten, Licht und Radar wie im Original.
-- **Offen:** Das Original zeigt „TIME 00:00“ schon beim Aufblenden, der Port erst nach einer Sekunde „00:01“. Das ROM setzt den Wert beim Beginn auf −1 (0x8c0941f2, dann keine Anzeige), und das Skript meldet erst nach 1 s den Wert 1. Woher die Null kommt, ist nicht gefunden.
+- **Erledigt mit (2066).** Das Original zeigt „TIME 00:00“ schon beim Aufblenden, der Port erst nach einer Sekunde „00:01“. Das ROM setzt den Wert beim Beginn auf −1 (0x8c0941f2, dann keine Anzeige), und das Skript meldet erst nach 1 s den Wert 1. Die Null schreibt der Aufrufer hinterher (0x8c093014).
 
 ## (2040) Bombenkoffer: Codetafel wieder ganz im Bild (`HH_BOMBCASE_GROUND_OLD`)
 
@@ -82808,3 +82808,16 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** `game_mode_sim_runs()` und `game_mode_render_runs()`, geprüft vor diesen Takten.
 - **Gemessen:** in der Pause 54: 72 → 0, 24: 4 → 0; ohne Änderung auch 20, 22, 30, 52 und Disc 2 64, 68, 74. Vor dem Menü bewegt sich alles wie bisher.
 - Regression 11/15/24/27/36/54: err=0.
+
+## (2066) Lizenzprüfungen: „TIME 00:00“ steht ab dem ersten Bild (`HH_LICENCE_TIME0_OLD`)
+
+- **Gefunden** im Spielvideo (B-3, 4834 s; C-1, 1935 s). Der Port ließ die Zeile „TIME“ leer, bis das Skript die erste Zeit meldete: bei B-3 eine Sekunde, bei C-1 den ganzen Countdown.
+- **ROM:** `API[536]` Modus 3 (`FUN_8c092f88`, 0x8c093008) ruft nach `FUN_8c0941d4` (Zeit = −1) noch `FUN_8c0941b4(0)` (0x8c093014). Gilt für alle 16 Prüfungen.
+- **Gemessen:** Index 43 alt leer, neu „00:00“; Index 45 „00:00“ im Countdown, wie im Video.
+- Regression 11/15/27/39/45: err=0.
+
+### (2066) Nachtrag: Ankünfte mitten im Spiel gegen das Video
+
+- Ankünfte aus `src/level_spawns.h` als Wechselkette gefahren: Mall und Bank 23 von 30, Schiff 21, Labor 27, Tankstelle/HQ/Bombentunnel/Villa 25. Je ein Bild, von Hand mit dem Video verglichen; nicht jede Ankunft kommt im Video vor.
+- Rote Dreiecke an Leitern und Schaltern gehören ins Original (6364 s, dieselbe Leiter).
+- **Offen:** Disc 2, `SXX_LAB_UGROUND` aus `SXX_LAB_DOME_AS`: Solange Jack nach der Ankunft steht, verdeckt ein Türsturz aus `hall_room` die Sicht; nach den ersten Schritten ist sie frei. Auge y 590,2, Unterkante des Sturzes 590. Die Höhenformel stimmt mit `FUN_8c033d9c` überein (Blickhöhe 103 bei Abstand 59). Im Video kommt diese Ankunft nicht vor, entscheiden kann nur Flycast.

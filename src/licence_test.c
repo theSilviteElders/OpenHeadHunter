@@ -159,6 +159,11 @@ void licence_test_api(int mode, int arg2, int arg3)
     case 3:     /* FUN_8c0941d4 */
         g.beat = 0; g.granted = 0; g.result = -1; g.score = -1;
         g.licence = arg2; g.target = arg3;
+        {   /* (2066) 0x8c093014: FUN_8c092f88 follows up with FUN_8c0941b4(0), so
+             * "TIME 00:00" stands from the first picture.  HH_LICENCE_TIME0_OLD=1 = old. */
+            const char *e = getenv("HH_LICENCE_TIME0_OLD");
+            if (!(e && e[0] == '1')) g.score = 0;
+        }
         g.list_up = 0; g.pending = 0; g.panel = 0;
         player_hp_heal(player_hp_max());                       /* 0x8c2e1ab0 = 100 */
         g.active = 1;

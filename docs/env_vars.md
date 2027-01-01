@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1603 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1604 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -883,12 +883,13 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1603 Variablen.
 | `HH_LEVEL_TABLES_OLD` | `src/asb_api.c:35805` | (1884) FUN_8c094e6c, the level start, empties these; no script does it (none of the 217 calls API[564]) and the port did not either, so they grew from level to level: FUN_8c06e844  rooms: the VR range's room 35 sent i… |
 | `HH_LEVEL_WAIT_OLD` | `src/asb_api.c:15175` | (1819) and until the detection level ai+0xb0 is full: the tail of FUN_8c0ddda4 (0x8c0dde52 fails) raises +0x324 AND +0x320.  The port let the Fire through and swallowed the shot in asb_enemy_shoot_spread, the subgoal … |
 | `HH_LGTS_DUMP` | `src/asw_loader.c:3991` | Was: a hand-fitted parse that read the colour at a guessed offset, treated LGTS as a fixed 28-byte record, and stopped at NOPO -- leaving 'offset' inside the block's own sub-tag stream, so the outer loop resumed on HO… |
-| `HH_LICENCE_GOTO` | `src/licence_test.c:242` | HH_LICENCE_GOTO="<frame>:<x>:<y>:<z>" -- put the hero down there (a headless check of a finish zone: the on-foot tests end on event 9 with their exit zone, see todo (705)). |
-| `HH_LICENCE_PULSE_OLD` | `src/licence_test.c:261` | (1932) FUN_8c09346c runs once a tick (30 a second) and counts the panel, the two pulsing lines and msg_delay there; the port counted the first three once a picture, twice as fast at 60.  HH_LICENCE_PULSE_OLD=1 = alt. |
+| `HH_LICENCE_GOTO` | `src/licence_test.c:247` | HH_LICENCE_GOTO="<frame>:<x>:<y>:<z>" -- put the hero down there (a headless check of a finish zone: the on-foot tests end on event 9 with their exit zone, see todo (705)). |
+| `HH_LICENCE_PULSE_OLD` | `src/licence_test.c:266` | (1932) FUN_8c09346c runs once a tick (30 a second) and counts the panel, the two pulsing lines and msg_delay there; the port counted the first three once a picture, twice as fast at 60.  HH_LICENCE_PULSE_OLD=1 = alt. |
 | `HH_LICENCE_REBUILD` | `src/game_main.c:3653` | (1880) 0x8c094116..0x8c094134 / 0x8c0931b6: FUN_8c0dcc50 (the checkpoint in place, event 7), FUN_8c09568c (the entry), then event 1 at the level script.  Nothing is rebuilt: the script remembers that it has loaded, so… |
 | `HH_LICENCE_RESTART` | `src/game_main.c:3644` | (677) The licence test's result list (API[536] modes 0/1): PLAY AGAIN / Retry = the level rebuilt from its archive (the DC restores the checkpoint and re-fires event 1 at the script; the rebuild is that from the top);… |
-| `HH_LICENCE_TEST` | `src/licence_test.c:279` | HH_LICENCE_TEST="<frame>:<key>,..." keys u/d/a/b (30 Hz frames) |
-| `HH_LICENCE_TRACE` | `src/licence_test.c:267` |  |
+| `HH_LICENCE_TEST` | `src/licence_test.c:284` | HH_LICENCE_TEST="<frame>:<key>,..." keys u/d/a/b (30 Hz frames) |
+| `HH_LICENCE_TIME0_OLD` | `src/licence_test.c:164` | FUN_8c093e8c static void clear(void) { if (g.result != -1) return; int group = (g.licence >> 2) & 3; g.beat = (g.score >= 0 && g.score < licence_score(g.licence)) ? 1 : 0; g.granted = 0; int tier = asb_numbered_flag_q… |
+| `HH_LICENCE_TRACE` | `src/licence_test.c:272` |  |
 | `HH_LIC_DONE` | `src/asb_vm.c:1685` |  |
 | `HH_LIC_TEST` | `src/asb_vm.c:1677` | HH_LIC_TEST=<frame>: the licence progression and the two selection rings. The control arm is HH_LIC_DONE=<n>, the number of TRAINING licences per group that are marked completed. At 2 nothing may promote and nothing m… |
 | `HH_LIGHTMODEL` | `src/lighting.c:377`, `src/pause_menu.c:2625` | (1137) the night goggles: 0x8c0c434c..0x8c0c43b8 writes 1.0 to every vertex's light value instead of lighting it -- unlit, full colour static int model = -1;                 /* HH_LIGHTMODEL=0: unlit, a control arm |

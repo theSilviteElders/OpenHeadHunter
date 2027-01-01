@@ -667,3 +667,11 @@ Disc 2, Übergang vom Schiffsdeck F1 in den Frachtraum („Queen of Hearts B1“
 ## Welt steht im Pausemenü (todo (2065)) -- offen
 
 `./headhunter --ahf-index 54`: Ein fahrendes Auto merken, Menü öffnen, einige Sekunden warten, schließen. Das Auto fährt von derselben Stelle weiter, die Ampeln haben nicht geschaltet.
+
+## Zeitanzeige in den Lizenzprüfungen (todo (2066)) -- offen
+
+`./headhunter --ahf-index 43`: Oben links steht „TIME 00:00“ schon beim Aufblenden. Ebenso beim Rennen (`--ahf-index 45`) während des Countdowns.
+
+## Kamera am Türsturz im Laboruntergeschoss (todo (2066), Nachtrag) -- offen, braucht Flycast
+
+Disc 2, vom Labordom zurück ins Untergeschoss (B1), nach dem Laden nichts drücken: Verdeckt ein Türsturz die Sicht auf Jack, oder ist sie frei?

@@ -2568,6 +2568,73 @@ static int level_scene_update(float dt)
     return rc;
 }
 
+/* (2067) HH_FLOAT_AUDIT: lower edge of every placed model (name with a path)
+ * against the highest level triangle under it.  gap > 0 floats, < 0 is sunk.
+ * A probe, not ROM. */
+static float audit_support(const ObjectManager *mgr, int self, float x, float z, float top)
+{
+    float best = -1e9f;
+    for (int i = 0; i < mgr->count; i++) {
+        const GameObject *o = mgr->slots[i];
+        if (i == self || !o || !o->aob_model || !(o->flags & OBJ_FLAG_VISIBLE)) continue;
+        const AOBModel *m = o->aob_model;
+        if (m->node_count >= 20) continue;
+        int p = 0;
+        for (int f = 0; f < m->surface_count; f++)
+            for (int t = 0; t < m->surf_strip_count[f]; t++) {
+                int n = m->surf_strip_lens[f][t];
+                float w[3][3];
+                for (int c = 0; c < n && p + c < m->index_count; c++) {
+                    const AOBVertex *v = &m->vertices[m->indices[p + c]];
+                    float l[3] = { v->x, v->y, v->z };
+                    memcpy(w[0], w[1], sizeof(w[0])); memcpy(w[1], w[2], sizeof(w[0]));
+                    obj_local_to_world(o, l, w[2]);
+                    if (c < 2) continue;
+                    float d = (w[1][2]-w[2][2])*(w[0][0]-w[2][0]) + (w[2][0]-w[1][0])*(w[0][2]-w[2][2]);
+                    if (fabsf(d) < 1e-3f) continue;
+                    float a = ((w[1][2]-w[2][2])*(x-w[2][0]) + (w[2][0]-w[1][0])*(z-w[2][2])) / d;
+                    float b = ((w[2][2]-w[0][2])*(x-w[2][0]) + (w[0][0]-w[2][0])*(z-w[2][2])) / d;
+                    if (a < 0 || b < 0 || a + b > 1) continue;
+                    float y = a*w[0][1] + b*w[1][1] + (1-a-b)*w[2][1];
+                    if (y <= top && y > best) best = y;
+                }
+                p += n;
+            }
+    }
+    return best;
+}
+static void float_audit(void)
+{
+    const ObjectManager *mgr = objman_get_global();
+    for (int i = 0; mgr && i < mgr->count; i++) {
+        const GameObject *o = mgr->slots[i];
+        if (!o || !o->aob_model || !strchr(o->name, '\\') || !(o->flags & OBJ_FLAG_VISIBLE)) continue;
+        const AOBModel *m = o->aob_model;
+        float lo = 1e9f, hi = -1e9f, cx = 0, cz = 0, px[8], pz[8]; int nv = 0, np = 0;
+        for (int v = 0; v < m->vertex_count; v++) {
+            float l[3] = { m->vertices[v].x, m->vertices[v].y, m->vertices[v].z }, w[3];
+            obj_local_to_world(o, l, w);
+            if (w[1] < lo) lo = w[1];
+            if (w[1] > hi) hi = w[1];
+            cx += w[0]; cz += w[2]; nv++;
+        }
+        if (!nv) continue;
+        cx /= nv; cz /= nv; px[np] = cx; pz[np++] = cz;
+        for (int v = 0; v < m->vertex_count && np < 8; v++) {
+            float l[3] = { m->vertices[v].x, m->vertices[v].y, m->vertices[v].z }, w[3];
+            obj_local_to_world(o, l, w);
+            if (w[1] < lo + 2.0f) { px[np] = cx + 0.8f*(w[0]-cx); pz[np++] = cz + 0.8f*(w[2]-cz); }
+        }
+        float gap = 1e9f;
+        for (int q = 0; q < np; q++) {
+            float g = lo - audit_support(mgr, i, px[q], pz[q], 0.5f*(lo+hi));
+            if (fabsf(g) < fabsf(gap)) gap = g;
+        }
+        fprintf(stderr, "[float] %d '%s' Mitte (%.0f %.0f) y %.1f..%.1f Abstand %.1f Knoten %d rot (%.2f %.2f %.2f)\n",
+                i, o->name, cx, cz, lo, hi, gap, m->node_count, o->rot[0], o->rot[1], o->rot[2]);
+    }
+}
+
 static int level_scene_tick(float dt)
 {
     /* (2029) A film stops the game: FUN_8c09e904 comes back when it is over.
@@ -4081,6 +4148,11 @@ static int level_scene_tick(float dt)
     asb_enemy_bodies_hold(1);
     objman_update_all(objman_get_global(), sim ? dt : 0.0f);
     asb_enemy_bodies_hold(0);
+    {   /* (2067) HH_FLOAT_AUDIT=<Bild>: Messsonde, float_audit() */
+        static int at = -2, n = 0;
+        if (at == -2) { const char *e = getenv("HH_FLOAT_AUDIT"); at = e ? atoi(e) : -1; }
+        if (at >= 0 && n++ == at) float_audit();
+    }
     {   /* (1580) HH_OBJ_POS_EVERY=<n>: Messsonde, alle n Bilder jedes Objekt
          * mit Lage, Drehung, Animationszeit und Flaggen -- zwei Laeufe
          * vergleichen, um Nichtdeterminismus einem Objekt zuzuordnen. */

@@ -82821,3 +82821,10 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - Ankünfte aus `src/level_spawns.h` als Wechselkette gefahren: Mall und Bank 23 von 30, Schiff 21, Labor 27, Tankstelle/HQ/Bombentunnel/Villa 25. Je ein Bild, von Hand mit dem Video verglichen; nicht jede Ankunft kommt im Video vor.
 - Rote Dreiecke an Leitern und Schaltern gehören ins Original (6364 s, dieselbe Leiter).
 - **Offen:** Disc 2, `SXX_LAB_UGROUND` aus `SXX_LAB_DOME_AS`: Solange Jack nach der Ankunft steht, verdeckt ein Türsturz aus `hall_room` die Sicht; nach den ersten Schritten ist sie frei. Auge y 590,2, Unterkante des Sturzes 590. Die Höhenformel stimmt mit `FUN_8c033d9c` überein (Blickhöhe 103 bei Abstand 59). Im Video kommt diese Ankunft nicht vor, entscheiden kann nur Flycast.
+
+## (2067) Messsonde `HH_FLOAT_AUDIT=<Bild>`: schweben oder stecken platzierte Objekte?
+
+- **Anlass:** (2063), die Empfangsdame steckte in der Wand. Die Sonde misst für jedes Modell mit Pfad im Namen den Abstand der Unterkante zur nächsten Dreiecksfläche darunter.
+- **Gelaufen** über Disc 1 und Disc 2, je Level der Zustand nach 60 Bildern beim Direktstart; später gesetzte Objekte fehlen also.
+- **Kein Fehler gefunden.** Im Bild nachgesehen: Dosen in HQ F3 (genau die Skriptwerte), Bombe unter der Treppe (`BOMB_STAIRS`), Container am Kran, Schaltschrank im Kanal, Auto in der Stadt, Kisten beim Deckkampf (im Gestell), `Greywolf_Body` (im Tank). Die übrigen Ausreißer sind nach Namen und Lage Wandgeräte, Lüfter, Aufzüge, Laser; die sind nicht einzeln angesehen.
+- **Fallen der Sonde:** Figuren und unbenutzte Autos melden −50 bis −99, weil sie die ungestellten Ecken misst. Flächen an- und abgeschalteter Objekte zählen nur, wenn sie gerade sichtbar sind.

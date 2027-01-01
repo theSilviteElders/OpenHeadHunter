@@ -82896,3 +82896,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen:** Kranarm wie im Video; Alarmlampe sitzt richtig an der Wand und wirft ihren roten Schein darauf (kein Videovergleich).
 - Szenen `LAB_CUT05/14/16/22` und `DOCKS_CUT05` angesehen, ohne Auffälligkeit. `LAB_CUT15/21` haben keine Kamerafahrt, das stehende Bild gehört so.
 - Regression 12/17/27, Disc 2 51/66/72: err=0.
+
+## (2075) Treffer während einer Szene reißen Jack nicht mehr aus ihr heraus (`HH_HIT_SCENE_OLD`)
+
+- **Gefunden** an `GAS_CUT09A` (Feuerlöscher), mit noch lebendem Biker daneben: Nach dem ersten Treffer spielte Jack `STUMBLE_BACKWARD`, drehte sich und stand neben dem in der Luft sprühenden Löscher.
+- **ROM:** `FUN_8c10e8b6` zieht Lebenspunkte ab, vibriert und schreit sofort. Die Körperreaktion steht danach nur in `ctx` (Zustand 12 bei 0x8c10ec9a/0x8c10ed00, Clip 77 bis 80 in `+0x194`, leichte Folge `+0x2d4`). Abgespielt wird sie im Heldentakt `FUN_8c103168`, und der ruht in den Modi 0, 18, 0x17 und 29. `ctx+0xa8` summiert sich in der Zeit weiter.
+- **Gebaut:** `hero_hit_react()` merkt die Reaktion vor, solange `game_mode_runs_hero()` nein sagt; `hero_hit_tick()` holt sie nach. Rangfolge wie 0x8c10e9dc, 0x8c10ea0c, 0x8c10ea38.
+- **Gemessen** (Index 12, `HH_CONDFLAG=134:22 HH_ACM_FORCE=GAS_CUT09A`): neu hält Jack den Löscher bis zum Ende und stolpert danach; alt wandert er weg.
+- **Tankstellenszenen** mit dem Video verglichen: `GAS_CUT03/07/08/09B/X` ohne Abweichung. Überwachungskamera `E2_BANK_CUT01` (7138 s): Schrift an der Balkenkante wie im Original; Ramirez ist seit (2073) zu sehen, weitere Nutznießer `GAS_CUTWORKSHOP` und `GAS_CUTX`.
+- Regression mit `HH_FUZZ=7`: 12/15/24/27, Disc 2 51/68: err=0.

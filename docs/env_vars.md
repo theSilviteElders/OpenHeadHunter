@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1612 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1613 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -609,7 +609,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1612 Variablen.
 | `HH_FIRE_TRACE` | `src/player_fire.c:197`, `src/player_fire.c:252`, `src/player_fire.c:359` … | (724) the DC's aim assist (weapon_table.c): a target whose lateral offset from the aim line stays inside the distance ramp wins over one that is merely inside the cone.  Used to PREFER, never to reject -- what FUN_8c1… |
 | `HH_FIRE_WAIT_OLD` | `src/asb_api.c:9789`, `src/game_main.c:4821` | (1882) |
 | `HH_FIXED_DT` | `sdk/impl/kamui2.c:2504`, `src/positional_audio.c:72`, `src/ui_text.c:355` | `HH_FIXED_DT=<bilder je sekunde>` -- die Bildzeit NICHT von der Uhr nehmen, sondern fest. Warum das noetig war (todo.md 556): ein Bildvergleich zur Pruefung einer Renderaenderung war in diesem Projekt gar nicht moegli… |
-| `HH_FLINCH_TEST` | `src/hero_hit.c:403` | (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1 FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind", ctx+0x2d8) the record's own +0x1c = 3, HitBack if (light_enabled() && (kind == 0 … |
+| `HH_FLINCH_TEST` | `src/hero_hit.c:445` | (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1 FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind", ctx+0x2d8) the record's own +0x1c = 3, HitBack if (light_enabled() && (kind == 0 … |
 | `HH_FLINCH_TRACE` | `src/hero_aim_pose.c:732` |  |
 | `HH_FLOAT_AUDIT` | `src/game_main.c:4153` | (1628) Verkehr VOR der Knotenrechnung: traffic_tick lief in asb_manager_execute_all, also NACH objman_update_all -- gezeichnet wurde jedes Verkehrsauto an seiner Lage des VORIGEN Bildes (26..45 Einheiten hinter pos), … |
 | `HH_FLOOR_PROBE` | `src/camera_script.c:1422` | HH_FLOOR_PROBE="<x>:<z>": every _col polygon a vertical through that XZ crosses (+5000..-5000), once, at frame 300 |
@@ -647,7 +647,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1612 Variablen.
 | `HH_FOOTSTEP_LOG` | `src/asb_api.c:27766`, `src/footsteps.c:153`, `src/footsteps.c:202` … | BERICHTIGT 2026-08-26. "ai_set_goal" war nie belegt und hat mit KI nichts zu tun. `FUN_8c0291ba` popt zwei Ganzzahlen und reicht sie an `FUN_8c0d73e4(bit, an)` weiter -- eine Setz/Loesch-Operation auf einem einzelnen … |
 | `HH_FOOTSTEP_STRIDE` | `src/footsteps.c:317` |  |
 | `HH_FOOTSTEP_TRACE` | `src/asb_api.c:27662`, `src/footsteps.c:480` | DC: pops (tier, material) and forwards to FUN_8c076fc4, a trivial one-line indexed-array setter (`table[index] = value`) writing the 13-slot block at 0x8c240168 (memset to 0 by FUN_8c074160/API[374], i.e. cleared per … |
-| `HH_FORCE_HEAVY` | `src/hero_hit.c:251` | (1861) ctx+0xa8 is the damage of ONE tick: the hero tick clears it every time (0x8c103434, all branches).  The port summed the whole fight up, so from the third pistol hit on every one was a stumble -- which stood Jac… |
+| `HH_FORCE_HEAVY` | `src/hero_hit.c:272` | (2075) FUN_8c10e8b6 takes the HP, rumbles and cries at once, but the body's part is only written into ctx (state 12 at +0x198, the clip at +0x194, the light sequence at +0x2d4); the hero tick FUN_8c103168 plays it, an… |
 | `HH_FORCE_IN_PLAY` | `src/asb_api.c:19402` | HH_FORCE_IN_PLAY=<enemy>: PROBE, not ROM -- that enemy is never taken out of play (to measure goals of scripted-in bosses, 1565) |
 | `HH_FPS` | `sdk/impl/kamui2.c:2626` | `HH_FPS=<sekunden>` -- alle N Sekunden Bildrate und Bildzeit melden. Es gab bisher KEINE Messung dafuer; "es ruckelt" liess sich deshalb nicht von "es ist gedeckelt" unterscheiden. Die Zahlen kommen VOR dem Bildratend… |
 | `HH_FREE_AMMO` | `src/hero_weapon.c:181` | HH_FREE_AMMO=1 sets the ROM's own debug gate DAT_8c14addc (probe for cadence measurements: no reserve needed) |
@@ -743,7 +743,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1612 Variablen.
 | `HH_HERO_ACTION` | `src/hero_action.c:53` |  |
 | `HH_HERO_ACTION_SHOT` | `src/hero_action.c:256` | 0x8c10881e: in the first +0x304 frames he goes on gliding at 0.1 if (f < g.follow) glide(hero, 1.0f - powf(0.9f, ticks)); {   /* HH_HERO_ACTION_SHOT=<datei>[:<bild>]: ein Bild bei diesem Clipbild (Vorgabe 12) |
 | `HH_HERO_ACTION_TRACE` | `src/hero_action.c:60` |  |
-| `HH_HERO_ARMOUR_BONUS` | `src/hero_hit.c:465` | (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1 FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind", ctx+0x2d8) the record's own +0x1c = 3, HitBack if (light_enabled() && (kind == 0 … |
+| `HH_HERO_ARMOUR_BONUS` | `src/hero_hit.c:510` | (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1 FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind", ctx+0x2d8) the record's own +0x1c = 3, HitBack if (light_enabled() && (kind == 0 … |
 | `HH_HERO_BODY` | `src/hero_body.c:462` |  |
 | `HH_HERO_BODY_MASK` | `src/hero_aim_pose.c:316` | (1769) 0x8c103f48..0x8c104070: the sounds of the gun coming up (ctx+0xfc crosses 0.2; not at the wall, ctx+0x328, unless peeking, ctx+0x158) and going down (below 0.9 again). if (aim > 0.2f && s_aim <= 0.2f && (hero_w… |
 | `HH_HERO_BODY_TRACE` | `src/hero_body.c:556` |  |
@@ -751,10 +751,10 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1612 Variablen.
 | `HH_HERO_BONE_TRACE` | `src/object.c:469` | (794) the hero's weapon layer, slots 0..14 (FUN_8c10fc30) bike_rider_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);   /* (912) hero_gait_bone(obj, bi, &interp.qx, &interp.qy, &interp.qz, &interp.qw);  … |
 | `HH_HERO_CLIP_TRACE` | `src/object.c:550` | (1956) the roll's lowest frame has 9.9: left out, the hip kept the frame before (20.2) and he hung 10 units over the ground if (hon && (h > 10.0f \|\| (h > 0.0f && hero_roll_active()))) model->nodes[ni].local_matrix[7… |
 | `HH_HERO_CROUCH` | `src/hero_crouch.c:35` |  |
-| `HH_HERO_CRY` | `src/hero_hit.c:60` | (1736) The cry, the tail of FUN_8c10e8b6 (0x8c10eda4..0x8c10edfa): a coin flip (FUN_8c0b6cc4(0,1) == 0), or kind 2/3 always, and the lock G_8c152468 < clock: one of the five of bank 0x8c240104 -- Hero\JackHit1..5 or A… |
+| `HH_HERO_CRY` | `src/hero_hit.c:63` | (1736) The cry, the tail of FUN_8c10e8b6 (0x8c10eda4..0x8c10edfa): a coin flip (FUN_8c0b6cc4(0,1) == 0), or kind 2/3 always, and the lock G_8c152468 < clock: one of the five of bank 0x8c240104 -- Hero\JackHit1..5 or A… |
 | `HH_HERO_FALL_POSE` | `src/hero_fall.c:52` | row 42 of JACK.AAD, behind THROW_LONG (41) static int fall_clip(const struct GameObject *o) { for (int i = 0; i < o->anim->clip_count; i++) if (strcasecmp(o->anim->clips[i].name, "FALL") == 0) return i; return -1; } i… |
 | `HH_HERO_FALL_TRACE` | `src/hero_fall.c:35` | 0x8c10a334: FUN_8c0d686c(G_8c2400e4, slot 0, 0.0, 0.28) |
-| `HH_HERO_FLINCH` | `src/hero_hit.c:74` | (1736) The cry, the tail of FUN_8c10e8b6 (0x8c10eda4..0x8c10edfa): a coin flip (FUN_8c0b6cc4(0,1) == 0), or kind 2/3 always, and the lock G_8c152468 < clock: one of the five of bank 0x8c240104 -- Hero\JackHit1..5 or A… |
+| `HH_HERO_FLINCH` | `src/hero_hit.c:77` | (1736) The cry, the tail of FUN_8c10e8b6 (0x8c10eda4..0x8c10edfa): a coin flip (FUN_8c0b6cc4(0,1) == 0), or kind 2/3 always, and the lock G_8c152468 < clock: one of the five of bank 0x8c240104 -- Hero\JackHit1..5 or A… |
 | `HH_HERO_GAIT_OLD` | `src/hero_gait.c:23` | hero_gait.c -- (1849) see hero_gait.h. #include "hero_gait.h" #include <math.h> #include <stdio.h> #include <stdlib.h> #include <string.h> #include <strings.h> #include "aoa_loader.h" #include "asb_vm.h" #include "her… |
 | `HH_HERO_GAIT_TRACE` | `src/hero_gait.c:122`, `src/hero_gait.c:200` |  |
 | `HH_HERO_GATE_OFF` | `src/game_mode_flags.c:166` | (809) The object tick's hero branch (0x8c0f1dfc..0x8c0f1e42) asks FUN_8c073980 four times and skips the hero tick FUN_8c103168 in modes 0, 18, 23 (0x17, the cutscene, (808)) and 29: no move, no fire, no weapon, no arm… |
@@ -772,7 +772,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1612 Variablen.
 | `HH_HERO_HIDE_OLD` | `src/asb_api.c:23007` | (1729) *(ctx+0x24) + 3 = 0/1: the hero OBJECT's visible byte, the very byte API[21]/[22] (FUN_8c0217c0/e4) write on any object.  HH_HERO_HIDE_OLD=1 = old (the player's control only). |
 | `HH_HERO_HIDE_TRACE` | `src/asb_api.c:23011` | (1729) *(ctx+0x24) + 3 = 0/1: the hero OBJECT's visible byte, the very byte API[21]/[22] (FUN_8c0217c0/e4) write on any object.  HH_HERO_HIDE_OLD=1 = old (the player's control only). |
 | `HH_HERO_HIP_OLD` | `src/hero_crouch.c:172` |  |
-| `HH_HERO_HIT_TRACE` | `src/hero_hit.c:68`, `src/hero_hit.c:248` | (1736) The cry, the tail of FUN_8c10e8b6 (0x8c10eda4..0x8c10edfa): a coin flip (FUN_8c0b6cc4(0,1) == 0), or kind 2/3 always, and the lock G_8c152468 < clock: one of the five of bank 0x8c240104 -- Hero\JackHit1..5 or A… |
+| `HH_HERO_HIT_TRACE` | `src/hero_hit.c:71`, `src/hero_hit.c:269` | (1736) The cry, the tail of FUN_8c10e8b6 (0x8c10eda4..0x8c10edfa): a coin flip (FUN_8c0b6cc4(0,1) == 0), or kind 2/3 always, and the lock G_8c152468 < clock: one of the five of bank 0x8c240104 -- Hero\JackHit1..5 or A… |
 | `HH_HERO_INPUT_TRACE` | `src/game_main.c:3246` | HH_HERO_INPUT_TRACE=1: tempo, factors and speed every 15th frame while moving |
 | `HH_HERO_LEAN` | `src/hero_turn.c:173` |  |
 | `HH_HERO_LEAN_TRACE` | `src/hero_turn.c:180` |  |
@@ -809,17 +809,18 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1612 Variablen.
 | `HH_HIDE_OBJ` | `src/asw_loader.c:5543` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
 | `HH_HIDE_OBJ_DUMP` | `src/asw_loader.c:5547` | (1920) The world ends with its level.  A remembered name made API[56] say "already loaded" when the next level with a scripted world wanted the same file -- also with a menu in between -- and it started without any wo… |
 | `HH_HIP_OLD` | `src/object.c:2126` | Was `-atan2f(dx, dz)` -- a third, mutually inconsistent spelling of the same facing formula (the other two sites had it unnegated). See obj_yaw_for_direction() in object.h. |
-| `HH_HIT_ABORT_OLD` | `src/hero_hit.c:242` |  |
-| `HH_HIT_ACTION_OLD` | `src/hero_hit.c:301` | (1929) PORT RULE.  On the DC the hit takes hero state 6/7 over (0x8c10ec92), but that state alone gives back the controls it took (FUN_8c08e704(0) at 0x8c10b110) and answers the script: cut off, both would be missing.… |
+| `HH_HIT_ABORT_OLD` | `src/hero_hit.c:247` |  |
+| `HH_HIT_ACTION_OLD` | `src/hero_hit.c:333` | (1929) PORT RULE.  On the DC the hit takes hero state 6/7 over (0x8c10ec92), but that state alone gives back the controls it took (FUN_8c08e704(0) at 0x8c10b110) and answers the script: cut off, both would be missing.… |
 | `HH_HIT_CLASS_OLD` | `src/asb_api.c:12031` | (2023) What FUN_8c0fdf52 does by class.  Class 0 mirrors its gait phase, ai+0x30 = 1 - ai+0x30 (0x8c0fe0b8..c8): hit in mid-stride the legs jump. The grunt asks for class 0..2 only, not for a clip -- Greywolf has no S… |
 | `HH_HIT_ENEMY` | `src/asb_api.c:18249` | (755) 0x8c235588 -- die letzte Alarmposition. Die DC frischt sie im Gegnertakt unter zwei Bedingungen auf (DAT_8c14b0dc gesetzt, Zustand nicht 7/8); dieser Port setzt sie je Bild. Siehe enemy_alert.h. enemy_alert_tick… |
 | `HH_HIT_ONCE` | `src/asb_api.c:18253` | :3 / HH_HIT_ONCE: nur einmal |
-| `HH_HIT_OWNS_OLD` | `src/hero_hit.c:203` | (1926) HH_HIT_OWNS_OLD=1 = alt: only the pace was held, so a stick pressed or let go in the fall put RUN / STAND over it and he trod on the spot. |
-| `HH_HIT_RESTART_OLD` | `src/hero_hit.c:282` | (1675) FUN_8c10e8b6 0x8c10ea0c..0x8c10ea84: waehrend Zustand 12 laeuft (hier: g_left > 0), bekommt Art 2 keine neue Reaktion, und Art 3 nur, wenn gerade gestolpert wird -- ein laufender EXPLOSION-Clip (77/78) bleibt. … |
+| `HH_HIT_OWNS_OLD` | `src/hero_hit.c:208` | (1926) HH_HIT_OWNS_OLD=1 = alt: only the pace was held, so a stick pressed or let go in the fall put RUN / STAND over it and he trod on the spot. |
+| `HH_HIT_RESTART_OLD` | `src/hero_hit.c:314` | (1675) FUN_8c10e8b6 0x8c10ea0c..0x8c10ea84: waehrend Zustand 12 laeuft (hier: g_left > 0), bekommt Art 2 keine neue Reaktion, und Art 3 nur, wenn gerade gestolpert wird -- ein laufender EXPLOSION-Clip (77/78) bleibt. … |
 | `HH_HIT_RNG_OLD` | `src/asb_api.c:12011` | (1585) Beide Wuerfe mit dem DC-LCG: Muenze FUN_8c0b6cc4(0, 1) == 0 (0x8c0fe10e), Variante in FUN_8c0d6228 (Gruppe *0x8c24010c, 0x8c0fe136; ein Wurf 0..Anzahl-1, (1582)).  HH_HIT_RNG_OLD=1 = alt (libc rand). |
-| `HH_HIT_ROOT_MOTION` | `src/hero_hit.c:191` | (1675) Zustand 12 (0x8c109294) spielt den schweren Trefferclip mit der Abfolge der Rolle (Zustand 3, 0x8c107b94): FUN_8c07f258, dann FUN_8c07eb2c(&S[0x4b4], &S[0x90] = Wurzelpuffer, Clip, Bild), Bild +1 je Takt (FUN_8… |
-| `HH_HIT_TOTAL_OLD` | `src/hero_hit.c:235` | (1861) ctx+0xa8 is the damage of ONE tick: the hero tick clears it every time (0x8c103434, all branches).  The port summed the whole fight up, so from the third pistol hit on every one was a stumble -- which stood Jac… |
-| `HH_HIT_TURN` | `src/hero_hit.c:336` | (1677) FUN_8c10e8b6 0x8c10eb3a..0x8c10ec1a: Ziel ctx+0x2e0 = atan2 der Richtung Jack - Quelle (lokales +Z, sein Ruecken, zeigt dorthin), von hinten (> 90 Grad) + pi.  Zustand 12 zieht die Gier je Takt mit 0,3 hin (0x8… |
+| `HH_HIT_ROOT_MOTION` | `src/hero_hit.c:196` | (1675) Zustand 12 (0x8c109294) spielt den schweren Trefferclip mit der Abfolge der Rolle (Zustand 3, 0x8c107b94): FUN_8c07f258, dann FUN_8c07eb2c(&S[0x4b4], &S[0x90] = Wurzelpuffer, Clip, Bild), Bild +1 je Takt (FUN_8… |
+| `HH_HIT_SCENE_OLD` | `src/hero_hit.c:263` | (2075) FUN_8c10e8b6 takes the HP, rumbles and cries at once, but the body's part is only written into ctx (state 12 at +0x198, the clip at +0x194, the light sequence at +0x2d4); the hero tick FUN_8c103168 plays it, an… |
+| `HH_HIT_TOTAL_OLD` | `src/hero_hit.c:240` | (1861) ctx+0xa8 is the damage of ONE tick: the hero tick clears it every time (0x8c103434, all branches).  The port summed the whole fight up, so from the third pistol hit on every one was a stumble -- which stood Jac… |
+| `HH_HIT_TURN` | `src/hero_hit.c:368` | (1677) FUN_8c10e8b6 0x8c10eb3a..0x8c10ec1a: Ziel ctx+0x2e0 = atan2 der Richtung Jack - Quelle (lokales +Z, sein Ruecken, zeigt dorthin), von hinten (> 90 Grad) + pi.  Zustand 12 zieht die Gier je Takt mit 0,3 hin (0x8… |
 | `HH_HOOK_FLAGS_OLD` | `src/game_mode_flags.c:68`, `src/leila_help.c:156` | (1908) FUN_8c073eba(flags, hook, 0): mode 0x16 with the caller's own flags -- 0x200 bank puzzle, 0x203 end credits, 0x205 locks and chemicals, 0x207 L.E.I.L.A.'s help.  The port gave all of them 0x205. HH_HOOK_FLAGS_O… |
 | `HH_HP_GAUGE_OLD` | `src/hud_gauge.c:145` |  |
 | `HH_HP_GAUGE_TRACE` | `src/hud_gauge.c:160`, `src/hud_gauge.c:188` | (2070) The object tick FUN_8c0f1d84 branches on obj+0x1e8: 3 = on foot runs the hero tick FUN_8c103168 and with it these rules, 2 = the motorbike runs FUN_8c0f2ff4 only, which never touches the widget; and the hero's … |

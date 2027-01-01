@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "hero_hit.h"
+#include "game_mode.h"
 #include "hero_roll.h"
 #include "hero_crouch.h"
 #include "hero_aim_pose.h"
@@ -54,8 +55,10 @@ static float s_seq_acc;
  * or AngelaHit1..5 -- at ctx+0x50, gain 1, reach 1000; then the lock is
  * clock + trunc(0.5 + 30 * 1.0).  HH_HERO_CRY=0 = alt. */
 static float s_cry_lock;           /* ticks */
+static int s_replay;
 static void hero_cry(const struct GameObject *pl, int kind)
 {
+    if (s_replay) return;              /* (2075) cried when he was hit */
     static int on = -1;
     if (on < 0) { const char *e = getenv("HH_HERO_CRY"); on = !(e && e[0] == '0'); }
     if (!on) return;
@@ -159,6 +162,7 @@ static int   g_trace = -1;
 
 float hero_hit_total(void) { return g_total; }
 
+static int s_wait_kind;
 void hero_hit_reset(void)
 {
     s_seq_on = 0; s_seq_env = 0.0f; s_seq_n = 0; s_seq_acc = 0.0f;
@@ -166,6 +170,7 @@ void hero_hit_reset(void)
     g_prev_clip = -1;
     g_left = 0.0f;
     s_rm_clip = -1;
+    s_wait_kind = -1;
 }
 
 static int find_clip(const struct GameObject *pl, const char *name)
@@ -243,6 +248,22 @@ static int abort_old(void)
     return old;
 }
 
+/* (2075) FUN_8c10e8b6 takes the HP, rumbles and cries at once, but the body's
+ * part is only written into ctx (state 12 at +0x198, the clip at +0x194, the
+ * light sequence at +0x2d4); the hero tick FUN_8c103168 plays it, and that does
+ * not run in modes 0, 18, 0x17 (a scene) and 29.  The port started the clip at
+ * once: Jack, shot at in a scene, left his scene clip, turned and walked off.
+ * Now the reaction waits for the hero tick.  HH_HIT_SCENE_OLD=1 = alt. */
+static int   s_wait_kind = -1;   /* kind + nothing waiting = -1 */
+static float s_wait_from[3];
+static int   s_wait_has_from;
+static int hero_ticks(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_HIT_SCENE_OLD"); old = e && e[0] == '1'; }
+    return old || game_mode_runs_hero(game_mode_get());
+}
+
 int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int kind)
 {
     if (g_trace < 0) g_trace = getenv("HH_HERO_HIT_TRACE") ? 1 : 0;
@@ -254,10 +275,21 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
     /* (1164) FUN_8c10e8b6 0x8c10e8fa: FUN_8c1154c0(+-(amount/10 + 3), 1),
      * sign from FUN_8c0b6cc4(0,1); skipped while DAT_8c14adac is set (only
      * a nested dispatcher at 0x8c0b42c0 writes it, default 0). */
-    rumble_request(dc_rand_range(0, 1) ? (int)(amount / 10.0f) + 3 : -3 - (int)(amount / 10.0f), 1);
+    if (!s_replay) rumble_request(dc_rand_range(0, 1) ? (int)(amount / 10.0f) + 3 : -3 - (int)(amount / 10.0f), 1);
 
-    g_total += amount;                       /* ctx+0xa8 */
+    if (!s_replay) g_total += amount;        /* ctx+0xa8 */
     if (kind == 1 && (total_old() ? g_total > HEAVY_AFTER : g_total >= HEAVY_AFTER)) kind = 2;     /* 0x8c10e9c0 */
+
+    if (!s_replay && !hero_ticks()) {        /* (2075) */
+        int heavy = s_wait_kind >= 2;
+        if (kind <= 1 ? s_wait_kind >= 0 : (heavy && (kind == 2 || s_wait_kind == 3))) return kind;   /* 0x8c10e9dc, 0x8c10ea0c, 0x8c10ea38 */
+        s_wait_kind = kind;
+        s_wait_has_from = from != NULL;
+        if (from) memcpy(s_wait_from, from, sizeof s_wait_from);
+        if (g_trace) fprintf(stderr, "[hero_hit] %.0f damage (total %.0f) -> kind %d, wartet auf den Heldentakt (Modus %d)\n", amount, g_total, kind, game_mode_get());
+        hero_cry(pl, kind);
+        return kind;
+    }
 
     /* the direction the shot came from, in the hero's own frame: the DC
      * pushes him away from it (FUN_8c0a79e4 with -1), this port only uses
@@ -392,6 +424,16 @@ int hero_hit_react(struct GameObject *pl, const float from[3], float amount, int
 void hero_hit_tick(struct GameObject *pl, float dt)
 {
     if (s_cry_lock > 0.0f) s_cry_lock -= dt * 30.0f;
+    if (!hero_ticks()) {                     /* (2075) a reaction already running only runs out */
+        if (g_left > 0.0f && g_left < 1e8f && (g_left -= dt) <= 0.0f) { g_left = 0.0f; g_prev_clip = -1; s_rm_clip = -1; s_turn_on = 0; }
+        return;
+    }
+    if (s_wait_kind >= 0 && pl) {
+        int k = s_wait_kind; s_wait_kind = -1;
+        s_replay = 1;
+        hero_hit_react(pl, s_wait_has_from ? s_wait_from : NULL, 1.0f, k);
+        s_replay = 0;
+    }
     if (!total_old()) {
         static float acc = 0.0f;
         acc += dt * video_step_rate();
@@ -452,7 +494,10 @@ int hero_hit_death(struct GameObject *pl)
     s_killed = 0;
     if (find_clip(pl, "EXPLOSION_FRONT") < 0 || find_clip(pl, "EXPLOSION_BACK") < 0) return 0;
     g_left = 0.0f;                                       /* state 13 takes over from 12 */
+    s_wait_kind = -1;
+    s_replay = !hero_ticks();                            /* (2075) the fall never waits */
     hero_hit_react(pl, s_killed_from, 1.0f, 3);
+    s_replay = 0;
     g_left = 1e9f;                                       /* nothing gives the old clip back */
     return 1;
 }

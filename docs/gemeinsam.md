@@ -700,3 +700,7 @@ Disc 2, `./headhunter --discs 2 --ahf-index 51`: Die Eingangsszene zeigt zwei ma
 ## Kran am Ende des Nachthafens (todo (2074)) -- offen
 
 Disc 2, Index 51: Wenn Angela in den Container 242 steigt, hebt sich die Kamera zum Kran, und dessen Arm schwenkt nach rechts ins Bild.
+
+## Treffer während einer Szene (todo (2075)) -- offen
+
+Wird Jack angeschossen, während eine Zwischenszene läuft, spielt er die Szene zu Ende und stolpert erst danach. Lebenspunkte verliert er sofort.

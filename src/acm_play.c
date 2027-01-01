@@ -421,6 +421,31 @@ static int acm_fx_apply(int slot, const char *list, int on)
     return n;
 }
 
+/* (2071) 0x8c04b6aa / 0x8c04b6ba: FUN_8c0ca810(obj, key+0x3c, 0), then (obj,
+ * key+0x38, 255) -- the two names behind a CHCK's clip are lists of the actor's
+ * sub-objects to hide (s[3]) and to show (s[2]).  Split at ',' only, each name
+ * compared as it stands (FUN_8c0ca38c -> FUN_8c0dd3a4: case ignored, blanks
+ * not).  Jack holds his pistol in E2_HQ_CUT02 / 09, Greywolf's gun "TRON" is
+ * gone in 06 / 07 / 09.  HH_ACM_SURF_OLD=1 = ignored, as before. */
+static void acm_key_surfaces(GameObject *o, const AcmKey *k)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_ACM_SURF_OLD"); old = e && e[0] == '1'; }
+    if (old || !o || !o->aob_model || k->n_s < 4) return;
+    for (int pass = 0; pass < 2; pass++) {
+        const char *list = k->s[pass ? 2 : 3];
+        char buf[256];
+        snprintf(buf, sizeof buf, "%s", list ? list : "");
+        for (char *p = buf; p && *p; ) {
+            char *c = strchr(p, ',');
+            if (c) *c = 0;
+            int n = *p ? aob_set_surface_visible_by_name(o->aob_model, p, pass) : 0;
+            if (*p) fprintf(stderr, "[acm] Bild %d: '%s' Flaeche '%s' %s (%d)\n", g_frame, o->name, p, pass ? "ein" : "aus", n);
+            p = c ? c + 1 : NULL;
+        }
+    }
+}
+
 static int acm_report_fx(const AcmKey *k)
 {
     static int shown = 0;
@@ -554,6 +579,7 @@ static void acm_play_step(void)
                                 g_frame, ti, o->name, k->pos[0], k->pos[1], k->pos[2]);
                     if (ti < ACM_MAX_TRACKS) g_rm_off[ti][0] = g_rm_off[ti][1] = g_rm_off[ti][2] = 0.0f;   /* (1105) neue Grundlage */
                 }
+                acm_key_surfaces(o, k);
                 if (!acm_vis_off()) {                   /* (892) 0x8c04b6be.. */
                     if (k->n_f > 6 && k->f[6]) o->flags &= ~OBJ_FLAG_VISIBLE;
                     if (k->f[3])               o->flags |=  OBJ_FLAG_VISIBLE;

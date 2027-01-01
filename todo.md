@@ -37538,7 +37538,7 @@ im Trennzeichen unterscheiden duerfen (siehe 450).
 **3 Posen** ist genau die Zahl der `CTCH`-Spuren dieser Szene. Und auf den Aufnahmen ist die Figur im
 Vordergrund zwischen Bild 200 und 300 jetzt sichtbar verschieden -- vorher stand sie still.
 
-Nicht gebaut, bewusst: die Alphalisten von `FUN_8c0ca810`. Sie greifen auf dieselbe
+(Gebaut mit (2071).) Nicht gebaut, bewusst: die Alphalisten von `FUN_8c0ca810`. Sie greifen auf dieselbe
 Unterobjekttabelle wie (450), an der `api_408`/`api_409` im Arbeitsstand gebaut werden.
 
 ### Naechster Schritt
@@ -82857,3 +82857,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** keine Balkenregeln auf dem Motorrad; Uhr 0 beim Levelwechsel, auch zu Fuß.
 - **Gemessen** (Treffer 6 Bilder vor dem Wechsel): HQ 1 → Stadt und HQ 1 → HQ 2 alt Balken an, neu aus. B-3 zeigt ihn weiter ab Beginn, wie das Video.
 - Regression 11/15/24/27/43/45/54: err=0.
+
+## (2071) Szenen blenden Teile ihrer Figuren ein und aus: Jacks Pistole, Greywolfs Waffe (`HH_ACM_SURF_OLD`)
+
+- **Gefunden** beim Vergleich der Zwischenszenen mit dem Spielvideo: Jack stand in `E2_HQ_CUT02` (3366 s) und `E2_HQ_CUT09` (3776 s) mit leerer Hand da, Greywolf hielt in `CUT09` seine Kanone, die er dort nicht hat.
+- **ROM:** Hinter dem Clipnamen trägt jeder `CHCK` zwei Namenslisten. Der Spurschritt ruft `FUN_8c0ca810(obj, Liste 2, 0)` (0x8c04b6aa) und `FUN_8c0ca810(obj, Liste 1, 255)` (0x8c04b6ba): erst ausblenden, dann einblenden. Getrennt wird nur an Kommas; `FUN_8c0dd3a4` vergleicht ohne Groß/Klein, aber mit Leerzeichen. „TRON, Charging_FX“ trifft also nur `TRON`, „wp_spas;wp_mp5“ gar nichts.
+- **Bestand:** 22 von 160 Schlüsseln in 16 Szenen. Das ergänzt (2044): Die Waffe ist beim Betreten aus, einzelne Szenen schalten sie wieder ein.
+- **Gebaut:** `acm_key_surfaces()` in `src/acm_play.c`.
+- **Gemessen** (`HH_ACM_FORCE`): `E2_HQ_CUT02/06/07B/09`, `E3_HQ_CUT03/05` im Bild; die vier aus HQ F3 wie im Video, soweit sie dort vorkommen (`07B` nicht).
+- Regression 11/12/15/16/27, Disc 2 67: err=0.

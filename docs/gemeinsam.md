@@ -684,3 +684,7 @@ Disc 2, vom Labordom zurück ins Untergeschoss (B1), nach dem Laden nichts drüc
 ## Lebensbalken auf dem Motorrad (todo (2070)) -- offen
 
 Wolfpack-HQ, sich treffen lassen und sofort aufs Motorrad: In der Stadt ist nur der Tacho zu sehen, kein Lebensbalken darüber.
+
+## Waffen in Zwischenszenen (todo (2071)) -- offen
+
+Wolfpack-HQ F3: In der Lauschszene an der Tür hält Jack die Pistole in beiden Händen, beim Treffen mit Greywolf zielt er mit ihr. Greywolf selbst hat dort keine Waffe in der Hand.

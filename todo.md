@@ -82866,3 +82866,13 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** `acm_key_surfaces()` in `src/acm_play.c`.
 - **Gemessen** (`HH_ACM_FORCE`): `E2_HQ_CUT02/06/07B/09`, `E3_HQ_CUT03/05` im Bild; die vier aus HQ F3 wie im Video, soweit sie dort vorkommen (`07B` nicht).
 - Regression 11/12/15/16/27, Disc 2 67: err=0.
+
+## (2072) Szenenfiguren: Gegnerschichten lagen über dem Szenenclip (`HH_ACM_ENEMY_POSE_OLD`)
+
+- **Gefunden** am Spielvideo, `E3_SHIP_CUT04` (Schiffsbrücke, 12302 bis 12325 s): Der zweite Dockarbeiter stand im Port reglos und um 180° verdreht.
+- **ROM:** `FUN_8c04ad62` sichert beim Betreten den Posenhaken `objekt+0x1b4` jedes Akteurs (0x8c04aff6), setzt ihn auf 0 (0x8c04b000) und stellt ihn am Ende zurück (0x8c04b080). Umdrehen, Gangmischung, Ziel- und Körperschicht laufen in der Szene also nicht.
+- **Port:** `asb_enemy_pose_bone()` lief weiter; hier hielt der Drehschritt die Figur auf `STAND`. (1857) hatte dasselbe nur für den Kopfblick behoben.
+- **Gebaut:** `asb_enemy_pose_bone()` lässt Akteure der laufenden Szene aus.
+- **Gemessen** (Disc 2, 79, `HH_FIRE_EVENT=0x13:54`, sekündlich): beide Männer stehen und gestikulieren wie im Video.
+- Ohne Abweichung verglichen: `E3_MALL_CUT02/05/08`, `E3_SHIP_CUT08/09A/09B`, `E2_HQ_CUT08/10`.
+- Regression 12/15/16/20/27, Disc 2 79: err=0.

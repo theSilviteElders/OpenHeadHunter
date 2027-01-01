@@ -688,3 +688,7 @@ Wolfpack-HQ, sich treffen lassen und sofort aufs Motorrad: In der Stadt ist nur 
 ## Waffen in Zwischenszenen (todo (2071)) -- offen
 
 Wolfpack-HQ F3: In der Lauschszene an der Tür hält Jack die Pistole in beiden Händen, beim Treffen mit Greywolf zielt er mit ihr. Greywolf selbst hat dort keine Waffe in der Hand.
+
+## Gespräch auf der Schiffsbrücke (todo (2072)) -- offen
+
+Disc 2, `./headhunter --discs 2 --ahf-index 79`, Brücke betreten: Die zwei Arbeiter stehen einander zugewandt und reden beide mit den Händen.

@@ -13119,6 +13119,15 @@ void asb_enemy_pose_bone(const GameObject *obj, int slot, float *qx, float *qy, 
     for (int i = 0; i < g_enemy_spawn_count; i++) {
         AsbEnemySpawn *e = &g_enemy_spawns[i];
         if (e->object < 0 || objman_get(mgr, e->object) != obj) continue;
+        {   /* (2072) 0x8c04b000: entering a scene clears the pose hook obj+0x1b4 of
+             * every actor (kept at 0x8c04aff6, back at the end), so no turning
+             * step, gait or aim layer lies over the scene's clip.  In
+             * E3_SHIP_CUT04 the turning pose held the second docker still and
+             * half a turn off.  HH_ACM_ENEMY_POSE_OLD=1 = alt. */
+            static int old = -1;
+            if (old < 0) { const char *v = getenv("HH_ACM_ENEMY_POSE_OLD"); old = v && v[0] == '1'; }
+            if (!old && acm_play_is_actor(e->object)) return;
+        }
         {   /* (1700) walk and run mixed, every slot */
             int b = asb_enemy_gait_base(e, obj), k; float w, qs[4];
             const AoaClip *c = b >= 0 ? asb_enemy_gait_layer(e, obj, b, &w, &k) : NULL;

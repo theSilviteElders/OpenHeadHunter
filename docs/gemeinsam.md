@@ -674,9 +674,13 @@ Disc 2, Übergang vom Schiffsdeck F1 in den Frachtraum („Queen of Hearts B1“
 
 ## Kamera am Türsturz im Laboruntergeschoss (todo (2066), Nachtrag) -- offen, braucht Flycast
 
-Disc 2, vom Labordom zurück ins Untergeschoss (B1), nach dem Laden nichts drücken: Verdeckt ein Türsturz die Sicht auf Jack, oder ist sie frei?
+Disc 2, vom Labordom zurück ins Untergeschoss (B1), nach dem Laden nichts drücken: Verdeckt ein Türsturz die Sicht auf Jack, oder ist sie frei? (Nach einer Vergleichsstelle im Video wahrscheinlich original, daher nicht dringend.)
 
 ## Meer am Schiffsdeck und Himmel im Nachtdock (todo (2068), (2069)) -- offen
 
 - `./headhunter --discs 2 --ahf-index 74`: Zwischen Hügeln und Meer liegt ein schwarzer Streifen mit feiner blauer Linie.
 - Nachtdock (`S69_DN`, nach dem Gladiator im AquaDome): Der Himmel ist glatt dunkeltürkis, ohne Wolken; ferne Kräne verschwinden im Dunst.
+
+## Lebensbalken auf dem Motorrad (todo (2070)) -- offen
+
+Wolfpack-HQ, sich treffen lassen und sofort aufs Motorrad: In der Stadt ist nur der Tacho zu sehen, kein Lebensbalken darüber.

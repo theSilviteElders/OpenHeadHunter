@@ -1,6 +1,7 @@
 /* hud_gauge.c -- see hud_gauge.h for the record layout and the ROM functions. */
 
 #include "game_mode.h"
+#include "bike.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,6 +128,16 @@ void hud_gauge_hide(int sel, int snap) { select_and(sel, snap, GAUGE_HIDDEN, 1);
  * deck fight asks for wins.  HH_HP_GAUGE_OLD=1 = only the change of level. */
 static int g_hp_ticks;
 void hud_gauge_hp_changed(void) { g_hp_ticks = 150; }
+/* (2070) The object tick FUN_8c0f1d84 branches on obj+0x1e8: 3 = on foot runs
+ * the hero tick FUN_8c103168 and with it these rules, 2 = the motorbike runs
+ * FUN_8c0f2ff4 only, which never touches the widget; and the hero's setup
+ * clears the timer (0x8c101f7e).  HH_GAUGE_BIKE_OLD=1 = neither, as before. */
+static int gauge_bike_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_GAUGE_BIKE_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
 
 static int gauge_old(void)
 {
@@ -141,6 +152,7 @@ void hud_gauge_hero_tick(int ticks, float aim, float armour, int alert)
 {
     static int said = -1;
     if (gauge_old() || ticks <= 0) return;
+    if (bike_active() && !gauge_bike_old()) return;       /* (2070) */
     g_hp_ticks = g_hp_ticks > ticks ? g_hp_ticks - ticks : 0;
     int why = g_hp_ticks > 0 ? 1 : aim > 0.6f ? 2 : armour > 0.0f ? 3 : (alert == 2 || alert == 3) ? 4 : 0;
     if (why >= 1 && why <= 3) hud_gauge_show(1, 0);
@@ -353,6 +365,7 @@ void hud_gauge_level_reset(void)
     for (int r = 0; r < 3; r++) g_rec[r].cur = g_rec[r].target = GAUGE_HIDDEN;
     g_rec[1].alpha = 0.0f;
     g_rec[1].delay = 0;
+    if (!gauge_bike_old()) g_hp_ticks = 0;      /* (2070) FUN_8c094e6c -> FUN_8c100c68, 0x8c101f7e */
 }
 
 /* ---- self-test --------------------------------------------------------- */

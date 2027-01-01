@@ -82818,9 +82818,9 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 
 ### (2066) Nachtrag: Ankünfte mitten im Spiel gegen das Video
 
-- Ankünfte aus `src/level_spawns.h` als Wechselkette gefahren: Mall und Bank 23 von 30, Schiff 21, Labor 27, Tankstelle/HQ/Bombentunnel/Villa 25. Je ein Bild, von Hand mit dem Video verglichen; nicht jede Ankunft kommt im Video vor.
+- Ankünfte aus `src/level_spawns.h` als Wechselkette gefahren: Mall und Bank alle, Schiff 21, Labor 27, Tankstelle/HQ/Bombentunnel/Villa 25. Je ein Bild, von Hand mit dem Video verglichen; nicht jede Ankunft kommt im Video vor.
 - Rote Dreiecke an Leitern und Schaltern gehören ins Original (6364 s, dieselbe Leiter).
-- **Offen:** Disc 2, `SXX_LAB_UGROUND` aus `SXX_LAB_DOME_AS`: Solange Jack nach der Ankunft steht, verdeckt ein Türsturz aus `hall_room` die Sicht; nach den ersten Schritten ist sie frei. Auge y 590,2, Unterkante des Sturzes 590. Die Höhenformel stimmt mit `FUN_8c033d9c` überein (Blickhöhe 103 bei Abstand 59). Im Video kommt diese Ankunft nicht vor, entscheiden kann nur Flycast.
+- **Offen:** Disc 2, `SXX_LAB_UGROUND` aus `SXX_LAB_DOME_AS`: Solange Jack nach der Ankunft steht, verdeckt ein Türsturz aus `hall_room` die Sicht; nach den ersten Schritten ist sie frei. Auge y 590,2, Unterkante des Sturzes 590. Die Höhenformel stimmt mit `FUN_8c033d9c` überein (Blickhöhe 103 bei Abstand 59). Im Video kommt diese Ankunft nicht vor, entscheiden kann nur Flycast. Nachtrag: Eine zweite Ankunft mit der Wand im Rücken (Garage → `MALL_STAIRS`, 5712 s) deckt sich auf 1 bis 2 Bildpunkte, auch dort ohne sichtbaren Jack. Der Sturz im Labor ist damit wahrscheinlich original.
 
 ## (2067) Messsonde `HH_FLOAT_AUDIT=<Bild>`: schweben oder stecken platzierte Objekte?
 
@@ -82847,5 +82847,13 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 ### (2069) Nachtrag: weitere Ankünfte gegen das Video
 
 - AquaDome, Nachtdock, Nachtstadt und die Motorradanfahrten von Disc 1 (S14 bis S36) angesehen, je ein Bild: nichts Neues. Nachtdock nach der Szene und `SXX_FA_NIGHT` decken sich mit 11096 s und 14700 s.
-- **Offen, Randfall:** Läuft die 5-s-Uhr des Lebensbalkens (1781) noch, wenn das Motorradlevel beginnt, liegt der Balken über dem Tacho. Gesehen nur in der künstlichen Wechselkette (Angela, dann Jack); HQ → Stadt und Film → `S83_AP_OUT` zeigen ihn nicht. Ob das ROM ihn auf dem Motorrad sperrt, ist ungelesen.
+- Lebensbalken über dem Tacho, gesehen in der Wechselkette: erledigt mit (2070).
 - Pausemenü (2065) nachgemessen: Index 27 sieben Aufnahmen, 0 Änderungen. In 12 und 19 war das Menü im Testfenster durch eine Szene gesperrt, 45 hat als Lizenzprüfung die eigene Liste.
+
+## (2070) Lebensbalken lag nach einem Treffer über dem Tacho (`HH_GAUGE_BIKE_OLD`)
+
+- **Gefunden** beim Durchsehen der Ankünfte. Im Spiel: Treffer, innerhalb von 5 s aufs Motorrad, und der Balken steht im Motorradlevel über dem Tacho.
+- **ROM:** Der Objekttakt `FUN_8c0f1d84` verzweigt nach `objekt+0x1e8`. Nur 3 (zu Fuß) ruft den Heldentakt `FUN_8c103168` mit den Regeln aus (1781); 2 (Motorrad) ruft `FUN_8c0f2ff4`. Der Levelreset `FUN_8c094e6c` nullt über `FUN_8c100c68` auch die 5-s-Uhr 0x8c152124 (0x8c101f7e).
+- **Gebaut:** keine Balkenregeln auf dem Motorrad; Uhr 0 beim Levelwechsel, auch zu Fuß.
+- **Gemessen** (Treffer 6 Bilder vor dem Wechsel): HQ 1 → Stadt und HQ 1 → HQ 2 alt Balken an, neu aus. B-3 zeigt ihn weiter ab Beginn, wie das Video.
+- Regression 11/15/24/27/43/45/54: err=0.

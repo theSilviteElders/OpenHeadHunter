@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1607 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1608 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -663,8 +663,9 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1607 Variablen.
 | `HH_GAME_CLOCK_OLD` | `src/aob_loader.c:1173`, `src/aob_loader.c:3158` | (1906) FUN_8c112e14 steps an object's counter from its own update (0x8c0f1f76), i.e. in the level tick; the pause menu (0x8c087e52) and the VR menu (0x8c119840..) update their own.  In the other modes without a level … |
 | `HH_GAME_CLOCK_TRACE` | `src/aob_loader.c:3170` | (1904) DAT_8c14a218 is stepped by the level tick (0x8c04da76, only with bit 1 of the mode's flags), by the pause menu (0x8c087e48) and by the Game Over screen (0x8c07334a, which puts it back on leaving, 0x8c07368a; th… |
 | `HH_GATE_FAST` | `src/bike.c:1791` | (1931) FUN_8c0c9930 counts its frames once a hero tick (30 a second), and so do the fades it starts; the port stepped it once a picture: put back to the block point at 146/255 of the fade, and through an open gate hal… |
-| `HH_GAUGE_FLAT_OLD` | `src/hud_gauge.c:239` | ---- drawing: records 0 and 2 --------------------------------------- static float s_hox, s_hoy;   /* (1174) static void draw_bar(const HudGauge *g, float rx, float ry) { float a = g->alpha; if (a <= 0.0f) return; flo… |
-| `HH_GAUGE_TEST` | `src/hud_gauge.c:364` | ---- self-test --------------------------------------------------------- |
+| `HH_GAUGE_BIKE_OLD` | `src/hud_gauge.c:138` | (2070) The object tick FUN_8c0f1d84 branches on obj+0x1e8: 3 = on foot runs the hero tick FUN_8c103168 and with it these rules, 2 = the motorbike runs FUN_8c0f2ff4 only, which never touches the widget; and the hero's … |
+| `HH_GAUGE_FLAT_OLD` | `src/hud_gauge.c:251` | ---- drawing: records 0 and 2 --------------------------------------- static float s_hox, s_hoy;   /* (1174) static void draw_bar(const HudGauge *g, float rx, float ry) { float a = g->alpha; if (a <= 0.0f) return; flo… |
+| `HH_GAUGE_TEST` | `src/hud_gauge.c:377` | ---- self-test --------------------------------------------------------- |
 | `HH_GBSP_DUMP` | `src/asw_loader.c:4440` | Hinter dem Baum steht die BODENDREIECKSLISTE: u16 Anzahl, dann Anzahl x 10 Bytes. Bis 2026-08-26 hat dieser Lader sie nur uebersprungen; sie ist aber die Quelle, aus der die DC Bodenhoehe UND Untergrundart nimmt (FUN_… |
 | `HH_GBSP_SENTINEL_OLD` | `src/asw_loader.c:4365` | (1407) FUN_8c0bc3c0: `node[count-1] + 0xc = 0` VOR dem Einlesen -- der Waechterplatz, auf den jedes "kein Kind" zeigt, ist ein LEERES BLATT (kein Boden). Genullt durch calloc war er ein innerer Knoten mit Ebene 0 und … |
 | `HH_GEAR_TEST` | `src/hero_gear.c:105` | HH_GEAR_TEST=1: the goggles' flag through API[552] and the pause menu, values printed (feedback_selftest_print_values) |
@@ -816,11 +817,11 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1607 Variablen.
 | `HH_HIT_TOTAL_OLD` | `src/hero_hit.c:235` | (1861) ctx+0xa8 is the damage of ONE tick: the hero tick clears it every time (0x8c103434, all branches).  The port summed the whole fight up, so from the third pistol hit on every one was a stumble -- which stood Jac… |
 | `HH_HIT_TURN` | `src/hero_hit.c:336` | (1677) FUN_8c10e8b6 0x8c10eb3a..0x8c10ec1a: Ziel ctx+0x2e0 = atan2 der Richtung Jack - Quelle (lokales +Z, sein Ruecken, zeigt dorthin), von hinten (> 90 Grad) + pi.  Zustand 12 zieht die Gier je Takt mit 0,3 hin (0x8… |
 | `HH_HOOK_FLAGS_OLD` | `src/game_mode_flags.c:68`, `src/leila_help.c:156` | (1908) FUN_8c073eba(flags, hook, 0): mode 0x16 with the caller's own flags -- 0x200 bank puzzle, 0x203 end credits, 0x205 locks and chemicals, 0x207 L.E.I.L.A.'s help.  The port gave all of them 0x205. HH_HOOK_FLAGS_O… |
-| `HH_HP_GAUGE_OLD` | `src/hud_gauge.c:134` | (1781) The HP widget's own rules in the hero tick.  DAT_8c152124 = 5 s of ticks, set by every health change (FUN_8c1125b0, also by a hit that does nothing); while it runs the widget is asked for (0x8c1031a2..0x8c1031b… |
-| `HH_HP_GAUGE_TRACE` | `src/hud_gauge.c:148`, `src/hud_gauge.c:176` |  |
+| `HH_HP_GAUGE_OLD` | `src/hud_gauge.c:145` |  |
+| `HH_HP_GAUGE_TRACE` | `src/hud_gauge.c:160`, `src/hud_gauge.c:188` | (2070) The object tick FUN_8c0f1d84 branches on obj+0x1e8: 3 = on foot runs the hero tick FUN_8c103168 and with it these rules, 2 = the motorbike runs FUN_8c0f2ff4 only, which never touches the widget; and the hero's … |
 | `HH_HP_SET` | `src/game_main.c:4333` | NACH dem Ereignis-0-Verteiler, und das ist kein Stilfrage: beide setzen nur `pc`, ausgefuehrt wird erst unten. Wer zuerst verteilt, verliert -- beim ersten Versuch stand die Sonde davor, und Ereignis 0 hat den Einspru… |
 | `HH_HP_TRACE` | `src/game_main.c:4514`, `src/player_hp.c:79`, `src/player_hp.c:91` | (1777) WITHDRAWN: "a fresh entry comes back full".  The level change (FUN_8c0954b4) does not touch 0x8c2e1ab0; only Continue (FUN_8c0dcc50) sets it to the maximum.  What heals on the way are items and API[267] -- S52_… |
-| `HH_HUD_AH_ROM` | `src/hud_gauge.c:326` | (1148) HH_HUD_AH_ROM=0: the old port (record 1 only after a script's API[439], no level-reset hide, no alert show/hide, HP bar only below full health). |
+| `HH_HUD_AH_ROM` | `src/hud_gauge.c:338` | (1148) HH_HUD_AH_ROM=0: the old port (record 1 only after a script's API[439], no level-reset hide, no alert show/hide, HP bar only below full health). |
 | `HH_HUD_COLA_OLD` | `src/hud_sprite.c:31`, `src/pause_menu.c:1766` | (1903) COLA colour banks of the 2D models.  The DC's 2D drawers run FUN_8c113f14 on the sub-object's bank (+0x98) into its colour field before they draw (FUN_8c0c57ec at 0x8c0c58fc; the 3D one FUN_8c0c3fa4 at 0x8c0c40… |
 | `HH_HUD_EDGE_OLD` | `src/hud_sprite.c:440` | (1577) Kantengleichstand: Der Port vergroessert das DC-Bild 1,5-fach, eine Kante auf einer DC-Pixelgrenze (ganzzahlig) landet dann genau auf einer Pixelmitte (n + 0,5).  GL zeichnet diese Zeile mit dem KANTENwert der … |
 | `HH_HUD_FILTER_OLD` | `src/hud_sprite.c:399` |  |

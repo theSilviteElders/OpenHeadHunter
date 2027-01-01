@@ -82843,3 +82843,9 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** `BSPGSurface.nofog`, `render_backdrop_fog()` legt den Nebelanteil der DC-Tabelle bei W über die Kulisse.
 - **Gemessen:** `S69_DN` Anteil 0,99, Himmel glatt in Nebelfarbe (0,40,50). Schießtest B-3 (`LEILA_IN`, 0,50): Die feine Naht zwischen Wand und Boden ist jetzt hell wie im Video (4834,6 s), vorher schwarz.
 - Regression Disc 1: 11/15/27/43/51/54, Disc 2: 67/73: err=0.
+
+### (2069) Nachtrag: weitere Ankünfte gegen das Video
+
+- AquaDome, Nachtdock, Nachtstadt und die Motorradanfahrten von Disc 1 (S14 bis S36) angesehen, je ein Bild: nichts Neues. Nachtdock nach der Szene und `SXX_FA_NIGHT` decken sich mit 11096 s und 14700 s.
+- **Offen, Randfall:** Läuft die 5-s-Uhr des Lebensbalkens (1781) noch, wenn das Motorradlevel beginnt, liegt der Balken über dem Tacho. Gesehen nur in der künstlichen Wechselkette (Angela, dann Jack); HQ → Stadt und Film → `S83_AP_OUT` zeigen ihn nicht. Ob das ROM ihn auf dem Motorrad sperrt, ist ungelesen.
+- Pausemenü (2065) nachgemessen: Index 27 sieben Aufnahmen, 0 Änderungen. In 12 und 19 war das Menü im Testfenster durch eine Szene gesperrt, 45 hat als Lizenzprüfung die eigene Liste.

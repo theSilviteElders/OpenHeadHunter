@@ -2835,6 +2835,7 @@ void kmySetFog(int enabled, float density, float r, float g, float b)
 }
 void kmySetFogEnabled(int on) { g_fog_enabled = on ? 1 : 0; }
 int  kmyFogEnabled(void)       { return g_fog_enabled; }
+void kmyGetFogColor(float rgb[3]) { for (int i = 0; i < 3; i++) rgb[i] = g_fog_color[i]; }
 
 /* The DC sets fog START and END as world distances (API[166], todo.md
  * (479)); kmySetFog only ever carried the density and the colour, so the

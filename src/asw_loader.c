@@ -1929,8 +1929,10 @@ int bspg_parse_subobj_stream(const uint8_t *data, int size, int *offset,
                         sf->texture[keep] = 0;
                     }
                     *offset += n;
+                } else if (sub == TAG_NFOG) {
+                    if (sf) sf->nofog = 1;                 /* (2069) */
                 } else if (sub == TAG_FILT || sub == TAG_BILI ||
-                           sub == TAG_NFOG || sub == TAG_SURE ||
+                           sub == TAG_SURE ||
                            sub == TAG_COLO) {
                     // zero-payload markers (COLO confirmed via
                     // BACKDROP_LEILA_IN.ABD, which has a real COLO between
@@ -5718,6 +5720,27 @@ static int backdrop_stretch(void)      /* (2019) HH_BACKDROP_STRETCH=1 = panoram
     return v;
 }
 
+/* (2068) The sky is not at infinity: every panorama vertex gets W = G_8c23fcc0
+ * (0x8c02ec62) and 1/W (0x8c02eca0), 20000 or 8000 in S69_DN.  On the PVR it
+ * therefore hides whatever lies further away -- the night sea off the ship's
+ * deck ends there, below the foot of the hills.  Depth of that W under the
+ * camera's projection; HH_BACKDROP_FAR_OLD=1 = at the far plane, as before. */
+static int backdrop_far_old(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("HH_BACKDROP_FAR_OLD"); v = e && e[0] == '1'; }
+    return v;
+}
+static float backdrop_ndc_z(void)
+{
+    float zf = kmyReversedZ() ? 0.0f : 1.0f;               /* (1632) far plane */
+    const Camera *cam = camera_get_active();
+    if (backdrop_far_old() || !cam || cam->proj[11] != -1.0f) return zf;
+    float z = -cam->proj[10] + cam->proj[14] / asw_draw_distance();
+    if (kmyReversedZ()) return z > 0.0f ? z : 0.0f;
+    return z < 1.0f ? z : 1.0f;
+}
+
 static void render_backdrop_gradient(void)
 {
     if (g_backdrop.bcol_count < 1) return;
@@ -5746,15 +5769,14 @@ static void render_backdrop_gradient(void)
      * gradient was what remained. Sky-blue Jack, from a background. */
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(kmyDepthFn(GL_LEQUAL));
-    glDepthMask(GL_FALSE);
+    glDepthMask(backdrop_far_old() ? GL_FALSE : GL_TRUE);
 
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
 
     glBegin(GL_QUADS);
         glColor4f(bot[0], bot[1], bot[2], 1.0f);
-        /* (1632) Fernebene: NDC 1 alt, 0 bei Reversed-Z */
-        const float zf = kmyReversedZ() ? 0.0f : 1.0f;
+        const float zf = backdrop_ndc_z();
         /* (2019) in a window taller than 4:3 the gradient spans the 4:3 area in
          * the middle, plain colour beyond it, so it meets the panorama's edge. */
         float gy = 1.0f;
@@ -5952,8 +5974,9 @@ static void render_backdrop_geometry(void)
      * depth writes off, so nothing already drawn is overpainted. */
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(kmyDepthFn(GL_LEQUAL));
-    glDepthMask(GL_FALSE);
-glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    glDepthMask(backdrop_far_old() ? GL_FALSE : GL_TRUE);
+    const float sky_z = backdrop_ndc_z();
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     static int argb_old = -1;
     if (argb_old < 0) { const char *e = getenv("HH_BACKDROP_ARGB_OLD"); argb_old = (e && e[0] == '1'); }
 
@@ -6021,7 +6044,7 @@ glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 
                         glVertex3f((cx + rx) / half_w - 1.0f,
                                    1.0f - (cy + ry) / half_h,
-                                   kmyReversedZ() ? 0.0f : 1.0f);   /* (1632) Fernebene */
+                                   sky_z);
                     }
                     glEnd();
                     corner += len;
@@ -6190,10 +6213,51 @@ int asw_backdrop_late(void)
     return late;
 }
 
+/* (2069) The sky is fogged like any surface, at its depth W, unless its surface
+ * carries NFOG (0x8c02efe0: `tst #64` -> FogControl "none"); the gradient takes
+ * the first surface's flags (0x8c02e916).  14 of the 16 .ABD files have the tag;
+ * BACKDROP_NIGHT has not, and the night docks' fog is complete at 8000 = its W:
+ * a plain sky in the fog's colour.  One blended layer at the sky's own depth.
+ * HH_BACKDROP_FOG_OLD=1 = never fogged, as before. */
+static void render_backdrop_fog(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_BACKDROP_FOG_OLD"); old = e && e[0] == '1'; }
+    if (old || g_backdrop.subobj_count < 1 || !g_backdrop.subobjs || !kmyFogEnabled()) return;
+    const BSPGSubObject *so = (const BSPGSubObject *)g_backdrop.subobjs;
+    if (so->n_surfaces < 1 || so->surfaces[0].nofog) return;
+    float f = kmyFogTableLookup(asw_draw_distance()), c[3];
+    if (f <= 0.0f) return;
+    if (f > 1.0f) f = 1.0f;
+    kmyGetFogColor(c);
+    static float told = -1.0f;
+    if (fabsf(told - f) > 0.05f) {
+        told = f;
+        fprintf(stderr, "[backdrop] ohne NFOG: Nebelanteil %.2f bei %.0f, Farbe (%.0f,%.0f,%.0f)\n",
+                f, asw_draw_distance(), c[0] * 255.0f, c[1] * 255.0f, c[2] * 255.0f);
+    }
+    const float z = backdrop_ndc_z();
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+    glDisable(GL_TEXTURE_2D); glDisable(GL_LIGHTING); glDisable(GL_CULL_FACE); glDisable(GL_ALPHA_TEST);
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glEnable(GL_DEPTH_TEST); glDepthFunc(kmyDepthFn(GL_LEQUAL)); glDepthMask(GL_FALSE);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    glMatrixMode(GL_MODELVIEW);  glPushMatrix(); glLoadIdentity();
+    glColor4f(c[0], c[1], c[2], f);
+    glBegin(GL_QUADS);
+        glVertex3f(-1.0f, -1.0f, z); glVertex3f(1.0f, -1.0f, z);
+        glVertex3f( 1.0f,  1.0f, z); glVertex3f(-1.0f, 1.0f, z);
+    glEnd();
+    glMatrixMode(GL_PROJECTION); glPopMatrix();
+    glMatrixMode(GL_MODELVIEW);  glPopMatrix();
+    glPopAttrib();
+}
+
 void render_backdrop_sky(void)
 {
     render_backdrop_gradient();
     render_backdrop_geometry();
+    render_backdrop_fog();
 }
 
 void render_bspg_geometry(void)

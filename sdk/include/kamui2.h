@@ -78,6 +78,7 @@ void kmySetFogCurve(float near_d, float a, float far_d, float b);
 float kmyFogTableDepth(int i);
 /* Nebelanteil fuer eine Augentiefe aus der aktuellen Tabelle (-1 = keine). */
 float kmyFogTableLookup(float depth);
+void  kmyGetFogColor(float rgb[3]);           /* (2069) */
 /* (920) Nebelvolumen, API[167]/[168] -> FUN_8c071af8/FUN_8c071b78, Pool
  * 0x8c237590 (100 Saetze zu 0x28). `rec` = die 10 Floats des Satzes:
  * +0 Mitte xyz, +0xc Winkel, +0x10 Reichweite (gegen das QUADRAT des

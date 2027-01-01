@@ -82618,7 +82618,7 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **ROM:** FUN_8c08d180 holt die Höhe über FUN_8c09aeb2 (0x8c08d1a4), also das Becken, wie die Zonen in (1411). Schwelle F2 = −265, Füße −345, Becken −248.
 - **Gebaut:** `map_hud_floor_tick()` bekommt dieselbe Stelle wie die Zonen.
 - **Gemessen** (Disc 2, 74): F2 wie im Video. In 14, 15, 17, 18, 21, 22, 23, 28 am Startplatz dieselbe Karte wie vorher; auf Treppen wechselt sie jetzt rund 97 Einheiten früher.
-- **Offen, dieselbe Stelle (Disc 2, 74, Startkamera, 640x480):** Im Original endet das Meer bei Bildzeile 222 mit einem 3 Zeilen hohen blauen Streifen, darüber ist es bis zum Bergfuß (Zeile 198) schwarz. Im Port reicht das Meer bis Zeile 198, ohne Streifen. Die Farbe des Meeres stimmt (Nebelfarbe 10,10,20). Die Fernebene (20000) ist umgesetzt; Ursache offen.
+- **Erledigt mit (2068), dieselbe Stelle (Disc 2, 74, Startkamera, 640x480):** Im Original endet das Meer bei Bildzeile 222 mit einem 3 Zeilen hohen blauen Streifen, darüber ist es bis zum Bergfuß (Zeile 198) schwarz. Im Port reicht das Meer bis Zeile 198, ohne Streifen. Die Farbe des Meeres stimmt (Nebelfarbe 10,10,20). Die Fernebene (20000) ist umgesetzt; Ursache war die Tiefe der Kulisse.
 - Regression 11/15/27: err=0.
 
 ## (2048) Gegner schnellte im Türrahmen auf den Türsturz (`HH_ENEMY_SNAP_ABOVE_OLD`)
@@ -82828,3 +82828,18 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gelaufen** über Disc 1 und Disc 2, je Level der Zustand nach 60 Bildern beim Direktstart; später gesetzte Objekte fehlen also.
 - **Kein Fehler gefunden.** Im Bild nachgesehen: Dosen in HQ F3 (genau die Skriptwerte), Bombe unter der Treppe (`BOMB_STAIRS`), Container am Kran, Schaltschrank im Kanal, Auto in der Stadt, Kisten beim Deckkampf (im Gestell), `Greywolf_Body` (im Tank). Die übrigen Ausreißer sind nach Namen und Lage Wandgeräte, Lüfter, Aufzüge, Laser; die sind nicht einzeln angesehen.
 - **Fallen der Sonde:** Figuren und unbenutzte Autos melden −50 bis −99, weil sie die ungestellten Ecken misst. Flächen an- und abgeschalteter Objekte zählen nur, wenn sie gerade sichtbar sind.
+
+## (2068) Die Kulisse steht in Tiefe 20000 und verdeckt, was weiter weg ist (`HH_BACKDROP_FAR_OLD`)
+
+- **Gefunden** im Spielvideo (11695 s, Schiffsdeck), offen seit (2047): Das Meer endet im Original 25 Bildzeilen tiefer, darunter schwarzer Streifen und blaue Linie.
+- **ROM:** `FUN_8c02eaac` gibt jeder Ecke des Panoramas W = `G_8c23fcc0` (0x8c02ec62) und 1/W (0x8c02eca0), 0x8c02ea76 dem Verlauf ebenso: 20000, in `S69_DN` 8000. Auf der PVR verdeckt sie damit Ferneres. Der Port zeichnete sie auf der unendlichen Fernebene, nur wo noch nichts lag.
+- **Gebaut:** `backdrop_ndc_z()`, Verlauf und Panorama schreiben jetzt auch Tiefe (Durchscheinendes dahinter verschwindet mit).
+- **Gemessen:** Meereskante, Streifen und Linie wie im Video. 20 Startbilder alt/neu (Bild 80): nur Disc 1, 51 (0,24 %, fernes Gelände), Disc 2, 73 (2,0 %) und 74 (5,4 %) ändern sich.
+
+## (2069) Nebel auf der Kulisse: glatter Himmel im Nachtdock (`HH_BACKDROP_FOG_OLD`)
+
+- **Gefunden** beim Gegenprüfen von (2068) in `S69_DN`: Der Port zeigte ein Wolkenpanorama, das Video (11096 bis 11600 s) eine glatte türkise Fläche.
+- **ROM:** Der Kulissenkopf schaltet den Nebel nur mit dem Kennzeichen `NFOG` ab (0x8c02efe0, `tst #64`); der Verlauf übernimmt die Merker der ersten Fläche (0x8c02e916). Von 16 `.ABD` fehlt es `BACKDROP_NIGHT` und `BACKDROP_LEILA_IN`. Der Dock-Nebel (2000 bis 8000, 1,00) ist in Tiefe 8000 voll.
+- **Gebaut:** `BSPGSurface.nofog`, `render_backdrop_fog()` legt den Nebelanteil der DC-Tabelle bei W über die Kulisse.
+- **Gemessen:** `S69_DN` Anteil 0,99, Himmel glatt in Nebelfarbe (0,40,50). Schießtest B-3 (`LEILA_IN`, 0,50): Die feine Naht zwischen Wand und Boden ist jetzt hell wie im Video (4834,6 s), vorher schwarz.
+- Regression Disc 1: 11/15/27/43/51/54, Disc 2: 67/73: err=0.

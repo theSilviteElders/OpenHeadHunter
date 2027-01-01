@@ -366,6 +366,7 @@ typedef struct {
     uint16_t *sind;        /* n_corners * 3 */
     uint32_t  vram;        /* kamui2 texture handle, 0 = none; filled lazily */
     int       tex_tried;   /* 1 once the texture load has been attempted */
+    int       nofog;       /* (2069) the NFOG tag: drawn without fog (0x8c02efe0) */
 } BSPGSurface;
 
 // Per-sub-object data from the 27-entry FUN_8c0bdd40 dispatch

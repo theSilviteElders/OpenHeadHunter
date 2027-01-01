@@ -82905,3 +82905,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen** (Index 12, `HH_CONDFLAG=134:22 HH_ACM_FORCE=GAS_CUT09A`): neu hält Jack den Löscher bis zum Ende und stolpert danach; alt wandert er weg.
 - **Tankstellenszenen** mit dem Video verglichen: `GAS_CUT03/07/08/09B/X` ohne Abweichung. Überwachungskamera `E2_BANK_CUT01` (7138 s): Schrift an der Balkenkante wie im Original; Ramirez ist seit (2073) zu sehen, weitere Nutznießer `GAS_CUTWORKSHOP` und `GAS_CUTX`.
 - Regression mit `HH_FUZZ=7`: 12/15/24/27, Disc 2 51/68: err=0.
+
+## (2076) Untertitel von Szenen und Filmen starten mit Ton und Bild (`HH_SUB_ARM_OLD`)
+
+- **Gefunden** an `E2_HQ_CUT01`: erste Zeile im Video bei 3122,4 s, im Port rund 0,7 s früher, noch vor den Stimmen.
+- **ROM:** `API[598]` (`FUN_8c0e3dc8`) wählt die Spur nur aus. Die Uhr startet `FUN_8c0e3dd8`, gerufen vom Szeneneintritt (0x8c04ae2c, nach den 20 schwarzen Takten), vom Film (0x8c09e980) und vom Funkspruch (0x8c0b3bb6). Der alte Kommentar an `api_598` kannte nur den Funkspruch.
+- **Gebaut:** `ui_text_arm_subtitle_track()` merkt vor, Szene und Film starten die Uhr. Mit dem Szenenton enden auch die Zeilen (0x8c04ae72). Ohne abspielbaren Film laufen sie wie bisher sofort. Sonde `HH_SUB_TRACE`.
+- **Gemessen:** `E2_HQ_CUT01` erste Zeile im selben Bild wie im Video (Schritt 0,4 s); Film in `S23_MOVIE` 9,02 s nach Filmbeginn statt 8,94 s.
+- Dass Jack in `E2_HQ_CUT01` im Test nicht in der Tür steht, liegt am Erzwingen: Die Szene gibt ihm keine Position.
+- Regression 12/13/16/27, Disc 2 51/79: err=0.

@@ -61,6 +61,10 @@ int  ui_text_subtitles_enabled(void);
  * playing. Passing NULL stops playback, mirroring FUN_8c0e3fb8. */
 struct TxtSubtitleTrack;
 void ui_text_play_subtitle_track(const struct TxtSubtitleTrack *track);
+/* (2076) FUN_8c0e3dc8 (API[598]) only chooses the track; FUN_8c0e3dd8 starts
+ * its clock, from the entry of a scene (0x8c04ae2c) or a film (0x8c09e980). */
+void ui_text_arm_subtitle_track(const struct TxtSubtitleTrack *track);
+void ui_text_start_armed_subtitle_track(void);
 void ui_text_stop_subtitle_track(void);
 
 /* (864) Drawn at the very start of the text overlay, i.e. BEFORE the

@@ -371,6 +371,14 @@ static void draw_subtitle_track(int vw, int vh)
     int r = txt_subtitle_at(g_track, elapsed, &first, &lines);
     if (r < 0) { g_track = NULL; return; }   /* FUN_8c0e3fb8 */
     if (r == 0) return;
+    {   /* (2076) HH_SUB_TRACE=1: each new line with its clock and the wall time */
+        static int tr = -1, was = -1; static const void *wt;
+        if (tr < 0) tr = getenv("HH_SUB_TRACE") ? 1 : 0;
+        if (tr && (first != was || wt != g_track)) {
+            was = first; wt = g_track;
+            fprintf(stderr, "[untertitel] %.2f s (Programmzeit %.2f s): Zeile %d '%s'\n", (sub_clock_ms() - g_track_start) / 1000.0, SDL_GetTicks() / 1000.0, first, g_track->cues[first].text);
+        }
+    }
 
     float sx, sy, hox, hoy;   /* (1174) the centred 4:3 core */
     hud_space2(vw, vh, &sx, &sy, &hox, &hoy);
@@ -731,7 +739,23 @@ void ui_text_play_subtitle_track(const struct TxtSubtitleTrack *track)
     g_track_start = sub_clock_ms();
 }
 
-void ui_text_stop_subtitle_track(void) { g_track = NULL; }
+static const TxtSubtitleTrack *g_track_armed;   /* (2076) G_8c151e10 before G_8c151e14 is raised */
+void ui_text_stop_subtitle_track(void) { g_track = NULL; g_track_armed = NULL; }
+void ui_text_arm_subtitle_track(const struct TxtSubtitleTrack *track)
+{
+    /* HH_SUB_ARM_OLD=1 = alt: the clock ran from API[598] on, so every line of
+     * a scene came 20 ticks early (the black pre-roll), a film's by its start-up. */
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_SUB_ARM_OLD"); old = e && e[0] == '1'; }
+    if (old) { ui_text_play_subtitle_track(track); return; }
+    g_track_armed = (const TxtSubtitleTrack *)track;
+}
+void ui_text_start_armed_subtitle_track(void)
+{
+    const TxtSubtitleTrack *t = g_track_armed;
+    g_track_armed = NULL;
+    if (t) ui_text_play_subtitle_track(t);
+}
 int  ui_text_subtitle_track_playing(void) { return g_track != NULL; }
 
 void ui_text_show_message_box(const char *font_name, const char *body_key)

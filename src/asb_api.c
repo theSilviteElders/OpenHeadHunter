@@ -29888,6 +29888,7 @@ static void api_438(asb_script_t *s)   /* [438] FUN_8c028332  play_cutscene_4xm(
             g_fmv_waiter = s;
             asb_set_script_block_fn(asb_script_is_blocked);
         }
+        ui_text_start_armed_subtitle_track();   /* (2076) no film (no ffmpeg, HH_FMV=0): the lines stay readable */
     }
 }
 
@@ -37705,7 +37706,10 @@ static void api_598(asb_script_t *s)   /* [598] FUN_8c02aa38  set_active_subtitl
         ui_text_stop_subtitle_track();
         return;
     }
-    ui_text_play_subtitle_track(&g_asb_sub_tracks[handle - 1].track);
+    /* (2076) CORRECTED: FUN_8c0e3dd8 has two more callers, the entry of a scene
+     * (0x8c04ae2c) and of a film (0x8c09e980); all sites of this API stand
+     * before one of the two.  So: choose here, start there. */
+    ui_text_arm_subtitle_track(&g_asb_sub_tracks[handle - 1].track);
 }
 
 /* [599] FUN_8c02aa54 -- setzt EIN Global, und zwar eines im Start-Tasten-Pfad.

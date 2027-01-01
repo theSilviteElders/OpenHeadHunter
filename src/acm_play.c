@@ -291,6 +291,7 @@ static void acm_begin(void)
     }
     for (int t = 0; t < sc->tracks_open; t++) {
         if (sc->tracks[t].kind != ACM_CTST || !sc->tracks[t].cat) continue;
+        ui_text_start_armed_subtitle_track();   /* (2076) 0x8c04ae2c */
         char path[640];
         if (acm_find_stream_path(sc->tracks[t].cat, path, sizeof(path))) {
             if (pos_audio_play_2d(path) == 0) g_cue_playing = 1;
@@ -376,6 +377,8 @@ void acm_play_stop(void)
             g_frame, g_frame / ACM_PLAY_FPS, g_pos_set, g_poses_started, g_cams,
             g_cue_playing ? "laeuft" : "keiner", g_fx_skipped);
     if (g_cue_playing) { pos_audio_stop_2d(0); g_cue_playing = 0; }  /* FUN_8c02e400(3) */
+    for (int t = 0; t < g_scene->tracks_open; t++)        /* (2076) 0x8c04ae74, FUN_8c0e3fb8: the lines end with the sound track */
+        if (g_scene->tracks[t].kind == ACM_CTST && !getenv("HH_SUB_ARM_OLD")) { ui_text_stop_subtitle_track(); break; }
     if (g_world_held) { pos_audio_menu_pause(0, -1); g_world_held = 0; }   /* (1349) FUN_8c0d7918(0) */
     {
         ObjectManager *mgr = objman_get_global();

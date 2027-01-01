@@ -250,6 +250,7 @@ int fmv_player_start(const char *scene)
     glBindTexture(GL_TEXTURE_2D, 0);
     snprintf(g_name, sizeof(g_name), "Scene%s.4xm", scene);
     g_playing = 1; g_fresh = 1;
+    ui_text_start_armed_subtitle_track();                 /* (2076) 0x8c09e980 */
     if (!world_runs()) pos_audio_film(1);                 /* (2029) FUN_8c02e084 */
     if (fmv_music_rom()) music_pause(1);                  /* (1382) FUN_8c09ffd4 */
     /* The DC shows nothing but the movie (game mode 4 skips the HUD tick):
@@ -257,6 +258,7 @@ int fmv_player_start(const char *scene)
     kmySetOverlaySuppress(1);
     fprintf(stderr, "[fmv] playing %s  %dx%d @ %.2f fps%s\n", path, w, h, fps,
             has_audio ? ", with sound" : ", silent");
+    if (getenv("HH_SUB_TRACE")) fprintf(stderr, "[untertitel] Filmbeginn bei Programmzeit %.2f s\n", SDL_GetTicks() / 1000.0);
     return 0;
 }
 

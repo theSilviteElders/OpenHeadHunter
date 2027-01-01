@@ -704,3 +704,7 @@ Disc 2, Index 51: Wenn Angela in den Container 242 steigt, hebt sich die Kamera 
 ## Treffer während einer Szene (todo (2075)) -- offen
 
 Wird Jack angeschossen, während eine Zwischenszene läuft, spielt er die Szene zu Ende und stolpert erst danach. Lebenspunkte verliert er sofort.
+
+## Untertitel in Zwischenszenen (todo (2076)) -- offen
+
+Die Zeilen erscheinen jetzt zusammen mit der Stimme, vorher knapp eine Sekunde zu früh. Gut zu sehen am Anfang von Disc 2, Index 51.

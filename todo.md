@@ -72987,7 +72987,7 @@ Regression 11/15/27: err=0.
 - FUN_8c0afa84: Ist +0x14 erreicht, wird FUN_8c0b0d28 aufgerufen, Zustand 1. Ist +0xc erreicht, Zustand 3.
 - FUN_8c0b0d28: p = Start (y = Boden + 50 aus FUN_8c0b07b8). Abstand = (n + 1) · 1000 / 5 − 500 = −300.
   - x += Abstand · sin(−h) über FUN_8c1243b8 nach 0x8c2e1574, z += Abstand · cos(−h) über FUN_8c1246f8 nach 0x8c2e157c.
-  - Ghidras FID nennt 8c1243b8 „cos“; das ist die falsche Hülle, die Live-Lage entscheidet.
+  - Ghidras FID nennt 8c1243b8 „cos“; das ist die falsche Hülle, die Live-Lage entscheidet. **Widerrufen in (2077): es ist der Kosinus.**
   - Danach Fahrzeug und Kamera auf p, Fahrzeugkurs = h.
 
 **Gebaut:** `race_track_place_racer()` (race_track.c), ausgelöst einen Uhrtakt nach `race_clock_arm()` (race_gate.c). Kurs über `bike_set_orientation`, Tempo 0. `HH_RACE_PLACE_OLD=1` = alt.
@@ -82914,3 +82914,16 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen:** `E2_HQ_CUT01` erste Zeile im selben Bild wie im Video (Schritt 0,4 s); Film in `S23_MOVIE` 9,02 s nach Filmbeginn statt 8,94 s.
 - Dass Jack in `E2_HQ_CUT01` im Test nicht in der Tür steht, liegt am Erzwingen: Die Szene gibt ihm keine Position.
 - Regression 12/13/16/27, Disc 2 51/79: err=0.
+
+## (2077) Motorradprüfungen: Startplatz, Startgitter und Pfeil (`HH_RACE_PLACE_SIN`, `HH_RACE_BANNER_TURN`)
+
+- **Gefunden** am Spielvideo, AAA-1 (14322 s): Im Port stand Jack in einem grellgrünen Balken, im Original nicht. In der C-1 (1937 s) hat auch das Original den Balken.
+- **Ursache:** (1363) hielt `FUN_8c1243b8` für Sinus und `FUN_8c1246f8` für Kosinus. Es ist umgekehrt, wie Ghidra sagt; alle anderen Stellen im Port stimmen.
+- **Warum C-1 trotzdem passte:** Als Maschinencode ausgeführt (`recomp`), liefert die ROM-Bibliothek bei genau ±3π/2 cos = 1 und sin = 0. Auf 400001 anderen Winkeln von −20 bis 20 weicht sie um weniger als 0,001 ab. C-1 ist die einzige geprüfte Strecke mit 3π/2.
+- **Startplatz:** C-1 steht 300 vor dem Gitter, B-1, A-1 und AAA-1 stehen 300 seitlich davon.
+- **Gitter:** Start und Ziel stehen in der ROM immer ohne Drehung (0x8c0b0936..0x8c0b0986), der Port drehte sie in Fahrtrichtung.
+- **Pfeil:** Das nächste Ziel wird erst im laufenden Rennen gesucht (Zustand 3, 0x8c0afbe6). Vorher zeigt er zum ersten Kontrollpunkt.
+- **Gemessen:** Startbild aller vier Prüfungen neben dem Video (C-1 1937 s, B-1 4724 s, A-1 8108 s, AAA-1 14322 s) deckungsgleich, auch der schräge Pfeil der A-1.
+- Strecke 1 (Tabelle, h = π) kommt in keiner der vier Prüfungen vor und ist nicht verglichen.
+- **Außerdem:** Szenen `LAB_REDFIGHT`, `LAB_REDFIGHTWIN`, `LEILA_CUT_VR_UNIT`, `LAB_CUT05/07` mit dem Video verglichen, ohne Abweichung. Jacks Schutzweste (Flagge 189,6) wird richtig gezeigt; ein Direktstart ins Labor hat sie nicht, weil die Lizenzstufe fehlt.
+- Sonde `HH_RACE_NUDGE=dx:dz`. Regression 12/27/54 und Testfahrt durch alle vier Prüfungen: err=0.

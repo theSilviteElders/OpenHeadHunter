@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1615 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1618 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -1188,13 +1188,16 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1615 Variablen.
 | `HH_QUICK_TEST` | `src/quick_select.c:157` | HH_QUICK_TEST="<call>:<u\|d\|r>,..." |
 | `HH_QUICK_TRACE` | `src/quick_select.c:44` | quick_select.c -- see quick_select.h. #include "quick_select.h" #include "inventory.h" #include "hero_weapon.h" #include "hero_gear.h" #include "hero_aim_pose.h" #include "player_hp.h" #include "game_mode.h" #include … |
 | `HH_RACEGATE_TEST` | `src/race_gate.c:147` |  |
-| `HH_RACE_ARROW` | `src/race_track.c:400` | (1318) The direction arrow of the licence race.  API[488]'s third value (the scripts pass checkpoint_on, checkpoint_off, ARROW, 0) is an object type: FUN_8c0b09e0 builds it (FUN_8c09934a, DAT_8c151b84) and lights it w… |
-| `HH_RACE_ARROW_TRACE` | `src/race_track.c:445` | (2039) the nodes of this picture are built already: with obj_set_pos the arrow trailed the camera and climbed out of the picture with the speed |
-| `HH_RACE_ARROW_UP` | `src/race_track.c:423` |  |
+| `HH_RACE_ARROW` | `src/race_track.c:416` | (1318) The direction arrow of the licence race.  API[488]'s third value (the scripts pass checkpoint_on, checkpoint_off, ARROW, 0) is an object type: FUN_8c0b09e0 builds it (FUN_8c09934a, DAT_8c151b84) and lights it w… |
+| `HH_RACE_ARROW_TRACE` | `src/race_track.c:464` | (2039) the nodes of this picture are built already: with obj_set_pos the arrow trailed the camera and climbed out of the picture with the speed |
+| `HH_RACE_ARROW_UP` | `src/race_track.c:439` |  |
+| `HH_RACE_BANNER_TURN` | `src/race_track.c:171` | (2077) 0x8c0b0936..0x8c0b094c and 0x8c0b0970..0x8c0b0986: both banners stand with rotation (0, 0, 0); def+0xd8 turns only the racer.  The walls of the box are one-sided, facing walls the same way round, so which of th… |
+| `HH_RACE_NUDGE` | `src/race_track.c:219` | (1363) FUN_8c0b0d28, the racer onto the grid -- from FUN_8c0afa84 when the tracker's +0x14 deadline passes, which FUN_8c0b06e0 (the clock arm, API[490]) sets to "now": the very next tick.  Raw: p   = start point (def+… |
 | `HH_RACE_PAUSE_OLD` | `src/asb_vm.c:2816` | (2056) 0x8c0afaac: the race's tick counter stands while 0x8c247664 is set (pause list, FUN_8c09308a).  HH_RACE_PAUSE_OLD=1 = it ran on. |
-| `HH_RACE_PLACE_OLD` | `src/race_track.c:191` | (1363) FUN_8c0b0d28, the racer onto the grid -- from FUN_8c0afa84 when the tracker's +0x14 deadline passes, which FUN_8c0b06e0 (the clock arm, API[490]) sets to "now": the very next tick.  Raw: p   = start point (def+… |
+| `HH_RACE_PLACE_OLD` | `src/race_track.c:201` | (1363) FUN_8c0b0d28, the racer onto the grid -- from FUN_8c0afa84 when the tracker's +0x14 deadline passes, which FUN_8c0b06e0 (the clock arm, API[490]) sets to "now": the very next tick.  Raw: p   = start point (def+… |
+| `HH_RACE_PLACE_SIN` | `src/race_track.c:213`, `src/race_track.c:454` | (1363) FUN_8c0b0d28, the racer onto the grid -- from FUN_8c0afa84 when the tracker's +0x14 deadline passes, which FUN_8c0b06e0 (the clock arm, API[490]) sets to "now": the very next tick.  Raw: p   = start point (def+… |
 | `HH_RACE_START_OLD` | `src/race_gate.c:306` | (2039) the grid hold 0x8c2e1724 (vehicle record +0x1b8): 1 from the placing (0x8c0b0f10) to the start (0x8c0afb5e).  HH_RACE_START_OLD=1 = alt. |
-| `HH_RACE_TEST` | `src/race_track.c:141`, `src/race_track.c:315` | FUN_8c077d9c: the ground under a point, from the level's GBSP ground list (asw_ground_probe, (695)); then the .ACT surface straight below, then the nearest walkable .ACT polygon.  The point's own y when there is none … |
+| `HH_RACE_TEST` | `src/race_track.c:141`, `src/race_track.c:331` | FUN_8c077d9c: the ground under a point, from the level's GBSP ground list (asw_ground_probe, (695)); then the .ACT surface straight below, then the nearest walkable .ACT polygon.  The point's own y when there is none … |
 | `HH_RADAR_ALERTCOL_OLD` | `src/hud_radar.c:1386` | (906) The DC keys the colour on the enemy's own +0x4c8c (alert category 0..3, the directive's `category`). This used to be level 0 for every contact because nothing mapped an object back to its enemy; asb_enemy_index_… |
 | `HH_RADAR_ALPHA_OLD` | `src/hud_radar.c:1290` | (1176) obj+4 (160/80) is only the draw switch FUN_8c0c5d5a tests at 0x8c0c5dc8, not a second alpha: the alpha is the ARGB table's byte FUN_8c010514 writes (200/100). HH_RADAR_ALPHA_OLD=1 = the product. |
 | `HH_RADAR_ARROW` | `src/hud_radar.c:1375` | (1172) Only enemies: the DC plots nothing but its blip pool, and the sweep put every animated prop on the radar -- 8 orange dots at Stern Mansion's same-spot shot, where the original shows none. HH_RADAR_SWEEP_ALL=1 =… |

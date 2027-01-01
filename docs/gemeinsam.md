@@ -708,3 +708,7 @@ Wird Jack angeschossen, während eine Zwischenszene läuft, spielt er die Szene 
 ## Untertitel in Zwischenszenen (todo (2076)) -- offen
 
 Die Zeilen erscheinen jetzt zusammen mit der Stimme, vorher knapp eine Sekunde zu früh. Gut zu sehen am Anfang von Disc 2, Index 51.
+
+## Start der Motorradprüfungen (todo (2077)) -- offen
+
+Index 41 (B-1), 33 (A-1) und 37 (AAA-1): Jack steht beim Countdown im grünen Gitter, aber nicht mehr in einem grünen Balken. In der C-1 (Index 45) gehört der Balken dazu.

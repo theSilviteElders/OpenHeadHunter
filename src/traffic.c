@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "traffic.h"
+#include "game_mode.h"
 #include "dc_rng.h"   /* (1211) */
 #include "traffic_geom.h"
 #include "asw_loader.h"
@@ -1724,6 +1725,7 @@ static float cat_speed(int A, int B)
 
 void traffic_tick(float dt)
 {
+    if (!game_mode_sim_runs()) return;     /* (2065) FUN_8c0f1020 / FUN_8c03ae0a: 0x8c04d834, 0x8c04d842 */
     {   /* (1615) Diagnose: HH_TRAFFIC_CATSPEED=1 druckt einmal je Level die
          * Kategorietempi aller Abzweige (Vergleich mit dem Original). */
         static int said_n = -1;

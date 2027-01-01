@@ -82798,3 +82798,13 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gebaut:** `seq_puzzle_tick()` prüft `GM_TICK_RENDER`.
 - **Gemessen:** Menü bei 1:57 geöffnet, 300 Bilder später geschlossen: alt weiter bei 1:50, neu bei 1:56 (die Spur druckt alle 30 Bilder).
 - Ohne Menü läuft sie wie bisher ab (Ereignis (6, 0, 3)). Regression 11/15/27/30/45/78: err=0.
+
+## (2065) Im Pausemenü lief ein Teil der Welt weiter (`HH_PAUSE_SIM_OLD`)
+
+- **Gefunden** nach (2064) durch Messen: Menü öffnen, alle Objekte alle 30 Bilder vergleichen (`.claude/work/lauf/p.sh`).
+  - Stadt (54): 72 Objekte verändert, Verkehrsautos fuhren, Ampeln schalteten.
+  - Bank (24): vier Überwachungskameras schwenkten.
+- **ROM:** Verkehr und Ampeln (`FUN_8c0f1020`, `FUN_8c03ae0a`), Bewegungsspuren (`FUN_8c0f1bd8`), Spinnen (`FUN_8c0b65d0`), falsche Soldaten (`FUN_8c0705a0`) und Scheinwerfer (`FUN_8c0e4ac6`) ruft nur die Levelsimulation `FUN_8c04d830` (Modus-Merker 2), die Lichtflecke `FUN_8c095b08` die Renderliste (Merker 1). Das Pausemenü hat 0x280, also keins von beiden.
+- **Gebaut:** `game_mode_sim_runs()` und `game_mode_render_runs()`, geprüft vor diesen Takten.
+- **Gemessen:** in der Pause 54: 72 → 0, 24: 4 → 0; ohne Änderung auch 20, 22, 30, 52 und Disc 2 64, 68, 74. Vor dem Menü bewegt sich alles wie bisher.
+- Regression 11/15/24/27/36/54: err=0.

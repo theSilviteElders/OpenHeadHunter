@@ -4165,18 +4165,21 @@ static int level_scene_tick(float dt)
         asb_spider_ride_test((int)kmyGetFrameCount(), room_check_pos);
         for (int st = 0; st < asb_logic_steps(); st++) {
             video_clock_advance();
+            if (game_mode_sim_runs())      /* (2065) 0x8c04d8da */
             spider_pool_tick(room_check_pos);
             /* FUN_8c0705a0 laeuft im DC aus demselben Tick wie der
              * Spinnenzaehler (FUN_8c04d830). Die Heldenposition wird
              * hereingereicht, weil FUN_8c05da66 sie aus 0x8c2e1a64 liest. */
+            if (game_mode_sim_runs()) {    /* (2065) 0x8c04d8d4, 0x8c04d94a */
             fake_soldier_tick();
-            {   /* 0x8c2e1a64 = ctx+0x50, the hip (1705) */
+            /* 0x8c2e1a64 = ctx+0x50, the hip (1705) */
                 float hip[3] = { room_check_pos[0], room_check_pos[1], room_check_pos[2] };
                 if (have_player) hip[1] += hero_hip_height();
                 searchlight_tick_all(hip);
             }
             /* FUN_8c095b08; der Scheinwerfer schreibt seinen Platz direkt
              * davor neu, deshalb steht der Takt danach. */
+            if (game_mode_render_runs())   /* (2065) FUN_8c0c3b20 in the render list */
             glow_pool_tick();
         }
     }

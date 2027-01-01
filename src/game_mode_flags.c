@@ -170,3 +170,13 @@ int game_mode_runs_hero(int mode)
     last = on;
     return on;
 }
+
+/* (2065) see game_mode.h */
+static int pause_sim_old(void)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_PAUSE_SIM_OLD"); old = e && e[0] == '1'; }
+    return old;
+}
+int game_mode_sim_runs(void)    { return pause_sim_old() || (game_mode_tick_flags(game_mode_get()) & GM_TICK_LEVEL) != 0; }
+int game_mode_render_runs(void) { return pause_sim_old() || (game_mode_tick_flags(game_mode_get()) & GM_TICK_RENDER) != 0; }

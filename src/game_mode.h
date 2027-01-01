@@ -62,6 +62,11 @@ int game_mode_runs_hero(int mode);
  * indicators also in mode 10.  Not in the pause menu (mode 2). */
 int game_mode_world_hud(void);
 int game_mode_indicators(void);
+/* (2065) does this mode run the level simulation FUN_8c04d830 (flag 2) /
+ * the render list FUN_8c04dc12 (flag 1)?  Neither in the pause menu.
+ * HH_PAUSE_SIM_OLD=1 = both always yes. */
+int game_mode_sim_runs(void);
+int game_mode_render_runs(void);
 /* (842) how often FUN_8c081af6 runs per DC frame: 0, 1 or 2 */
 int game_mode_indicator_passes(void);
 #define GM_TICK_RENDER  0x001u   /* 0x8c04f09a: the world's render list FUN_8c04dc12 */

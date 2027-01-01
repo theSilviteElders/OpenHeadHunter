@@ -663,3 +663,7 @@ Disc 2, Übergang vom Schiffsdeck F1 in den Frachtraum („Queen of Hearts B1“
 ## Bombenuhr im Pausemenü (todo (2064)) -- vom Nutzer bestätigt (2026-12-30)
 
 `./headhunter --ahf-index 78`: Zeit merken, Menü öffnen, einige Sekunden warten, schließen. Die Uhr läuft an derselben Stelle weiter.
+
+## Welt steht im Pausemenü (todo (2065)) -- offen
+
+`./headhunter --ahf-index 54`: Ein fahrendes Auto merken, Menü öffnen, einige Sekunden warten, schließen. Das Auto fährt von derselben Stelle weiter, die Ampeln haben nicht geschaltet.

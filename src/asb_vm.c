@@ -2879,6 +2879,7 @@ void asb_manager_execute_all(asb_manager_t *m)
 
     /* (754) Die Bewegungsspuren aus API[216]/[217] -- auf der DC laeuft ihr
      * Takt aus FUN_8c0f1bd8 ueber das globale Objektfeld, also je Bild. */
+    if (game_mode_sim_runs())          /* (2065) 0x8c04d85a */
     obj_tween_tick(s_logic_steps);
 
     /* (677) the executor steps as many logic ticks as the frame is worth */

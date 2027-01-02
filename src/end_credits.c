@@ -68,8 +68,12 @@ static void text(const char *font, float x, float y, int align, unsigned argb, c
     float px, py, sc;
     char up[128];
     size_t k = 0;
-    /* these fonts carry capitals only, except FONT_MENU */
-    int fold = strcasecmp(font, "FONT_MENU") != 0;
+    /* (2083) Only the two Font_Options atlases lack small letters, and font2d.c
+     * folds those itself (FUN_8c0e8460); Font_ESTILE has them: the roll says
+     * "Director of Product Development".  HH_CREDITS_CAPS_OLD=1 = alt. */
+    static int caps = -1;
+    if (caps < 0) { const char *e = getenv("HH_CREDITS_CAPS_OLD"); caps = e && e[0] == '1'; }
+    int fold = strncasecmp(font, "Font_Options", 12) == 0 || (caps && strcasecmp(font, "FONT_MENU") != 0);
     for (const unsigned char *p = (const unsigned char *)s; *p && k + 1 < sizeof up; p++) {
         unsigned char u = *p;
         if (fold) u = (u >= 0xe0 && u <= 0xfe && u != 0xf7) ? (unsigned char)(u - 0x20) : (unsigned char)toupper(u);

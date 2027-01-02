@@ -722,3 +722,7 @@ Am deutlichsten in der C-4 (Index 48): Jack steht beim Start mitten im Gang und 
 - Disc 2, Index 63: Adams Kanone schlägt neben Jack ein, mit Feuerball und Druckwelle, und wirft ihn um.
 - Minen und Granaten zeigen beim Zünden jedes Mal einen vollen Feuerball.
 - Schüsse auf den Boden schlagen überall sichtbar ein.
+
+## Abspann (todo (2083)) -- offen
+
+Disc 2, Index 33: Überschriften in Groß- und Kleinschreibung („Director of Product Development“).

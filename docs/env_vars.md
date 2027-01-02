@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1625 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1626 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -419,6 +419,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1625 Variablen.
 | `HH_CRATE_GRID` | `src/asb_api.c:25863` | Control switch for the measurement in todo.md: HH_CRATE_GRID=0 keeps the pops and the log line but leaves the object where the script spawned it -- which for every one of the 55 sites is (0,0,0). |
 | `HH_CRATE_PROBE` | `src/asb_api.c:25893` | HH_CRATE_PROBE=1 appends where the level's floor is under the cell the ROM names. Three sources, because they disagree: the .ACT `_col` tree by straight-down ray, that same tree's nearest upward-facing polygon in XZ, … |
 | `HH_CRATE_TEST` | `src/crate_push.c:285`, `src/push_grid.c:124` | HH_CRATE_TEST="<grid>:<entry>:<+x\|-x\|+z\|-z>[:pull]" -- the hero set before the crate at display frame 60, the button at 90, the stick from 120 to 420, the button again at 450. |
+| `HH_CREDITS_CAPS_OLD` | `src/end_credits.c:75` | (2083) Only the two Font_Options atlases lack small letters, and font2d.c folds those itself (FUN_8c0e8460); Font_ESTILE has them: the roll says "Director of Product Development".  HH_CREDITS_CAPS_OLD=1 = alt. |
 | `HH_CROUCH_LOOP_OLD` | `src/game_main.c:3986` | (1067) the slope of the GBSP ground picks the stair clips static const char *jack_was_stairs = NULL; const char *stairs = hero_stairs_tick(player, dt); if (hero_gait_stairs_on()) {                   /* (1852) a layer,… |
 | `HH_CROUCH_MOVE_OLD` | `src/game_main.c:197` | (1868) crouched with the gun up he stays where he is: ctx+0x224 *= 1 - ctx+0xfc (0x8c1046a4) and ctx+0xe8 = 0 (0x8c104642), and the stick does not turn him either (S[0x74], 0x8c107110); a full push gets him up (1842).… |
 | `HH_CROUCH_RISE_OLD` | `src/game_main.c:3379`, `src/hero_crouch.c:69` | (1844) 0x8c103b5a..0x8c103bce: crouched where the wall ends (ctx+0x338), less than a full push away from the end is dropped -- the full one gets him up (1842) |
@@ -489,8 +490,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1625 Variablen.
 | `HH_EMIT_START_OLD` | `src/asb_api.c:363` | (1782) Registering is silent, API[369] STARTS, API[375] stops. HH_EMIT_START_OLD=1 = the former reading (registering played at once, 369 stopped, 375 freed). |
 | `HH_EMPTY_RELOAD_OLD` | `src/player_fire.c:392` | (1540) 0x8c105be6..0x8c105c16: a press with an EMPTY magazine first calls the reload FUN_8c102ef8; only if the magazine is still empty afterwards (no reserve) is the shot parked as the click below.  Measured live: MP5… |
 | `HH_END_CREDITS` | `src/end_credits.c:39` | #include "video_mode.h" #include "end_credits.h" #include "game_stats.h" #include "game_mode.h" #include "object.h" #include "config.h" #include "asb_vm.h" #include "hud_sprite.h" #include "inventory.h" #include "loca… |
-| `HH_END_CREDITS_AT` | `src/end_credits.c:158` |  |
-| `HH_END_CREDITS_START` | `src/end_credits.c:224` |  |
+| `HH_END_CREDITS_AT` | `src/end_credits.c:162` |  |
+| `HH_END_CREDITS_START` | `src/end_credits.c:228` |  |
 | `HH_ENEMY_AIM_ACC` | `src/asb_api.c:12340` | (1399) DIE ZIELGENAUIGKEIT ai+0xcc.  FUN_8c0fb18c, vom KI-Takt FUN_8c0fb6f2 als erstes gerufen (0x8c0fb708), fuehrt sie jedes Bild auf einen Zielwert t: t = 0.7, wenn gegner+0xe8 UND +0xec (Sichtlinie und Sichtkugel) … |
 | `HH_ENEMY_AIM_ACC_TRACE` | `src/asb_api.c:12367` | (1399) DIE ZIELGENAUIGKEIT ai+0xcc.  FUN_8c0fb18c, vom KI-Takt FUN_8c0fb6f2 als erstes gerufen (0x8c0fb708), fuehrt sie jedes Bild auf einen Zielwert t: t = 0.7, wenn gegner+0xe8 UND +0xec (Sichtlinie und Sichtkugel) … |
 | `HH_ENEMY_AIM_CURVE` | `src/asb_api.c:13314` |  |

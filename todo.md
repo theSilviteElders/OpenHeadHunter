@@ -82965,3 +82965,9 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **ROM:** Die Strahllänge (0x8c0604a2, 0x8c0609ec) kommt aus derselben Modus-3-Abfrage wie (2080), also auch aus der Figurenphase, ohne Ausschluss (rec+0x20 = 0).
 - **Port:** nahm nur Baum (und seit (2080) Boden). Der Strahl ging sichtbar durch die Konsole bis zu Jacks Füßen. Jetzt `projectile_object_on_segment_but()`; Adam selbst bleibt ausgenommen, weil seine Trefferkästen im Port gröber sind.
 - **Gemessen** (D2 63, `HH_HERO_GOTO=100:-16420:-361:-260`): Strahl endet bei der Konsole, nach dem zweiten Treffer zerplatzt sie wie im Video. Zwei Läufe mit `HH_FUZZ`: err=0.
+
+## (2083) Abspann: Überschriften in Groß- und Kleinschreibung (`HH_CREDITS_CAPS_OLD`)
+
+- **Gefunden** am Video (19066 s): „Director of Product Development“, im Port „DIRECTOR OF PRODUCT DEVELOPMENT“.
+- **Ursache:** `end_credits.c` wandelte alles außer `FONT_MENU` in Großbuchstaben um, mit der Annahme, `Font_ESTILE` habe keine kleinen. Der Atlas hat sie (122 Zeichen). Nur die beiden `Font_Options` haben keine.
+- **Gemessen:** GAMEEND (D2 33), Bild 360/450 gleich dem Video; die Zusammenfassung danach bleibt groß.

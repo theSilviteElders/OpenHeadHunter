@@ -769,3 +769,7 @@ Reiter CASIO VM: „Database“ leuchtet wie die anderen gewählten Unterreiter,
 
 - Labor-Korridor: `HH_CONDFLAG=96:68,112:71 ./headhunter --discs 2 --ahf-index 61`. Die Kameras werfen einen roten Fleck auf Boden und Wände, der mit dem Strahl wandert; die Decken sind nicht mehr durchgehend rot.
 - Schiffsdeck: `./headhunter --discs 2 --ahf-index 74`. Der Lichtkreis wandert über das Deck, die Lampenköpfe drehen sich mit. Wer hineingerät, wird festgehalten.
+
+## Glas im Labor (todo (2099)) -- offen
+
+Labor-Korridor, Mittelraum (D2 61) und Foyer (D2 66): Die Scheiben sind klar getönt, ohne grauen Schleier.

@@ -5750,7 +5750,7 @@ transformed normals sit directly behind the transformed positions in one buffer.
 
 `+0x4c` also appears in `FUN_8c0c503c`, and it is **not** the normal array there -- it plays the
 role `+0x98` plays in `FUN_8c0c3fa4` (same `FUN_8c113f14` call, same `+0xdc` test), i.e. a different
-struct. Anchor a struct identity on a field whose meaning is already proven (`+0x42` = POIN count)
+struct. Anchor a struct identity on a field whose meaning is already proven (`+0x42` = ~~POIN~~ NVER count, see (2099))
 before trusting any offset match across functions.
 
 ### Still open
@@ -83089,3 +83089,12 @@ Fund beim Vergleich mit dem Video (Labor-Korridor 16270 s und 16320 s, Schiffsde
 - **Lampenkopf** (`HH_SEARCHLIGHT_LAMP_OLD`): 0x8c0e4bdc dreht ein Ziel ohne Clip mit dem Strahl. Sichtbar an den Scheinwerfern auf dem Schiffsdeck.
 - **Haltezeit** nach dem Erfassen 2,5 s (0x8c0e5068), hier stand 2,0.
 - **Gemessen:** D2 61, 74, 78 alt/neu und gegen das Video; Selbsttest 0 Abweichungen; Regression D1 12/36, D2 61/63/74/78 err=0. `HH_SEARCHLIGHT_REACH` zeigt jetzt auch Winkel und Zeit seit der Erfassung.
+
+## (2099) Keine Spiegelung auf Modellen ohne Normalen (`HH_ENV_NONRM_OLD`)
+
+- **Fund:** Im Labor-Korridor (Video 16276 s) ist die Säule im Mittelraum schwarz mit orangen Zeichen, im Port lag ein grauer Schleier davor.
+- **ROM:** `FUN_8c0c3fa4` verlässt den Spiegelungsdurchgang, wenn `obj+0x42 == 0` ist (0x8c0c48aa). Das Feld ist die Anzahl der `NVER`-Einträge (gelesen bei 0x8c0be5dc, Feld nach +0x60). Die Notiz „+0x42 = POIN count“ weiter oben ist falsch.
+- **Port:** rechnete mit der Normalen 0, das ergab eine gleichmäßig graue Lage.
+- **Betroffen** sind 8 von 1539 Modellen: `DSO_CORRIDOR_GLAS`, `DSO_FOYERGLAS`, `DSO_FOYERGLAS_BRED`, drei Glasbruch-Effekte, `ITEM_KEY_BRONZE`, `ITEM_KEY_SILVER`. Nur der Korridor ist mit dem Video verglichen.
+- Regression D1 12/14/22, D2 61/66 err=0.
+- **Ebenfalls mit dem Video verglichen, ohne Fund:** Gemälde, Tresorräder und Überwachungsmonitor in der Bibliothek (D2 70), Laserschranken (D2 64, 69), Operationssaal (D2 61).

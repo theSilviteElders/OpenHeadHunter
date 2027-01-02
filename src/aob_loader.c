@@ -3701,6 +3701,17 @@ void aob_render_env_pass(const AOBModel *model, const float *m, int skinned)
         if (!model->surf_visible[si]) continue;
         int env_mode = model->surf_env_mode[si];
         if (env_mode != 1 && env_mode != 2) continue;
+        /* (2099) 0x8c0c48aa: an object without NVER (+0x42 == 0) leaves the
+         * second pass at once -- no reflection on the lab's glass cylinder, the
+         * foyer panes, the glass shards and the two keys.  The port ran
+         * it with a zero normal: a flat grey veil.  HH_ENV_NONRM_OLD=1 = alt. */
+        {   static int old = -1;
+            if (old < 0) { const char *e = getenv("HH_ENV_NONRM_OLD"); old = e && e[0] == '1'; }
+            int vi0 = model->indices[model->surf_idx_start[si]];
+            if (!old && model->surf_idx_count[si] > 0 && !model->nrm_indices[model->surf_idx_start[si]] &&
+                vi0 >= 0 && vi0 < AOB_MAX_VERTICES && model->vert_normals[vi0][0] == 0.0f &&
+                model->vert_normals[vi0][1] == 0.0f && model->vert_normals[vi0][2] == 0.0f) continue;
+        }
         uint32_t vram = model->surf_env_vram[si];
         if (!vram) continue;
 

@@ -82988,3 +82988,15 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **ROM** (`FUN_8c0948d2`): Titel und Frage laufen über `FUN_8c0947ce` im 20er-Raster, der Körper über den Textkasten `FUN_8c0e8854(85, 20·Zeile+115, 555, 500)`. Dessen Zeile ist die Zellhöhe der Schrift (`schrift+0x212a`), 17 bei `Font_Menu`.
 - **Gemessen** (D1 49): Zeilenanfänge 219 und 236, im Video gleich. Regression 13/49 err=0.
 - Die Einweisung im VR-Menü war schon richtig (17).
+
+## (2086) Punktzahl erreicht: Weg zu LEILA, Einblendung und neue Lizenzprüfungen (`HH_SKILLPOINT_GOAL_OLD`)
+
+- **Fortschrittsfehler**, gefunden am Video (4627 s, „LEVEL REACHED! GO TO LEILA!“): Der Port zählte die Punkte bis zum Ziel, dann geschah nichts. `licence_make_group_available()` rief nur Testcode.
+- **ROM** (`FUN_8c049420`, 0x8c049708..0x8c04992c): Erreicht der Zähler das Ziel und passt das Kapitel (Nummernflagge 29 = {0, 3, 5, 6, 7}[Stufe+1], 0x8c133d64), dann
+  - Ereignis 30 (120, 0) an das Levelskript. S14/S31/S47/S83 setzen damit den Wegweiser (`API[305]`) und die Kartenmarke (`API[422]`) zu LEILA;
+  - 3,14 s lang Zeile 112 in `Font_Location` bei (320, 240), Deckkraft sin(t);
+  - die drei Trainingsprüfungen des Kapitels werden verfügbar (0–2, 4–6, 8–10, 12–14).
+- **Außerdem fehlte** die Überschrift „Skill points“ (Zeile 12, `Font_EstileSmall`, mittig bei 125/400) über den Ziffern.
+- **Gebaut** in `skillpoint_hud.c`. Zeile 112 ist in den anderen Sprachen zweizeilig, deutsch geprüft.
+- **Gemessen:** S14_FA (52, Stufe −1) Gruppe 0, S31_FA (59, nach Hawkes Funkspruch) Gruppe 1, S47_BA (69) Gruppe 2; Radarmarke erscheint. Gruppe 3 (S83, Disc 2) ist nicht gelaufen. Regression 12/37/54 err=0.
+- Sonden: `HH_NUMFLAG=12:-1 HH_SKILLPOINT_TEST=249 HH_SKILLPOINT_TICK=0.01`.

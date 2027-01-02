@@ -164,6 +164,7 @@ void licence_make_group_available(int group)
     if (licence_state(base) & LIC_AVAILABLE) return;
     for (int i = 0; i < 3; i++)
         licence_set_state(base + i, LIC_AVAILABLE);
+    fprintf(stderr, "[licence] group %d: licences %d..%d available\n", group, base, base + 2);
 }
 
 /* FUN_8c11aeda */

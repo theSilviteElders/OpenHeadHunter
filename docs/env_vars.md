@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1628 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1629 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -1358,10 +1358,11 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1628 Variablen.
 | `HH_SIGHT_STATS` | `src/asb_api.c:3069` | (1253) five of the six ROM sight checks call FUN_8c046e96 with MODE 1 (0x8c019660, 0x8c01bd5a, 0x8c01e07e, 0x8c01f77c, 0x8c07baf0; only FUN_8c0b4d9c uses mode 2) -> the two-sided walk FUN_8c045f7c, rebuilt as act_quer… |
 | `HH_SKIDMARK` | `src/skidmark.c:70` |  |
 | `HH_SKIDMARK_TRACE` | `src/skidmark.c:139`, `src/skidmark.c:190` |  |
-| `HH_SKILLPOINT_OLD` | `src/skillpoint_hud.c:204` | (1970) HH_SKILLPOINT_OLD=1 = alt: once a drawn frame, and no decay |
-| `HH_SKILLPOINT_TEST` | `src/skillpoint_hud.c:343` | HH_SKILLPOINT_TEST=<score>: seed the counter with a real score so the panel has something to roll to, and print what each wheel actually resolves to for the first 40 frames. A value of 1 only prints. |
-| `HH_SKILLPOINT_TICK` | `src/skillpoint_hud.c:348` | HH_SKILLPOINT_TEST=<score>: seed the counter with a real score so the panel has something to roll to, and print what each wheel actually resolves to for the first 40 frames. A value of 1 only prints. |
-| `HH_SKILLPOINT_TRACE` | `src/skillpoint_hud.c:404` | HH_SKILLPOINT_TICK: feed the counter every frame through the ordinary award path, the same call FUN_8c0f2ff4 makes on the DC. It drives the real ramp -- it does not fake the animation. if (g_selftest_tick > 0.0f)     … |
+| `HH_SKILLPOINT_GOAL_OLD` | `src/skillpoint_hud.c:224` | (2086) REACHING THE SCORE, FUN_8c049420 0x8c049708..0x8c04992c.  The tier's score only counts in its own chapter: numbered flag 29 must equal {0, 3, 5, 6, 7}[tier + 1] (0x8c133d64).  Then, in the tick the counter gets… |
+| `HH_SKILLPOINT_OLD` | `src/skillpoint_hud.c:208` | (1970) HH_SKILLPOINT_OLD=1 = alt: once a drawn frame, and no decay |
+| `HH_SKILLPOINT_TEST` | `src/skillpoint_hud.c:397` | HH_SKILLPOINT_TEST=<score>: seed the counter with a real score so the panel has something to roll to, and print what each wheel actually resolves to for the first 40 frames. A value of 1 only prints. |
+| `HH_SKILLPOINT_TICK` | `src/skillpoint_hud.c:402` | HH_SKILLPOINT_TEST=<score>: seed the counter with a real score so the panel has something to roll to, and print what each wheel actually resolves to for the first 40 frames. A value of 1 only prints. |
+| `HH_SKILLPOINT_TRACE` | `src/skillpoint_hud.c:458` | HH_SKILLPOINT_TICK: feed the counter every frame through the ordinary award path, the same call FUN_8c0f2ff4 makes on the DC. It drives the real ramp -- it does not fake the animation. if (g_selftest_tick > 0.0f)     … |
 | `HH_SKINCULL` | `src/object.c:1508` | (708) NOT culled: this path's strips come out wound the other way round from aob_loader.c's (S05_LAB's floors and ceilings vanish under mode 2, Jack's face under mode 1) -- a handedness question in the LINK matrices t… |
 | `HH_SKIP_CTX` | `sdk/impl/kamui2.c:2099` | the mask keeps whatever red/blue lies underneath -- the clear colour (a red 154 in S37_39_MALL_SHOP) and the 2D list: zero them once, so only green remains, as on the DC GLfloat cc[4]; glGetFloatv(GL_COLOR_CLEAR_VALUE… |
 | `HH_SLEEP_MODE_OFF` | `src/asb_api.c:29101`, `src/asb_api.c:29101` | (853) Wer gerade in API[426] steht, und unter welchem Griff des Modusstapels (game_mode.h) der Modus 0x11 fuer ihn liegt. |

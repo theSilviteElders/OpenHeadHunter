@@ -1,5 +1,9 @@
 /* skillpoint_hud.c -- see skillpoint_hud.h for the ground truth. */
 
+#include "licence.h"
+#include "locale.h"
+#include "pause_menu.h"
+#include "ui_text.h"
 #include "skillpoint_hud.h"
 #include "hud_sprite.h"
 #include "game_mode.h"
@@ -205,6 +209,53 @@ static int skillpoint_old(void)
     return o;
 }
 
+/* (2086) REACHING THE SCORE, FUN_8c049420 0x8c049708..0x8c04992c.  The tier's
+ * score only counts in its own chapter: numbered flag 29 must equal
+ * {0, 3, 5, 6, 7}[tier + 1] (0x8c133d64).  Then, in the tick the counter gets
+ * there, event 30 (120, 0) goes to the level script -- it puts the way to
+ * LEILA on the radar and the map -- and API[109]'s flag is set; and for the
+ * next 3.14 s row 112 "LEVEL REACHED! GO TO LEILA!" stands in Font_Location at
+ * (320, 240), centred, with sin(t) as its alpha, while the chapter's three
+ * training licences (0..2, 4..6, 8..10, 12..14) become available.  The port had
+ * only the flag, without the chapter.  HH_SKILLPOINT_GOAL_OLD=1 = alt. */
+static int goal_old(void)
+{
+    static int o = -1;
+    if (o < 0) { const char *e = getenv("HH_SKILLPOINT_GOAL_OLD"); o = e && e[0] == '1'; }
+    return o;
+}
+static int goal_chapter(void)
+{
+    static const int k_chapter[5] = { 0, 3, 5, 6, 7 };
+    int i = tier_index();
+    return i >= 0 && i < 5 && asb_numbered_flag_query(29) == k_chapter[i] ? i : -1;
+}
+static void goal_banner(void)
+{
+    float t = g_clock - g_reach_stamp;
+    if (goal_old() || t <= 0.0f || t >= 3.14f) return;
+    int group = goal_chapter();
+    if (group < 0) return;
+    licence_make_group_available(group);          /* nothing for the fifth row */
+    const char *s = locale_table_row("STRING_COLLECTION", 112);
+    if (!s) return;
+    unsigned argb = ((unsigned)(int)(sinf(t) * 255.0f) << 24) | 0xffffffu;
+    int vw = 640, vh = 480;
+    kmyGetDisplayRegionSize(&vw, &vh);
+    float y = 240.0f, lh = ui_text_line_height("Font_Location");
+    while (*s) {                                  /* the other languages have two rows */
+        char row[96]; size_t k = 0;
+        while (*s && *s != '\n' && !(s[0] == '\\' && s[1] == 'n') && k + 1 < sizeof row) row[k++] = *s++;
+        row[k] = 0;
+        float px, py, sc;
+        pause_menu_place_text(vw, vh, 320.0f, y, PM_ALIGN_C, ui_text_measure("Font_Location", row), &px, &py, &sc);
+        ui_text_draw_scaled("Font_Location", px, py, sc, argb, row);
+        y += lh;
+        if (*s == '\n') s++; else if (*s == '\\') s += 2;
+        else if (*s) break;
+    }
+}
+
 static void integrate(void)
 {
     /* `if (target > cur) { reach_stamp = now; goal = 0 }` -- the stamp says
@@ -221,7 +272,10 @@ static void integrate(void)
         /* Only when the stamp is THIS frame's clock, i.e. the frame the
          * counter crossed its target -- so the goal fires exactly once
          * instead of every frame afterwards. */
-        if (g_clock == g_reach_stamp) g_goal = 1;
+        if (g_clock == g_reach_stamp && g_goal == 0 && (goal_old() || goal_chapter() >= 0)) {
+            g_goal = 1;
+            if (!goal_old()) asb_event_to_level_script(30, 120, 0);
+        }
     }
     /* (1970) 0x8c049930..0x8c049952, the function's tail: both fall again every
      * tick.  The port had left this out: once above 150 km/h the counter ran on
@@ -459,9 +513,20 @@ static void skillpoint_overlay(void)
     glMatrixMode(GL_PROJECTION); glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
 
+    {   /* (2086) 0x8c0496aa..0x8c0496c8: row 12 "Skill points" in Font_EstileSmall,
+         * centred on 125 of the sliding plate, y 400 */
+        const char *cap = goal_old() ? NULL : locale_table_row("STRING_COLLECTION", 12);
+        if (cap && *cap) {
+            float px, py, sc;
+            pause_menu_place_text(vw, vh, ox - DC_SCREEN_W * 0.5f + 125.0f, 400.0f, PM_ALIGN_C, ui_text_measure("Font_EstileSmall", cap), &px, &py, &sc);
+            ui_text_draw_scaled("Font_EstileSmall", px, py, sc, 0xffffffffu, cap);
+        }
+    }
+
     /* Last, exactly where FUN_8c049420 puts it: the value the digits just
      * showed is this frame's, and the advance lands in the next one. */
     for (int n = 0; n < steps; n++) integrate();
+    goal_banner();
 }
 
 void skillpoint_hud_init(void)

@@ -83044,5 +83044,10 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **ROM** (`FUN_8c0a538a`, 0x8c0a5726..0x8c0a57ba): Trifft eine Granate einen Gegenstand mit Skript, dessen Hülle Material 9 (Glas) ohne Bit 0x1000 trägt, bekommt er Ereignis 29 (Objekt, 0), und die Granate fliegt ohne Aufprall weiter. Die Glasskripte lesen die 0 als „Haltbarkeit weg“. Alles andere ist ein gewöhnlicher Aufprall.
 - **Hüllenwörter:** zerbrechen Tankstelle (0x6849), HQ-Fenster (0x64..0x6f09), vier der fünf Bankscheiben (0x6009); Abprall an Kaufhaus (0x7009), Foyer, Korridor und `BANKGLAS_HALV`.
 - **Port vorher:** Starrkörper fragten nur den Levelbaum; Granaten flogen durch jeden Gegenstand.
-- **Gebaut:** `projectile_prop_on_segment()`, `dc_prop_hit()`. Nur für Granaten. **Offen:** Die ROM fragt so für alle Starrkörper, auch Dosen; die sind im Port unverändert.
+- **Gebaut:** `projectile_prop_on_segment()`, `dc_prop_hit()`. Für die übrigen Starrkörper siehe (2093).
 - **Gemessen** (Sonde `HH_GRENADE_TEST=<Takt>:x:y:z:vx:vy:vz`): D1 12 Ladenfenster zerspringt beim Durchflug, gleiche Landestelle wie alt; D1 22 Schaufenster, Abprall von beiden Seiten. Regression D1 12/22/27, D2 72 err=0; dort warf allerdings niemand eine Granate an einen Gegenstand.
+
+## (2093) Dosen prallen an Gegenständen ab (`HH_RB_PROPS_OLD`)
+
+- **ROM:** `FUN_8c0a538a` fragt für jeden Starrkörper auch die Trefferhüllen der Gegenstände ab (Ausschluss: Held, Gegner, andere Starrkörper). Seit (2092) tat der Port das nur für Granaten; Dosen flogen durch Flaschen, Kisten und Möbel mit Hülle.
+- **Gemessen:** Ruhelage unverändert, alt/neu gleich für alle 530 (D1 12) und 823 Objekte (D1 15) nach 280 Bildern. Mit Stoß (Sonde `HH_RB_KICK=<Aufruf>:<Objekt>:x:y:z`, D1 15, Dose 806 gegen `DSO_Bottle_4`): alt fliegt sie hindurch bis x −9372, neu prallt sie ab und ruht bei −9684; langsam gestoßen bleibt sie daneben liegen, ohne Zittern. Regression D1 12/15/24/27 err=0.

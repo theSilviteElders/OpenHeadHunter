@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1634 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1636 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -1246,13 +1246,15 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1634 Variablen.
 | `HH_RAT_NORMAL_OLD` | `src/rat_pool.c:107` | (1717) ActHit carries the NEGATED ROM normal (act_loader.h).  The one-sided walk only takes walls whose ROM normal looks back at the start, so the rat must turn along -normal; without this she turned INTO the wall, st… |
 | `HH_RAT_ROM` | `src/rat_pool.c:98` | (1261) the two rat queries as the ROM asks them (docs/act_query_dispatch_masks.txt): steering FUN_8c0b7894 0x8c0b79a8 = FUN_8c0470da(_col, ., ., 2, rec+0x28 = 0x100) -> one-sided; the flight after a hit FUN_8c0b7352 0… |
 | `HH_RAT_TRACE` | `src/rat_pool.c:337` |  |
-| `HH_RB_DC_HITS` | `src/rigid_body.c:782` |  |
-| `HH_RB_DC_TRACE` | `src/rigid_body.c:906` | the ROM does not normalise again: \|up x v^\| = the horizontal share for (int k = 0; k < 3; k++) e[k] = axis[k] / sp; e[3] = sp * def->prop_2c[2] * (float)video_tick_rate() / 30.0f; } for (int k = 0; k < 3; k++) world… |
-| `HH_RB_FRICTION_OLD` | `src/rigid_body.c:841` | (1946) FUN_8c0cfe3c, read raw 0x8c0cfe3c..0x8c0d0048: before the solver, for every awake body that moves (horizontal speed > 0.001) with its centre less than def+0x2c above the ground under it (FUN_8c077d9c): \|v\| > … |
+| `HH_RB_DC_HITS` | `src/rigid_body.c:785` |  |
+| `HH_RB_DC_TRACE` | `src/rigid_body.c:909` | the ROM does not normalise again: \|up x v^\| = the horizontal share for (int k = 0; k < 3; k++) e[k] = axis[k] / sp; e[3] = sp * def->prop_2c[2] * (float)video_tick_rate() / 30.0f; } for (int k = 0; k < 3; k++) world… |
+| `HH_RB_FRICTION_OLD` | `src/rigid_body.c:844` | (1946) FUN_8c0cfe3c, read raw 0x8c0cfe3c..0x8c0d0048: before the solver, for every awake body that moves (horizontal speed > 0.001) with its centre less than def+0x2c above the ground under it (FUN_8c077d9c): \|v\| > … |
+| `HH_RB_KICK` | `src/rigid_body.c:1013` | API[197] cannot be reached the same way.  Every one of its 154 callers is a DSO prop script, and all of them call it from a detonation branch -- loading the script is not enough, something has to blow the prop up firs… |
 | `HH_RB_PORT` | `src/rigid_body.c:601` | FUN_8c0a425c (per world, once per LOGIC tick): FUN_8c0a4484(world, T = 1/(fps>>1)), then the object follows its body -- obj = 100 * x - R * def+0x20,  obj rotation = R. FUN_8c0a4484, one tick: t0 = 0, tEnd = T; while … |
+| `HH_RB_PROPS_OLD` | `src/rigid_body.c:747` | (2092) A GRENADE against the props.  0x8c0a5726..0x8c0a57ba: a prop with scripts whose hull word is material 9 (glass) without bit 0x1000 gets event 29 (object, 0) -- the glass scripts read 0 as "durability gone" -- a… |
 | `HH_RB_QSTATS` | `src/rigid_body.c:53` | (1260) FUN_8c0a538c 0x8c0a5718: FUN_8c0470da(_dec, ., ., 0x8004, rec) -> mode 4 = the ONE-SIDED walk.  HH_RB_ROM=0 = the old ray test. static int rom = -1; if (rom < 0) { const char *e = getenv("HH_RB_ROM"); rom = !(e… |
 | `HH_RB_ROM` | `src/rigid_body.c:49` | (1260) FUN_8c0a538c 0x8c0a5718: FUN_8c0470da(_dec, ., ., 0x8004, rec) -> mode 4 = the ONE-SIDED walk.  HH_RB_ROM=0 = the old ray test. |
-| `HH_RB_TEST` | `src/rigid_body.c:953` | HH_RB_TEST=1 loads the real DSO_GRENADE.ASB once a level's collision tree is up.  Nothing in this port throws a grenade yet, and all three scripts that use this family (DSO_GRENADE, DECOY, DSO_XMUSTCAN) are on-demand … |
+| `HH_RB_TEST` | `src/rigid_body.c:956` | HH_RB_TEST=1 loads the real DSO_GRENADE.ASB once a level's collision tree is up.  Nothing in this port throws a grenade yet, and all three scripts that use this family (DSO_GRENADE, DECOY, DSO_XMUSTCAN) are on-demand … |
 | `HH_RB_TRACE` | `src/rigid_body.c:109` | HH_RB_TRACE=1 logs pool activity.  Off by default: DSO_GRENADE.ASB pushes up to 100 bounding vertices per definition in a loop, so a per-vertex line would bury the log. |
 | `HH_REACTION_OLD` | `src/asb_api.c:15517` | (1707) The argument is a PERCENTAGE of the profile's tag 10: FUN_8c05c234 (0x8c05c540..0x8c05c556) divides it by 100.0, the push FUN_8c0e0eb0 multiplies by profile+0x34 and rounds (+0.5).  Tag 10 is 10 for most guards… |
 | `HH_RECENTER_CAM` | `src/camera_script.c:211` | (2015) placed somewhere else (level start, Continue): no step, no lead. More than 30 units is no picture's walk (the run is 21.5 a tick at 50 Hz). |

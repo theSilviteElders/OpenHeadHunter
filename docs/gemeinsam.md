@@ -756,3 +756,7 @@ Bei LEILA die drei Trainings einer Stufe bestehen: Danach ist Prüfung 4 im VR-M
 ## Granate und Glas (todo (2092)) -- offen
 
 Tankstelle (`./headhunter --ahf-index 12`): eine Granate durch ein Ladenfenster werfen; die Scheibe zerspringt beim Durchflug. Im Kaufhaus (Index 22) prallt sie am Schaufenster ab und zerstört es erst mit der Explosion.
+
+## Dosen an Gegenständen (todo (2093)) -- offen
+
+Eine Dose gegen eine Kiste oder Flaschen schießen oder treten (z. B. `./headhunter --ahf-index 15`): Sie prallt ab, statt hindurchzufliegen. Stehende Dosen bleiben wie bisher stehen.

@@ -743,13 +743,16 @@ static int dc_prop_hit(int self, const float a[3], const float b[3], float tmax,
 {
     static int old = -1, said;
     if (old < 0) { const char *e = getenv("HH_GRENADE_PROPS_OLD"); old = e && e[0] == '1'; }
-    if (old || !grenade_pool_is_grenade(self)) return 0;
+    static int all = -1;                     /* (2093) every body asks, as in the ROM; HH_RB_PROPS_OLD=1 = grenades only */
+    if (all < 0) { const char *e = getenv("HH_RB_PROPS_OLD"); all = !(e && e[0] == '1'); }
+    int grenade = grenade_pool_is_grenade(self);
+    if (old || (!all && !grenade)) return 0;
     float t, n[3]; unsigned w = 0;
     int o = projectile_prop_on_segment(a, b, 0x3000u, &t, n, &w);
     if (o < 0 || t >= tmax) return 0;
     GameObject *ob = objman_get(objman_get_global(), o);
-    int glass = (w & 15u) == 9 && !(w & 0x1000u) && ob && ob->linked_script_count > 0;
-    if (said < 40) { said++; fprintf(stderr, "[grenade] prop %d '%s' word 0x%04x: %s\n", o, ob ? ob->name : "?", w, glass ? "glass, event 29" : "bounce"); }
+    int glass = grenade && (w & 15u) == 9 && !(w & 0x1000u) && ob && ob->linked_script_count > 0;
+    if (said < 40) { said++; fprintf(stderr, "[%s] prop %d '%s' word 0x%04x: %s\n", grenade ? "grenade" : "rb", o, ob ? ob->name : "?", w, glass ? "glass, event 29" : "bounce"); }
     if (glass) { asb_broadcast_event_to_object(o, 29, (uint32_t)o, 0); return 0; }
     memset(hit, 0, sizeof *hit);
     for (int k = 0; k < 3; k++) { hit->point[k] = a[k] + (b[k] - a[k]) * t; hit->normal[k] = n[k]; }
@@ -1005,6 +1008,13 @@ static void rb_selftest(void)
 
 void rb_step_all(float dt)
 {
+    {   /* HH_RB_KICK="<call>:<object>:<x>:<y>:<z>" -- one impulse on a body (2093) */
+        static const char *e; static int parsed, n;
+        if (!parsed) { parsed = 1; e = getenv("HH_RB_KICK"); }
+        int f, o; float v[3];
+        if (e && sscanf(e, "%d:%d:%f:%f:%f", &f, &o, &v[0], &v[1], &v[2]) == 5 && ++n == f)
+            fprintf(stderr, "[rb] kick %d: %d\n", o, rb_world_impulse(o, v));
+    }
     rb_selftest();
     if (rb_use_dc()) {
         /* (1003) FUN_8c0cfb88 runs in the logic tick: T = 1/(fps>>1) each */

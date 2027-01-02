@@ -271,6 +271,7 @@ void projectile_set_blast_callback(ProjBlastFn fn);
 
 struct GameObject;
 int projectile_object_on_segment(const float a[3], const float b[3], float *t);   /* (1748) handle or -1 */
+int projectile_object_on_segment_but(const float a[3], const float b[3], int but, float *t);   /* (2082) the same without one object */
 /* (1826) FUN_8c1166ac: the first moving object whose COLS hulls (flags & mask)
  * the segment meets, in list order, but for two excluded slots; -1 = none.
  * Figures through their bones, props through their nodes. */

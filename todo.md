@@ -82959,3 +82959,9 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen:** Adams Einschlag zeigt jetzt den weiß-violetten Feuerball wie im Video. Mine in der C-4 (`HH_MINE_AT=60:753:0:-5480 HH_FUZZ=3`, Bild 756–776): alt ohne, neu mit Feuerball.
 - Granate (D1 12, `HH_HERO_GRENADE_ITEMS=5 HH_WEAPON=7 HH_FIRE_TEST=1`, Bild 113 ff.): neu vom ersten Streifenbild an, alt mittendrin und früher zu Ende.
 - Regression mit `HH_FUZZ=6`: Disc 1 12/27/48, Disc 2 63/64/69: err=0.
+
+## (2082) Adams Strahl endet an Konsolen und an Jack (`HH_ADAM2_BEAM_OLD`)
+
+- **ROM:** Die Strahllänge (0x8c0604a2, 0x8c0609ec) kommt aus derselben Modus-3-Abfrage wie (2080), also auch aus der Figurenphase, ohne Ausschluss (rec+0x20 = 0).
+- **Port:** nahm nur Baum (und seit (2080) Boden). Der Strahl ging sichtbar durch die Konsole bis zu Jacks Füßen. Jetzt `projectile_object_on_segment_but()`; Adam selbst bleibt ausgenommen, weil seine Trefferkästen im Port gröber sind.
+- **Gemessen** (D2 63, `HH_HERO_GOTO=100:-16420:-361:-260`): Strahl endet bei der Konsole, nach dem zweiten Treffer zerplatzt sie wie im Video. Zwei Läufe mit `HH_FUZZ`: err=0.

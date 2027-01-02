@@ -115,6 +115,11 @@ static float reach(const float S[3], const float F[3], float at[3])
     ActHit h;
     if (asb_dec_query_segment_mode3(S, b, 0x1000u, &h)) memcpy(at, h.point, 3 * sizeof(float));
     else memcpy(at, b, sizeof b);
+    /* (2082) mode 3 has the dynamic phase as well: a console or Jack in the way
+     * ends the beam.  HH_ADAM2_BEAM_OLD=1 = alt, straight through them. */
+    float t;
+    if (!getenv("HH_ADAM2_BEAM_OLD") && projectile_object_on_segment_but(S, at, A.owner, &t) >= 0)
+        for (int k = 0; k < 3; k++) at[k] = S[k] + (at[k] - S[k]) * t;
     float d[3] = { at[0] - S[0], at[1] - S[1], at[2] - S[2] };
     return sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
 }

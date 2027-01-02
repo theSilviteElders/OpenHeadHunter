@@ -634,6 +634,11 @@ int projectile_object_on_segment(const float a[3], const float b[3], float *t)
     float p[3];
     return sweep_objects(a, b, 0.0f, -1, t, p);
 }
+int projectile_object_on_segment_but(const float a[3], const float b[3], int but, float *t)
+{
+    float p[3];
+    return sweep_objects(a, b, 0.0f, but, t, p);
+}
 
 /* (1085) THE IMPACT SOUNDS of FUN_8c0d8410.  Group 33 (G_8c240108,
  * filled at 0x8c0762de): 0 PunchGun, 1 PunchGun2, 2 ConcreteImpact1,

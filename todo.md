@@ -83020,3 +83020,10 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Reichweite:** `Wander` steht nur in `GREYWOLF.PPF`. `Get Up` ändert nur etwas nach einer Betäubung (Stufe 0 bleibt 0 statt 1); nach `Pass out` bleibt es wie vorher bei 3.
 - **Gebaut:** `enemy_goal_category()`; die zweite, gleichlautende Tabelle in `api_186` ist weg.
 - **Gemessen** (D1 16): vorher Stufe 0→3 ab Kampfbeginn, jetzt durchgehend 0; Ziele 20/22/27/24/23 laufen wie vorher. Regression D1 12/16/24 err=0. Aufstehen nach Betäubung ist nur gelesen, nicht im Lauf gesehen.
+
+## (2090) Hinweis im Ramirez-Kampf in der eingestellten Sprache
+
+- Die ROM übergibt `FUN_8c0a8600` Zeile 172 der `STRING_COLLECTION` (0x8c0b4354), der Port einen festen englischen Satz. Jetzt „Ich muss einen Weg finden, ihn abzulenken.“ (D2 73, `language=1`, im Bild).
+- **Ganzer Bestand geprüft:** Alle festen Zeichenketten in `src/*.c` gegen die Tabelle gehalten. Die übrigen Treffer sind nur Ersatz, falls die Tabelle fehlt. „CHECKPOINTS“, „JACK WADE“, „KMH“ und „I must slow him down near the pipes“ sind auch in der ROM fest englisch.
+- **Ressourcennamen:** 224 Namen der ROM kommen im Port nicht wörtlich vor. Stichproben: aus Mustern gebaut (`GasPipe_%d`, `RATSWILD%d`, `BulletBy%d`) oder ohne Datei bzw. ohne Abspielstelle ((1781) ff.).
+- **Nur mit `HH_FMV=0`:** Die Untertitel des übersprungenen Films laufen über dem Kampf weiter. Beim Überspringen im Spiel endet die Spur mit dem Film (Protokoll „subtitle track stopped with the film“).

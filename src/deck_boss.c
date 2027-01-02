@@ -24,6 +24,7 @@
 #include "positional_audio.h"
 #include "projectile.h"
 #include "ui_text.h"
+#include "locale.h"
 #include "video_mode.h"
 
 int asb_ground_height_dc(float x, float y, float z, float *out_y);
@@ -225,7 +226,9 @@ static void step(GameObject *hero)
     hud_gauge_show(1, 0);                                 /* FUN_8c07cac4(1, 0) */
     if (player_hp_get() < D.hp0) {
         D.hp0 = -1000.0f;
-        ui_text_show_message_box("Font_Big", "I must find a way to distract him.");
+        /* (2090) 0x8c0b4354 passes *0x8c2e31bc, STRING_COLLECTION row 172 -- the translated line */
+        const char *t = locale_table_row("STRING_COLLECTION", 172);
+        ui_text_show_message_box("Font_Big", t && *t ? t : "I must find a way to distract him.");
     }
     if (fl) {                                             /* Boss_Flag swings 30 degrees in five seconds */
         if (!D.flag_rot_ok) { D.flag_rot = fl->rot[1]; D.flag_rot_ok = 1; }

@@ -83069,3 +83069,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Video** (11889–12455 s): Zeilen „Leila Files“ usw. (0, 70, 150), Port (0, 56, 95).
 - **Ursache:** Die Kacheln `LEILA_DATA_CAPTION_BG` liegen in der ROM auf Tiefe 1,0, hinter allen Menüteilen (−0,01 bis −0,1). `DATA_frame_bg` ist additiv (ADDI) und hellt sie auf. Der Port zeichnete sie zuletzt, also deckend darüber.
 - **Gebaut:** `document_screen_draw_plates()` vor dem ersten durchscheinenden Menüteil. Gemessen (12, 79, 142), Punkt (172, 206, 247) gegen Video (182, 240, 255).
+
+## (2097) Prüfrunde ohne neuen Fehler (2.1.2027)
+
+- **„JACK WADE“ auf Angelas Schiff (D2 76):** nur beim Direktstart. `SXX_SHIP_MAIN_F1` setzt „Angela Stern“ (`API[443]`), F2 setzt nichts und erbt. Mit `HH_LEVEL_CHANGE=150:SXX_SHIP_MAIN_F2` ab D2 75 steht im Menü von F2 „ANGELA STERN“, wie im Video (12074 s).
+- **Merkmale ohne Setzer im Skriptkorpus** (`.claude/work/flaggen_leser.py`): Bank 0xbe setzt die Maschine beim Räumen. Die von Skripten gelesenen Räume 4, 7, 8, 9, 19, 62, 66 melden sich im Port (Gegner per `HH_KILL_ENEMY`; Raum 62 braucht 96:63). Übrig bleiben 0x70:17 (S22_GS), 0x60:68 (LAB_CATHEDRAL), 0x60:33 (MALL_SHOP); nicht weiter verfolgt.
+- **Kaufhausnebel nach dem Angela-Film** (Video 6885–6924 s): D1 22 mit `HH_CONDFLAG=96:32 HH_FIRE_EVENT=0x13:40`, Szene, Nebel und Hinweistexte wie im Video. Nebelgrau Port 180, Video etwa 193. 180 ist der Wert aus dem Skript.
+- **Strom im HQ** (96:36, D1 28): schaltet im dritten Stock Licht und Plakat.
+- **Falle:** `HH_HERO_GOTO` auf D1 28 bei (-9278, 1003, -600) und (…, -420) steht außerhalb des Besprechungsraums; dann scheint die Wand zu fehlen.
+- **Regression für (2094)–(2096):** D1 12/20/27/49, D2 69/76 err=0, `HH_PAUSEMENU_TEST` 0 Abweichungen.

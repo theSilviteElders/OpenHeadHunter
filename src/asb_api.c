@@ -19651,63 +19651,6 @@ static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c  set_enemy_ai_state
      * never run today. It is kept because the table is the ground truth a
      * future AI port needs, and because it is correct the moment either
      * path exists -- but do not read it as a live feature. */
-    static const signed char ALERT_BY_STATE[55] = {
-        /* 0 unused */ -1,
-        /*  1 FindHero                  */ 2,
-        /*  2 (shares Avoid Danger)     */ 3,
-        /*  3 Guard                     */ 0,
-        /*  4 Guard2                    */ 0,
-        /*  5 Patrol                    */ 0,
-        /*  6 Die                       */ 0,
-        /*  7 Pass out                  */ 3,
-        /*  8 Get Up                    */ 1,
-        /*  9 Investigate               */ 1,
-        /* 10 Investigate Sighting      */ 1,
-        /* 11 Close Combat              */ 3,
-        /* 12 Shot Response             */ 3,
-        /* 13 Shot Fight Object         */ 3,
-        /* 14 Stumble                   */ 3,
-        /* 15 Evade Friendly Fire       */ 3,
-        /* 16 Sit and Sleep             */ 0,
-        /* 17 Avoid Danger              */ 3,
-        /* 18 Find hero, lose interest  */ 0,
-        /* 19 Alerted                   */ 3,
-        /* 20 Wander                    */ 3,
-        /* 21 GetToLastSeenHeroPosition */ 3,
-        /* 22 Greywolf_KillHero         */ 3,
-        /* 23 Greywolf_FinalPos         */ 3,
-        /* 24 Greywolf_WalkToFinalPos   */ 3,
-        /* 25 Greywolf_FinalPosKillHero */ 3,
-        /* 26 Greywolf_Falldown         */ 3,
-        /* 27 Greywolf_GotoActionPoint  */ 3,
-        /* 28 Ramirez_Holdground        */ 3,
-        /* 29 Ramirez_Chickenrun        */ 3,
-        /* 30 Ramirez_Falldown          */ 3,
-        /* 31 Adam1_PrimaryBehavior     */ 0,
-        /* 32 Adam1_Charge              */ 0,
-        /* 33 Adam1_Attack              */ 0,
-        /* 34 Adam1_ShotAt              */ 0,
-        /* 35 Adam1_Stumble             */ 0,
-        /* 36 Adam1_LoseInterest        */ 0,
-        /* 37 Adam1_Die                 */ 0,
-        /* 38 Gladiator PrimaryBehavior */ 0,
-        /* 39 Gladiator Charge          */ 0,
-        /* 40 Gladiator Attack          */ 0,
-        /* 41 Gladiator Stumble         */ 0,
-        /* 42 Alerted By Sound          */ 3,
-        /* 43 Stun                      */ 0,
-        /* 44 Investigate Enemy Down    */ 2,
-        /* 45 Adam2_Die                 */ -1,
-        /* 46 Adam3_Wander              */ -1,
-        /* 47 Adam3_HitHero             */ -1,
-        /* 48 Adam3_HitByHero           */ -1,
-        /* 49 Adam2_FaceHero            */ -1,
-        /* 50 Adam2_FireCannon          */ -1,
-        /* 51 Adam2_FireLaser           */ -1,
-        /* 52 Adam2_RandomTurn          */ -1,
-        /* 53 Adam2_FireCannonNoTrack   */ -1,
-        /* 54 Adam2_FireWeapon_Random   */ -1,
-    };
 
     /* LIFO: the last value pushed pops first.
      * (653) CORRECTION: FUN_8c05ba96's 3rd argument is the goal's
@@ -19722,7 +19665,7 @@ static void api_186(asb_script_t *s)   /* [186] FUN_8c02450c  set_enemy_ai_state
     (void)timeout_frames; (void)priority;
 
     if (state_id >= 1 && state_id <= 54) {
-        int lvl = ALERT_BY_STATE[state_id];
+        int lvl = enemy_goal_category(state_id);      /* (2089) one table */
         if (lvl >= 0) {
             /* States 8/9/10 only ever RAISE the level on the DC (`mov #1`,
              * `cmp/ge`, skip if already >= 1), so an Investigate must not

@@ -744,3 +744,7 @@ Auf dem Motorrad die Punkte des Kapitels voll machen (250, 500, 800, 1300): „L
 ## Gegenstand am falschen Ort (todo (2087)) -- offen
 
 Pausemenü, ITEM, z. B. das Wolfpack-Emblem irgendwo benutzen: „Can't use that here“ erscheint gut eine Sekunde, das Menü bleibt offen. An der Stanzmaschine (Disc 1, Index 14) öffnet sich wie bisher die Eingabe.
+
+## Greywolf-Radar (todo (2089)) -- offen
+
+`./headhunter --ahf-index 16`: Nach der Eingangsszene bleibt das Radar blau, ohne DANGER und Störbild; Greywolfs Zeiger ist darauf zu sehen.

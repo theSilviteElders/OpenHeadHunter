@@ -71,8 +71,15 @@ const char *enemy_goal_name(int goal)
 {
     return (goal >= 0 && goal <= 54) ? k_goals[goal].name : "?";
 }
+/* (2089) Read branch by branch (jump table 0x8c05bb4c, each up to its bra
+ * 0x8c05c208): 8 Get Up, 20 Wander and the six Greywolf goals 22..27 copy their
+ * name and write NO level -- what stood before stays.  The table above has
+ * 1/3/3 there; HH_GOAL_ALERT_OLD=1 = alt. */
 int enemy_goal_category(int goal)
 {
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_GOAL_ALERT_OLD"); old = e && e[0] == '1'; }
+    if (!old && (goal == 8 || goal == 20 || (goal >= 22 && goal <= 27))) return -1;
     return (goal >= 0 && goal <= 54) ? k_goals[goal].cat : -1;
 }
 

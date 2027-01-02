@@ -83012,3 +83012,11 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 ## (2088) STAT: Punkteziel vor dem ersten Motorradabschnitt 350 statt 0
 
 `FUN_8c048f90` (neues Spiel, New Game Plus) setzt neben Punkten und Rampe auch das Ziel 0x8c149f3c auf 350; derselbe Wert steht im Abbild. Der Port begann mit 0 und zeigte auf der STAT-Seite „0 / 0“. Jetzt „0 / 350“ (D1 27). Sobald ein Motorradabschnitt den Zähler aufbaut, gilt wie bisher die Stufentabelle. Kein Schalter (reiner Anfangswert).
+
+## (2089) Greywolf-Kampf: Radar bleibt blau, kein DANGER (`HH_GOAL_ALERT_OLD`)
+
+- **Gefunden** am Video (4094–4145 s): Das Radar bleibt im ganzen Kampf blau. Im Port stand es auf Stufe 3: rot, Störbild, blinkendes DANGER.
+- **ROM:** Alle 54 Zweige von `FUN_8c05ba96` einzeln bis zu ihrem Sprung ans Ende gelesen (Sprungtabelle 0x8c05bb4c). Acht Ziele schreiben **keine** Alarmstufe (+0x4c8c): 8 `Get Up`, 20 `Wander` und die sechs Greywolf-Ziele 22–27. Die Tabelle des Ports hatte dort 1, 3 und 3. Alle anderen 46 stimmen.
+- **Reichweite:** `Wander` steht nur in `GREYWOLF.PPF`. `Get Up` ändert nur etwas nach einer Betäubung (Stufe 0 bleibt 0 statt 1); nach `Pass out` bleibt es wie vorher bei 3.
+- **Gebaut:** `enemy_goal_category()`; die zweite, gleichlautende Tabelle in `api_186` ist weg.
+- **Gemessen** (D1 16): vorher Stufe 0→3 ab Kampfbeginn, jetzt durchgehend 0; Ziele 20/22/27/24/23 laufen wie vorher. Regression D1 12/16/24 err=0. Aufstehen nach Betäubung ist nur gelesen, nicht im Lauf gesehen.

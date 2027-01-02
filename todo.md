@@ -82981,3 +82981,10 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen:** S05_LAB (D1 11), Bild 100–112 gleich dem Video. Regression mit `HH_FUZZ=8`: Disc 1 11/12/15/27, Disc 2 51/63: err=0.
 - **Bestand:** 231 von 395 Quellen in 53 Modellen haben einen gedrehten Knoten, darunter Jack, alle Wachen, Greywolf, Adam und das Motorrad. Beispiel BIKEJACK, Hinterrad: Rauchrichtung neu (−0,76 0 0,65), alt (1 0 0), also bisher nach vorn. Die Funken links/rechts sind neu spiegelbildlich (±0,46), alt beide −1.
 - Aufzuglevel (D2 64): Der Dampf am rechten Rohr bläst jetzt sichtbar in den Raum.
+
+## (2085) Hilfefenster im Training: Zeilenabstand des Textkörpers (`HH_LEILA_STEP_OLD`)
+
+- **Gefunden** am Video (494 s), an voll aufgelösten Bildern gemessen: Zeilen des Textkörpers 17 Punkte auseinander, im Port 20.
+- **ROM** (`FUN_8c0948d2`): Titel und Frage laufen über `FUN_8c0947ce` im 20er-Raster, der Körper über den Textkasten `FUN_8c0e8854(85, 20·Zeile+115, 555, 500)`. Dessen Zeile ist die Zellhöhe der Schrift (`schrift+0x212a`), 17 bei `Font_Menu`.
+- **Gemessen** (D1 49): Zeilenanfänge 219 und 236, im Video gleich. Regression 13/49 err=0.
+- Die Einweisung im VR-Menü war schon richtig (17).

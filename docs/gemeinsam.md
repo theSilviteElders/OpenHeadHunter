@@ -731,3 +731,7 @@ Disc 2, Index 33: Überschriften in Groß- und Kleinschreibung („Director of P
 
 - Disc 1, Index 11 (Labor am Spielanfang): Am zweiten Schild strömt rotes Gas quer unter der Decke.
 - Schuss aus der Nähe auf eine Wand: Funken und Staub fliegen aus der Wand heraus auf Jack zu.
+
+## Hilfefenster im Training (todo (2085)) -- offen
+
+Disc 1, Index 49: Der Text im Hilfefenster steht etwas enger als vorher, wie auf der Dreamcast.

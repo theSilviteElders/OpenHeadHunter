@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1627 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1628 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -885,9 +885,10 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1627 Variablen.
 | `HH_LASER_ROM` | `src/asb_api.c:16194` | (1263) FUN_8c092d38 0x8c092e28: FUN_8c0470da(*0x8c148ce0 = _dec, ., ., 1, rec+0x28 = 0x1400) -> two-sided walk.  HH_LASER_ROM=0 = the old ray test. |
 | `HH_LASER_TRACE` | `src/laser_sight.c:23` | (903) Laservisiere der Gegner -- siehe laser_sight.h fuer die ROM-Grundlage. #include "video_mode.h" #include "laser_sight.h" #include "kamui2.h" #include <GL/gl.h> #include <math.h> #include <stdio.h> #include <stdli… |
 | `HH_LAYER_PROBE` | `src/camera_script.c:1404` | HH_LAYER_PROBE=<frame>: how far do the _col and the _cam layer sit from the hero, in eight directions at waist height -- for the question whether a _cam wall can lie INSIDE the hero |
-| `HH_LEILA_HELP_TEST` | `src/leila_help.c:372` | HH_LEILA_HELP_TEST=1: den Umbruch nachrechnen. Geprueft wird nicht die Zeilenzahl, sondern dass KEIN WORT VERLOREN GEHT -- genau daran ist die erste Fassung gescheitert, und im Bild war es nur zu sehen, weil der Satz … |
+| `HH_LEILA_HELP_TEST` | `src/leila_help.c:379` | HH_LEILA_HELP_TEST=1: den Umbruch nachrechnen. Geprueft wird nicht die Zeilenzahl, sondern dass KEIN WORT VERLOREN GEHT -- genau daran ist die erste Fassung gescheitert, und im Bild war es nur zu sehen, weil der Satz … |
 | `HH_LEILA_HELP_TRACE` | `src/leila_help.c:39` | leila_help.c -- siehe leila_help.h fuer die ROM-Grundlage. #include <stdio.h> #include "vfs.h" #include <stdlib.h> #include <string.h> #include <dirent.h> #include "leila_help.h" #include "game_mode.h" #include "indic… |
-| `HH_LEILA_PANEL` | `src/leila_help.c:159`, `src/leila_help.c:336` | Die Dateien liegen im Korpus nur in EINEM Archiv; statt den Pfad zu raten, wird jede Archivmappe jeder Asset-Wurzel durchgesehen. Das laeuft einmal. static int find_dir(char *out, int out_size) { for (int r = 0; r < p… |
+| `HH_LEILA_PANEL` | `src/leila_help.c:159`, `src/leila_help.c:341` | Die Dateien liegen im Korpus nur in EINEM Archiv; statt den Pfad zu raten, wird jede Archivmappe jeder Asset-Wurzel durchgesehen. Das laeuft einmal. static int find_dir(char *out, int out_size) { for (int r = 0; r < p… |
+| `HH_LEILA_STEP_OLD` | `src/leila_help.c:358` | FUN_8c0948d2s Schluss: erst der Mindestzaehler, dann EINER VON DREI Knoepfen (`FUN_8c08d910(pad, 6\|2\|3)`). Nach (711) ist 6 = Start; 2 und 3 sind die zwei Bestaetigungsknoepfe, hier A/B bzw. Eingabe. static int conf… |
 | `HH_LEVEL_CAPTION` | `src/ui_text.c:532` | (1681) Die Zeile aus API[237] ist der ORTSNAME des Levels, und das ROM zeichnet ihn nur im LADEBILDSCHIRM: FUN_8c08e9b2 laeuft nur, solange DAT_8c14dadc steht (das Intermission-Bild), und FUN_8c08ec7a loescht _DAT_8c2… |
 | `HH_LEVEL_CHANGE` | `src/game_main.c:4341` | NACH dem Ereignis-0-Verteiler, und das ist kein Stilfrage: beide setzen nur `pc`, ausgefuehrt wird erst unten. Wer zuerst verteilt, verliert -- beim ersten Versuch stand die Sonde davor, und Ereignis 0 hat den Einspru… |
 | `HH_LEVEL_FLAG_BASE` | `src/level_flags.c:44` | level_flags.c -- see level_flags.h. Tables copied from 1ST_READ.BIN. #include "level_flags.h" #include <stdio.h> #include <stdlib.h> static const short k_door[LEVEL_FLAGS_LEVELS] = {   /* 0x8c150e74 0,    0,   20,   4… |

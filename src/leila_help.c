@@ -293,16 +293,21 @@ static float leila_measure(const char *text, void *ctx)
     return f ? font2d_text_width(f, text, 1.0f) : (float)strlen(text) * 8.0f;
 }
 
+/* (2085) `step` is the distance of the block's own rows: title and question go
+ * through FUN_8c0947ce, 20 a row; the body through the text box FUN_8c0e8854
+ * (85, 20 * line + 115, 555, 500; 0x8c094c58), whose row is the font's cell
+ * height (+0x212a), 17 for Font_Menu. */
 static int draw_block(const Font2DFont *f, const char *text,
-                      unsigned int argb, int line, float sc)
+                      unsigned int argb, int line, float sc, int step)
 {
+    const int first = line;
     if (!f || !text || !*text) return line;
     char buf[LEILA_TEXT_MAX];
     const char *rows[24];
     int n = leila_help_wrap(text, buf, (int)sizeof buf, rows, 24,
                             leila_measure, (void *)f);
     for (int i = 0; i < n; i++) {
-        float y = (float)(line * LEILA_HELP_STEP + LEILA_HELP_Y0);
+        float y = (float)(first * LEILA_HELP_STEP + LEILA_HELP_Y0 + i * step);
         font2d_draw(f, s_ox + (float)LEILA_HELP_X * sc, s_oy + y * sc, sc,
                     (unsigned char)((argb >> 16) & 0xff),
                     (unsigned char)((argb >> 8) & 0xff),
@@ -345,11 +350,13 @@ static void leila_overlay(void)
 
     if (!bare) draw_panel(sc);
     int idx = g_selected, line = 0;
-    line = draw_block(ft, leila_help_line(idx, 0), LEILA_HELP_COL_TITLE, line, sc);
+    line = draw_block(ft, leila_help_line(idx, 0), LEILA_HELP_COL_TITLE, line, sc, LEILA_HELP_STEP);
     line++;                                  /* local_c = local_c + 1 */
-    line = draw_block(fb, leila_help_line(idx, 1), LEILA_HELP_COL_ASK, line, sc);
+    line = draw_block(fb, leila_help_line(idx, 1), LEILA_HELP_COL_ASK, line, sc, LEILA_HELP_STEP);
     line++;
-    draw_block(fb, leila_help_line(idx, 2), LEILA_HELP_COL_TITLE, line, sc);
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_LEILA_STEP_OLD"); old = e && e[0] == '1'; }
+    draw_block(fb, leila_help_line(idx, 2), LEILA_HELP_COL_TITLE, line, sc, old || fb->cell_h <= 0 ? LEILA_HELP_STEP : fb->cell_h);
 }
 
 void leila_help_install(void)

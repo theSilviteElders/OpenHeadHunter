@@ -113,7 +113,7 @@ static float reach(const float S[3], const float F[3], float at[3])
 {
     float b[3] = { S[0] + F[0] * AD2_REACH, S[1] + F[1] * AD2_REACH, S[2] + F[2] * AD2_REACH };
     ActHit h;
-    if (asb_dec_query_segment_rom(S, b, 1, 0x1000u, &h)) memcpy(at, h.point, 3 * sizeof(float));
+    if (asb_dec_query_segment_mode3(S, b, 0x1000u, &h)) memcpy(at, h.point, 3 * sizeof(float));
     else memcpy(at, b, sizeof b);
     float d[3] = { at[0] - S[0], at[1] - S[1], at[2] - S[2] };
     return sqrtf(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);
@@ -227,6 +227,9 @@ static void explosion(const float hit[3])
     o->flags |= OBJ_FLAG_VISIBLE;
     o->anim_time = 0.0f; o->anim_playing = 1; o->anim_once = 1;
     morph_anim_restart(o);
+    /* (2081) FUN_8c113016(expl, 1), 0x8c11d062: the fireballs Laser_1_Expl_1..4 and
+     * Tron_Expl_16fr are UVAN film strips, rewound here and played once.  HH_ADAM2_UVAN_OLD=1 = alt. */
+    if (o->aob_model && !getenv("HH_ADAM2_UVAN_OLD")) aob_uvan_play(o->aob_model, 1);
     asw_cola_broadcast(8, 10);
     A.expl_age = 0.0f;
 }

@@ -3136,6 +3136,32 @@ int asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsi
     return act_query_segment_rom(&g_dec_collision_tree, a, b, mask, mode, out);
 }
 
+/* (2080) MODE 3 of FUN_8c0470da / FUN_8c046e96: besides the tree also the
+ * level's ground list (FUN_8c07a23c), the nearer of the two; its surface word
+ * is (surface & 15) | 0xffc0 (0x8c07a412), so the ground stops every shot.
+ * Callers in the ROM: the shots (0x8c0d94f6), Adam 2's cannon and laser beam
+ * (0x8c0604a2, 0x8c0609ec) and the laser gates (0x8c0929a4).  Many floors
+ * have no polygon in _dec; shots fell through them.  HH_SHOT_GROUND_OLD=1 = alt. */
+int asb_dec_query_segment_mode3(const float a[3], const float b[3], unsigned mask, ActHit *out)
+{
+    static int old = -1, trace;
+    if (old < 0) { const char *e = getenv("HH_SHOT_GROUND_OLD"); old = e && e[0] == '1'; trace = getenv("HH_SHOT_GROUND_TRACE") != NULL; }
+    int r = asb_dec_query_segment_rom(a, b, 1, mask, out);
+    float p[3], n[3]; int surf = 0;
+    if (old || !asw_ground_segment(a, b, p, n, &surf)) return r;
+    float qg = 0.0f, qt = 0.0f, l = 0.0f;
+    for (int k = 0; k < 3; k++) { qg += (p[k]-a[k])*(p[k]-a[k]); l += (b[k]-a[k])*(b[k]-a[k]); if (r) qt += (out->point[k]-a[k])*(out->point[k]-a[k]); }
+    if (r && !(qt > qg)) return r;
+    if (trace) fprintf(stderr, "[shotground] (%.0f, %.0f, %.0f) Untergrund %d, Baum %s\n", p[0], p[1], p[2], surf & 15, r ? "dahinter" : "ohne Treffer");
+    memset(out, 0, sizeof *out);
+    memcpy(out->point, p, sizeof p); memcpy(out->normal, n, sizeof n);
+    out->t = l > 0.0f ? sqrtf(qg / l) : 0.0f;
+    out->poly_index = -1;
+    out->surface_mask = (uint16_t)((surf & 15) | 0xffc0);
+    out->material = out->surface_mask & 0x3fu;
+    return 1;
+}
+
 int asb_dec_query_segment_masked(const float a[3], const float b[3],
                                  unsigned query_mask, ActHit *out)
 {

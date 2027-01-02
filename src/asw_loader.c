@@ -3039,6 +3039,62 @@ static int bp_nodes_ready(void)
     }
     return 1;
 }
+/* (2080) FUN_8c07a23c(*0x8c2402dc, o, a, b, rec): the segment a-b against the
+ * ground triangles, the third source of the collision query's MODE 3.  In a
+ * leaf every triangle, from both sides (FUN_8c097ffc, measured), the one
+ * nearest to o; at a node the plane in XZ (FUN_8c077b3c): both ends on one
+ * side -> that child, else split there and the child of a first. */
+static int ground_seg_tri(const float w[3][3], const float a[3], const float b[3], float *t, float n[3])
+{
+    float e1[3], e2[3], d[3], q[3], r[3], s[3];
+    for (int k = 0; k < 3; k++) { e1[k] = w[1][k] - w[0][k]; e2[k] = w[2][k] - w[0][k]; d[k] = b[k] - a[k]; s[k] = a[k] - w[0][k]; }
+    q[0] = d[1]*e2[2] - d[2]*e2[1]; q[1] = d[2]*e2[0] - d[0]*e2[2]; q[2] = d[0]*e2[1] - d[1]*e2[0];
+    float det = e1[0]*q[0] + e1[1]*q[1] + e1[2]*q[2];
+    if (fabsf(det) < 1e-9f) return 0;
+    float u = (s[0]*q[0] + s[1]*q[1] + s[2]*q[2]) / det;
+    r[0] = s[1]*e1[2] - s[2]*e1[1]; r[1] = s[2]*e1[0] - s[0]*e1[2]; r[2] = s[0]*e1[1] - s[1]*e1[0];
+    float v = (d[0]*r[0] + d[1]*r[1] + d[2]*r[2]) / det;
+    if (u < -1e-4f || v < -1e-4f || u + v > 1.0001f) return 0;
+    *t = (e2[0]*r[0] + e2[1]*r[1] + e2[2]*r[2]) / det;
+    if (*t < 0.0f || *t > 1.0f) return 0;
+    n[0] = e1[1]*e2[2] - e1[2]*e2[1]; n[1] = e1[2]*e2[0] - e1[0]*e2[2]; n[2] = e1[0]*e2[1] - e1[1]*e2[0];
+    float l = sqrtf(n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+    if (l <= 0.0f) return 0;
+    for (int k = 0; k < 3; k++) n[k] /= l;
+    return 1;
+}
+static int ground_seg_node(int ni, int depth, const float o[3], const float a[3], const float b[3],
+                           float pt[3], float nr[3], int *surface)
+{
+    if (ni < 0 || ni >= g_gbsp_node_count || depth > 200) return 0;
+    const GbspNode *n = &g_gbsp_nodes[ni];
+    if (n->leaf) {
+        float best = 0.0f; int found = 0;
+        for (int i = 0; i < n->count; i++) {
+            int k = g_gbsp_refs[n->start + i];
+            float w[3][3], t, m[3], p[3], q = 0.0f;
+            if (k >= g_ground_count || !ground_tri_world(&g_ground_tris[k], w) || !ground_seg_tri(w, a, b, &t, m)) continue;
+            for (int c = 0; c < 3; c++) { p[c] = a[c] + (b[c] - a[c]) * t; q += (p[c] - o[c]) * (p[c] - o[c]); }
+            if (found && q >= best) continue;
+            best = q; found = 1;
+            memcpy(pt, p, sizeof p); memcpy(nr, m, sizeof m); *surface = g_ground_tris[k].surface;
+        }
+        return found;
+    }
+    float da = n->p[0] * a[0] + n->p[1] * a[2] + n->p[2], db = n->p[0] * b[0] + n->p[1] * b[2] + n->p[2];
+    int ca = da < 0.0f ? n->right : n->left, cb = db < 0.0f ? n->right : n->left;
+    if (ca == cb) return ground_seg_node(ca, depth + 1, o, a, b, pt, nr, surface);
+    float s = da / (da - db), m[3];
+    for (int c = 0; c < 3; c++) m[c] = a[c] + (b[c] - a[c]) * s;
+    return ground_seg_node(ca, depth + 1, o, a, m, pt, nr, surface)
+        || ground_seg_node(cb, depth + 1, o, m, b, pt, nr, surface);
+}
+int asw_ground_segment(const float a[3], const float b[3], float point[3], float normal[3], int *surface)
+{
+    if (!g_gbsp_nodes || g_gbsp_node_count <= 0 || !g_gbsp_refs) return 0;
+    return ground_seg_node(0, 0, a, a, b, point, normal, surface);
+}
+
 float asw_wheel_ground(const float axis[3], const float P[3], float r, int *surface)
 {
     if (!bp_nodes_ready()) return -9999999.0f;

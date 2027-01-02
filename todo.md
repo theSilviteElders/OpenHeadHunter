@@ -82942,3 +82942,20 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Port:** nahm dort `player_hp_heal()`. Jetzt `player_hp_fill()` an fünf Stellen.
 - **Gemessen:** C-2, C-4, B-2, B-4, A-2, A-4 ohne Balken, B-3 mit. In AAA-2/AAA-4 steht er im Video dauernd, aber schon vorher im Leila-Büro (14286 s); vermutlich ein Rest Rüstung.
 - Regression mit `HH_FUZZ=3`: 12/15/22/38/48, Disc 2 51: err=0.
+
+## (2080) Schüsse treffen den Levelboden: Modus 3 der Kollisionsabfrage (`HH_SHOT_GROUND_OLD`)
+
+- **Gefunden** im Endkampf gegen Adam 2: Seine Kanone schlug im Port nie ein. Das Geschoss flog an Jacks Füßen durch den Boden und traf erst die Wand hinter ihm (−16110, −483, −1739). Im Video explodiert sie neben Jack (18522, 18529, 18549 s).
+- **ROM:** `FUN_8c0470da` und `FUN_8c046e96` fragen in Modus 3 drei Quellen ab, die nächste gewinnt: `_dec`-Baum, Figuren und die GBSP-Bodenliste (`FUN_8c07a23c`). Flächenwort dort: `(Untergrund & 15) | 0xffc0`, es stoppt also jeden Schuss. `FUN_8c097ffc` (ausgeführt) trifft von beiden Seiten.
+- **Aufrufer mit Modus 3:** alle Geschosse (0x8c0d94f6), Adams Kanonen- und Laserstrahl (0x8c0604a2, 0x8c0609ec), die Laserschranken (0x8c0929a4).
+- **Gebaut:** `asw_ground_segment()`, `asb_dec_query_segment_mode3()`; alle vier Stellen nutzen sie. Sonde `HH_SHOT_GROUND_TRACE=1`.
+- **Gemessen:** Einschlag am Boden bei Jack statt dahinter, er wird umgeworfen. Im Aufzuglevel (D2 64) treffen normale Schüsse wie vorher, einer von rund hundert den Boden.
+- **Berichtigt (1724):** „Kein Portfehler: der Kanonenstrahl geht durch den Boden“ war falsch. `_dec` hat dort wirklich keinen Boden, aber die dritte Quelle.
+
+## (2081) Explosionen ohne Feuerball: Filmstreifen werden nicht zurückgespult (`HH_ADAM2_UVAN_OLD`, `HH_BLAST_UVAN_OLD`)
+
+- **ROM:** `FUN_8c113016(modell, 1)` setzt die UVAN-Zähler auf 0 und spielt einmal. Aufrufer: `API[46]`, Granate (0x8c0776b8), Mine (0x8c09d754), Rakete (0x8c11cdaa), Adams Kanone (0x8c11d062).
+- **Port:** Nur `API[46]` und die Rakete riefen `aob_uvan_play()`. Die übrigen Streifen standen beim Zünden irgendwo, oft auf einem leeren Bild.
+- **Gemessen:** Adams Einschlag zeigt jetzt den weiß-violetten Feuerball wie im Video. Mine in der C-4 (`HH_MINE_AT=60:753:0:-5480 HH_FUZZ=3`, Bild 756–776): alt ohne, neu mit Feuerball.
+- Granate (D1 12, `HH_HERO_GRENADE_ITEMS=5 HH_WEAPON=7 HH_FIRE_TEST=1`, Bild 113 ff.): neu vom ersten Streifenbild an, alt mittendrin und früher zu Ende.
+- Regression mit `HH_FUZZ=6`: Disc 1 12/27/48, Disc 2 63/64/69: err=0.

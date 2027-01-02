@@ -169,6 +169,8 @@ int                  asw_ground_probe_all(float x, float y_from, float z, float 
 int                  asw_ground_probe_tree(float x, float y_from, float z, float *out_y, int *out_surface);   /* (1271) DC descent, -1 = no tree */
 int                  asw_ground_height_rank(float x, float y, float z, float *out_y, int *out_surface);   /* (1282) FUN_8c078758 */
 /* (1067) asw_ground_probe plus the triangle's upward unit normal (may be NULL) */
+/* (2080) FUN_8c07a23c: segment against the GBSP ground, nearest hit; 1 = hit */
+int                  asw_ground_segment(const float a[3], const float b[3], float point[3], float normal[3], int *surface);
 int                  asw_ground_probe_normal(float x, float y_from, float z, float *out_y,
                                              int *out_surface, float out_normal[3]);
 #define TAG_OBJS ASW_TAG('O','B','J','S')

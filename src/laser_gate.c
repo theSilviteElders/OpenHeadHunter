@@ -16,6 +16,7 @@
 int  asb_enemy_index_for_object(int handle);
 void object_start_clip0(GameObject *obj, int loop);
 void asb_area_hazard(int src, float bx, float by, float bz, float inner, float outer, float max_damage, int mask);
+int  asb_dec_query_segment_mode3(const float a[3], const float b[3], unsigned mask, ActHit *out);
 int  asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);
 
 #define GATES 16                         /* the DC does not check; nine are used */
@@ -73,7 +74,7 @@ static void tick(void)
                         i, A[0], A[1], A[2], B[0], B[1], B[2], l->pos[0], l->pos[1], l->pos[2],
                         asb_dec_query_segment_rom(A, B, 2, 0x1000u, &h), projectile_object_on_segment(A, B, &t));
         }
-        if (asb_dec_query_segment_rom(A, B, 2, 0x1000u, &h)) continue;
+        if (asb_dec_query_segment_mode3(A, B, 0x1000u, &h)) continue;
         int hit = projectile_object_on_segment(A, B, &t);
         if (hit < 0) continue;
         int hero = hit == asb_get_player_slot();

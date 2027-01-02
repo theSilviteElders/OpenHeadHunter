@@ -716,3 +716,9 @@ Index 41 (B-1), 33 (A-1) und 37 (AAA-1): Jack steht beim Countdown im grünen Gi
 ## Start der Lizenzprüfungen (todo (2078)/(2079)) -- offen
 
 Am deutlichsten in der C-4 (Index 48): Jack steht beim Start mitten im Gang und ist zu sehen. Ohne Alarm ist kein Lebensbalken da.
+
+## Adams Kanone und Explosionen (todo (2080)/(2081)) -- offen
+
+- Disc 2, Index 63: Adams Kanone schlägt neben Jack ein, mit Feuerball und Druckwelle, und wirft ihn um.
+- Minen und Granaten zeigen beim Zünden jedes Mal einen vollen Feuerball.
+- Schüsse auf den Boden schlagen überall sichtbar ein.

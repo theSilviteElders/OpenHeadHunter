@@ -10,6 +10,7 @@
 #include "agd_loader.h"
 #include "asb_level.h"
 #include "glow_pool.h"
+#include "kamui2.h"
 #include "object.h"
 #include "rigid_body.h"
 
@@ -139,6 +140,8 @@ static void explode(int i)
     if (e) {
         obj_set_pos(e, sl->pos[0], sl->pos[1] + 60.0f, sl->pos[2]);
         e->flags |= OBJ_FLAG_VISIBLE;
+        /* (2081) FUN_8c113016(expl, 1), 0x8c0776b8: the film strip from its first picture, once */
+        if (e->aob_model && !getenv("HH_BLAST_UVAN_OLD")) aob_uvan_play(e->aob_model, 1);
     }
     GameObject *l = slot_obj(sl->light);
     if (l) {
@@ -149,8 +152,8 @@ static void explode(int i)
     if (s_lightmap >= 0)
         glow_pool_add(sl->explosion >= 0 ? sl->explosion : sl->grenade, s_lightmap,
                       1200.0f, 0.0005f, 15, 255.0f, -23.0f, 1.0f);   /* (1751) fr8 = fldi1, 0x8c07768c */
-    fprintf(stderr, "[grenade] slot %d explodes at (%.0f, %.0f, %.0f)\n",
-            i, sl->pos[0], sl->pos[1], sl->pos[2]);
+    fprintf(stderr, "[grenade] slot %d explodes at (%.0f, %.0f, %.0f), display frame %u\n",
+            i, sl->pos[0], sl->pos[1], sl->pos[2], (unsigned)kmyGetFrameCount());
 }
 
 /* FUN_8c0779ac. */

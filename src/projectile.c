@@ -719,6 +719,7 @@ static void impact_world(const ProjHit *hit)
 #define ACT_SURFACE_SPECIAL 0x1000u
 #define PROJ_WORLD_QUERY_MASK 0x7000u   /* FUN_8c0d9380: 0x700f, categories only */
 
+extern int asb_dec_query_segment_mode3(const float a[3], const float b[3], unsigned mask, ActHit *out);   /* (2080) */
 extern int asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);
 /* (1260) FUN_8c0d9384 0x8c0d94f6: FUN_8c0470da(_dec, ., ., MODE 3, rec+0x28 =
  * 0x700f) -> the two-sided walk.  HH_PROJ_ROM=0 = the old ray test. */
@@ -1511,7 +1512,7 @@ static int proj_world_query(const float a[3], const float b[3], unsigned mask, A
 {
     static int rom = -1;
     if (rom < 0) { const char *e = getenv("HH_PROJ_ROM"); rom = !(e && e[0] == '0'); }
-    int r = rom ? asb_dec_query_segment_rom(a, b, 1, mask, h) : asb_dec_query_segment_masked(a, b, mask, h);
+    int r = rom ? asb_dec_query_segment_mode3(a, b, mask, h) : asb_dec_query_segment_masked(a, b, mask, h);
     static int st = -1; static long n = 0, hits = 0, diff = 0;   /* HH_PROJ_QSTATS=1 */
     if (st < 0) st = getenv("HH_PROJ_QSTATS") != NULL;
     if (st) {

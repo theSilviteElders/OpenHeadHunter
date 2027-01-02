@@ -194,6 +194,7 @@ void          asb_checkpoint_keep_flags(void);   /* (1880) */
 int           asb_checkpoint_restore(void);      /* 0 = nothing saved */   /* (667) FUN_8c05cb68: one message to every enemy */
 int           asb_camera_query_segment(const float a[3], const float b[3], ActHit *out);   /* (656) the _cam layer */
 int           asb_dec_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);   /* (1257) _dec, ROM walk */
+int           asb_dec_query_segment_mode3(const float a[3], const float b[3], unsigned mask, ActHit *out);   /* (2080) _dec + GBSP ground */
 const ActTree *asb_collision_tree(void);   /* (1273) NULL without _col */
 int           asb_collision_sphere_rom(const float c[3], float r, unsigned mask);   /* (1256) FUN_8c0440b0 */
 int           asb_collision_query_segment_rom(const float a[3], const float b[3], int mode, unsigned mask, ActHit *out);   /* (1255) _col, ROM walk */

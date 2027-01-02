@@ -1498,6 +1498,10 @@ static void pause_menu_draw(void)
         float ox, oy;
         int si;
         int wtm = 0;
+        if (sorted && ord == PM_WIDGET_COUNT && g_tab == PM_TAB_DATA && g_data_sub == PM_DATA_DATABASE && !pm_db_old()) {
+            document_screen_draw_plates(g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor);   /* (2096) */
+            glEnable(GL_BLEND); glDisable(GL_DEPTH_TEST);
+        }
         if (g_only_widget >= 0 && i != g_only_widget) continue;
         if (i == 6 && g_tab == PM_TAB_STAT && !opaque_pass) { pm_draw_stat_title(); glEnable(GL_BLEND); glDisable(GL_DEPTH_TEST); }
         if (g_widget_model[i] < 0) continue;
@@ -1507,6 +1511,14 @@ static void pause_menu_draw(void)
              * hat. Die Maske (0x05) kennt nur MAP und ITEM: in STAT fehlte
              * der Kasten um "Status". HH_PM_STATSEL_OLD=1 = alt. */
             unsigned char tm = i < (int)sizeof(k_widget_tabs) ? k_widget_tabs[i] : 0;
+            /* (2095) SELECT_frame[0] / SELECT_glow[0] belong to DATA too: FUN_8c0866a4
+             * takes [sub-page] (its lines 271/272), 0 = Database.  The table's 0x05
+             * left "Database" unlit.  HH_PM_DBGLOW_OLD=1 = alt. */
+            if (i == 40 || i == 44) {
+                static int old = -1;
+                if (old < 0) { const char *e = getenv("HH_PM_DBGLOW_OLD"); old = e && e[0] == '1'; }
+                if (!old) tm |= 1u << PM_TAB_DATA;
+            }
             if ((i == 40 || i == 44) && !getenv("HH_PM_STATSEL_OLD")) tm |= 0x08;
             /* (2002) ... and TOP_submenu[0] and its plate (0x8c24461c / 0x8c24462c, 0x8c087d88 / 0x8c087d92) */
             if ((i == 6 || i == 10 || i == 65) && !pm_flash_old()) tm |= 0x08;   /* 65: 0x8c2445e0, 0x8c087e12 */

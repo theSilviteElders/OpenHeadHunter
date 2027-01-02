@@ -52,6 +52,7 @@ int  document_screen_draw(void);
  * 1..3 or 0) and FUN_8c119900 */
 int  document_screen_pause_tick(int up, int down, int ok, int back, int prev);
 int  document_screen_draw_pause(float anchor);
+void document_screen_draw_plates(float anchor);      /* (2096) before the menu's translucent parts */
 
 /* y eines Listenplatzes, `versatz` = Abstand zur Auswahl (-3..+2).
  * -1 ausserhalb. */

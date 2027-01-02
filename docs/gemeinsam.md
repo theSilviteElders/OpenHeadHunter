@@ -760,3 +760,7 @@ Tankstelle (`./headhunter --ahf-index 12`): eine Granate durch ein Ladenfenster 
 ## Dosen an Gegenständen (todo (2093)) -- offen
 
 Eine Dose gegen eine Kiste oder Flaschen schießen oder treten (z. B. `./headhunter --ahf-index 15`): Sie prallt ab, statt hindurchzufliegen. Stehende Dosen bleiben wie bisher stehen.
+
+## Pausemenü, Datenbankseite (todo (2095), (2096)) -- offen
+
+Reiter CASIO VM: „Database“ leuchtet wie die anderen gewählten Unterreiter, und die Zeilen „Leila Files“, „Intelligence“ … sind kräftig blau.

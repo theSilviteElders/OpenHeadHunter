@@ -273,9 +273,10 @@ int document_screen_draw_list(float base_x, float base_y)
         }
         if (id < 0) continue;
         cap = document_caption(id);
-        if (g_tiles && (document_flags(id) & DOCDB_SEPARATOR))
+        if (g_tiles != 0 && (document_flags(id) & DOCDB_SEPARATOR))
             pause_menu_draw_vr_model("LEILA_DATA_CAPTION_BG", g_tile_anchor == 0.0f ? -183.0f : g_tile_anchor - 179.0f,
                                      53.0f - (float)(row + DS_ROW_UP) * 20.1f);
+        if (g_tiles == 2) continue;                       /* (2096) the plates only */
         if (!cap) continue;
         const char *font = ds_list_old() ? "font_menu" : "font_small";
         w = ui_text_measure(font, cap);
@@ -419,6 +420,27 @@ int document_screen_pause_tick(int up, int down, int ok, int back, int prev)
 
 int document_screen_draw_text(void);
 
+/* (2096) The heading plates lie at depth 1.0, behind every part of the menu
+ * (-0.01 .. -0.1), and DATA_frame_bg is additive: it lies OVER the plates and
+ * brightens them, 0/56/95 -> 0/70/150 (video 11893 s).  HH_DOCTILE_OVER_OLD=1 =
+ * alt: the plates drawn last. */
+static int ds_tile_over_old(void)
+{
+    static int o = -1;
+    if (o < 0) { const char *e = getenv("HH_DOCTILE_OVER_OLD"); o = e && e[0] == '1'; }
+    return o;
+}
+void document_screen_draw_plates(float anchor)
+{
+    static int told = -1;
+    if (told < 0) { const char *e = getenv("HH_DOCTILE_OLD"); told = e && e[0] == '1'; }
+    if (told || ds_tile_over_old()) return;
+    ds_follow_row();
+    g_tiles = 2; g_tile_anchor = anchor;
+    document_screen_draw_list(anchor + 4.0f, 3.0f);
+    g_tiles = 0;
+}
+
 int document_screen_draw_pause(float anchor)
 {
     ds_follow_row();
@@ -426,6 +448,7 @@ int document_screen_draw_pause(float anchor)
     if (told < 0) { const char *e = getenv("HH_DOCTILE_OLD"); told = e && e[0] == '1'; }
     g_tiles = !told; g_tile_anchor = anchor;
     if (g_tiles) ds_draw_arrows(anchor);
+    if (!ds_tile_over_old()) g_tiles = 0;
     int drawn = document_screen_draw_list(anchor + 4.0f, 3.0f);
     g_tiles = 0;
     int id = g_sel;

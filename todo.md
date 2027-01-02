@@ -83059,3 +83059,13 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gemessen** (D2 76, `HH_CONDFLAG=96:68,134:42 HH_FIRE_EVENT=0x1e:1 HH_SHIP_PUZZLE_AUTO=win`): deckungsgleich mit dem Video.
 - **Alle 30 Nutzer von `*0x8c1899f4` durchgesehen:** Die übrigen haben ein Gegenstück, das schon mit dem Video verglichen ist. `FUN_8c0af1e0` ruft niemand auf.
 - **Ohne Fund geprüft:** 123 Zahlentabellen in `src/` gegen die ROM (`.claude/work/tabellen.py`), alle 30 im Korpus benutzten Platzhalter-APIs, alle Spielmodi.
+
+## (2095) Datenbankseite: Unterreiter „Database“ leuchtet (`HH_PM_DBGLOW_OLD`)
+
+`SELECT_frame[0]`/`SELECT_glow[0]` (Widgets 40/44) hatten in der Reitermaske kein DATA-Bit. `FUN_8c0866a4` nimmt dort `[Unterseite]`, also 0 für „Database“. Die drei anderen Unterreiter leuchteten, dieser nie. Neben dem Video (11893 s) gleich.
+
+## (2096) Datenbankseite: Überschriftzeilen hell statt dunkel (`HH_DOCTILE_OVER_OLD`)
+
+- **Video** (11889–12455 s): Zeilen „Leila Files“ usw. (0, 70, 150), Port (0, 56, 95).
+- **Ursache:** Die Kacheln `LEILA_DATA_CAPTION_BG` liegen in der ROM auf Tiefe 1,0, hinter allen Menüteilen (−0,01 bis −0,1). `DATA_frame_bg` ist additiv (ADDI) und hellt sie auf. Der Port zeichnete sie zuletzt, also deckend darüber.
+- **Gebaut:** `document_screen_draw_plates()` vor dem ersten durchscheinenden Menüteil. Gemessen (12, 79, 142), Punkt (172, 206, 247) gegen Video (182, 240, 255).

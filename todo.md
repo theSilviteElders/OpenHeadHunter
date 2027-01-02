@@ -82971,3 +82971,11 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Gefunden** am Video (19066 s): „Director of Product Development“, im Port „DIRECTOR OF PRODUCT DEVELOPMENT“.
 - **Ursache:** `end_credits.c` wandelte alles außer `FONT_MENU` in Großbuchstaben um, mit der Annahme, `Font_ESTILE` habe keine kleinen. Der Atlas hat sie (122 Zeichen). Nur die beiden `Font_Options` haben keine.
 - **Gemessen:** GAMEEND (D2 33), Bild 360/450 gleich dem Video; die Zusammenfassung danach bleibt groß.
+
+## (2084) Partikel flogen in die transponierte Richtung (`HH_PFX_TURN_OLD`)
+
+- **Gefunden** am Spielvideo (712–719 s, S05_LAB): Am zweiten Schild strömt rotes Gas quer unter der Decke. Im Port war dort nichts zu sehen, obwohl die vier Quellen liefen.
+- **ROM:** `FUN_8c0cae12` dreht Ort (`FUN_8c0cd164`) und Geschwindigkeit (`FUN_8c0cd028`) mit `x' = x·m0 + y·m4 + z·m8`, also `v × M` wie überall.
+- **Port:** `pfx_spawn()` las die Matrix andersherum. Jede gedrehte Quelle stieß entlang der transponierten Achse aus, die Gasquelle nach +z in die Wand statt nach −z in den Gang. Quellen ohne Drehung sind nicht betroffen.
+- **Folge auch für Einschläge:** In allen fünf *_HIT_FX zeigt die Quelle im Knoten nach −z, und die ROM legt die z-Achse in die Wand ((1100)). Funken und Splitter fliegen also aus der Wand heraus, bisher hinein. Das ist gerechnet, nicht im Bild geprüft: Auf Schussweite sind sie zu klein.
+- **Gemessen:** S05_LAB (D1 11), Bild 100–112 gleich dem Video. Regression mit `HH_FUZZ=8`: Disc 1 11/12/15/27, Disc 2 51/63: err=0.

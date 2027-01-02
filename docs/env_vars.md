@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1626 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1627 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -1060,7 +1060,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1626 Variablen.
 | `HH_PAN_TEST` | `src/positional_audio.c:1147` | FUN_8c0c8ad4: on by the rate each tick, clamped at the target. static void sfx_level_step(void) { if (s_sfx_rate == 0.0f) return; s_sfx_level += s_sfx_rate; if ((s_sfx_rate > 0.0f && s_sfx_level >= s_sfx_target) \|\| … |
 | `HH_PAN_TRACE` | `src/positional_audio.c:1087` | OpenAL's right for this listener = fwd x up = (-f.z, 0, f.x) |
 | `HH_PARTICLE_FX` | `src/particle_fx.c:33` | Ein `AOBModel` ist 0,7 MB. Ein statisches Feld mit 24 davon waeren 17 MB, die ein Level ohne Partikel genauso bezahlt -- also je Name eines anlegen, wenn er zum ersten Mal gebraucht wird. typedef struct { char      na… |
-| `HH_PARTICLE_FX_TEST` | `src/particle_fx.c:811` | HH_PARTICLE_FX_TEST=1: die Abschaltregel mit Werten AUS DEM KORPUS nachrechnen. Noetig, weil die vier in S05_LAB gestarteten Emitter alle die getippte Unendlichkeit 99999 tragen -- der lebende Pfad loest dort also nie… |
+| `HH_PARTICLE_FX_TEST` | `src/particle_fx.c:822` | HH_PARTICLE_FX_TEST=1: die Abschaltregel mit Werten AUS DEM KORPUS nachrechnen. Noetig, weil die vier in S05_LAB gestarteten Emitter alle die getippte Unendlichkeit 99999 tragen -- der lebende Pfad loest dort also nie… |
 | `HH_PARTICLE_FX_TRACE` | `src/particle_fx.c:40` |  |
 | `HH_PATH_ZONE_EVENT` | `src/game_main.c:4286` | (2052) The boxes are the port's own (API[480] repairs an edge of the enemies' path graph, FUN_8c028afc): in S27_HQ_3 the box round the path at door 04 sent "zone 14", and the camera flew off into the crate room.  A le… |
 | `HH_PATROL_BACK` | `src/asb_api.c:14424` | (1702) FUN_8c01dae6, 0x8c01dc24..: while walking, 21 AI ticks in a row with a squared move below 0.2 (enemy+0x74 = FUN_8c01155a(last, now), 0x8c058e5c) set enemy+0x148; FUN_8c0635e0 answers with Clear and a walk to po… |
@@ -1087,11 +1087,12 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1626 Variablen.
 | `HH_PEEK_TURN_OLD` | `src/hero_wall.c:590` | (1711) FUN_8c111428, called by every stepping-out tick with ctx+0x154 != 1 (0x8c10494c): with a target the offset ctx+0x168 becomes the yaw to it (ctx+0x24c) minus the yaw behind the edge (ctx+0x160) -- 0 when that is… |
 | `HH_PERC_TRACE` | `src/asb_api.c:18042` | (824) FUN_8c0582f4 runs once per OBJECT TICK, 30 a second (s_tick30, (823)); the directive's queues (busy), the goal age and every frame count in it (.PPF timeouts, Reaction, the 1.5-s hit window) are in those ticks. … |
 | `HH_PFX_3DTM` | `src/aob_loader.c:1754` | (1223) Inside PSYS..PSYE the matrix is the EMITTER's: ROM FUN_8c0bf76c case 4 reads it to record+8, and FUN_8c0cae12 places the emitter at record+8 (x) node world matrix (FUN_8c011236).  It used to land on pc.cur -- t… |
-| `HH_PFX_ALIGN3D` | `src/particle_fx.c:410` | (902) Ausrichtung an der Bewegung fuer 3D-Partikel (P+0x40 bei P+4 == 1), 0x8c0cc0c4..0x8c0cc45a: Maske aus (vx,vy,vz) != 0 in 0x8c270e48, dann je Maske p+0x38 (rot[0]) und p+0x3c (rot[1]); rot[2] bleibt. atan2 = FUN_… |
-| `HH_PFX_NODE_SLOT` | `src/particle_fx.c:688` | (1225) NODE ist ein KNOCHENPLATZ: FUN_8c0cd668/FUN_8c0cd9de fuellen besitzer+0x184 in TREE-Reihenfolge (Eintrag k = TREE-Kind k, Matrix model[0x14] + k*48, Kinderzahl model[0x10] + k*2) -- dieselbe Reihe, die die Koll… |
-| `HH_PFX_RESTART_OLD` | `src/particle_fx.c:881` | (2007) FUN_8c0cace2, on every start: idle (+0x14 == 0) = all anew (the draw sets it up); still alive but done emitting (+0x1c == 0) = emit again from frame 0; emitting = nothing.  The port ignored a start while the em… |
-| `HH_PFX_SIM` | `src/particle_fx.c:572` |  |
-| `HH_PFX_TEXA_TEST` | `src/particle_fx.c:929` | (904) HH_PFX_TEXA_TEST=1: Rahmenplan an zwei kuenstlichen Bauplaenen (Schleife und Pingpong), Rahmen je Takt ausgedruckt. |
+| `HH_PFX_ALIGN3D` | `src/particle_fx.c:421` | (902) Ausrichtung an der Bewegung fuer 3D-Partikel (P+0x40 bei P+4 == 1), 0x8c0cc0c4..0x8c0cc45a: Maske aus (vx,vy,vz) != 0 in 0x8c270e48, dann je Maske p+0x38 (rot[0]) und p+0x3c (rot[1]); rot[2] bleibt. atan2 = FUN_… |
+| `HH_PFX_NODE_SLOT` | `src/particle_fx.c:699` | (1225) NODE ist ein KNOCHENPLATZ: FUN_8c0cd668/FUN_8c0cd9de fuellen besitzer+0x184 in TREE-Reihenfolge (Eintrag k = TREE-Kind k, Matrix model[0x14] + k*48, Kinderzahl model[0x10] + k*2) -- dieselbe Reihe, die die Koll… |
+| `HH_PFX_RESTART_OLD` | `src/particle_fx.c:892` | (2007) FUN_8c0cace2, on every start: idle (+0x14 == 0) = all anew (the draw sets it up); still alive but done emitting (+0x1c == 0) = emit again from frame 0; emitting = nothing.  The port ignored a start while the em… |
+| `HH_PFX_SIM` | `src/particle_fx.c:583` |  |
+| `HH_PFX_TEXA_TEST` | `src/particle_fx.c:940` | (904) HH_PFX_TEXA_TEST=1: Rahmenplan an zwei kuenstlichen Bauplaenen (Schleife und Pingpong), Rahmen je Takt ausgedruckt. |
+| `HH_PFX_TURN_OLD` | `src/particle_fx.c:345` | FUN_8c0b6dec: drei Tabellen (A in [-1,1], B in [0,1], C in [-pi,pi)) und D = Differenzen von sin(2*pi*i/64). Hier unmittelbar gezogen statt aus der 1024er-Tabelle -- dieselben Verteilungen. static uint32_t g_pfx_rng =… |
 | `HH_PHASE` | `src/scene_manager.c:79` | `HH_PHASE=<sekunden>` -- Aktualisieren und Zeichnen getrennt messen. Ohne die Variable kostet es einen Vergleich. Zusammen mit `HH_FPS` (sdk/impl/kamui2.c) beantwortet es die Frage, die "es ruckelt" offen laesst: welc… |
 | `HH_PI` | `src/puzzle_input.c:201` | (1329) OFF by default.  Both halves were port stand-ins, and both now have the real thing: - the guess is handed in by the S52 scripts themselves (API[453] on load, API[454] on use -- S52_BOMB_SEWER_1 0x1f4/0x22d), an… |
 | `HH_PICKUP_SND_OLD` | `src/asb_api.c:23296` | (2011) FUN_8c0d6a64(0, 1.0, *0x8c240120, 0, 4): Misc\PickupItem with the plate going -- after each item but the last (0x8c0a74a0) and at the end (0x8c0a7502).  HH_PICKUP_SND_OLD=1 = alt (silent). |

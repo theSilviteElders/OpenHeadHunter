@@ -726,3 +726,8 @@ Am deutlichsten in der C-4 (Index 48): Jack steht beim Start mitten im Gang und 
 ## Abspann (todo (2083)) -- offen
 
 Disc 2, Index 33: Überschriften in Groß- und Kleinschreibung („Director of Product Development“).
+
+## Partikelrichtung (todo (2084)) -- offen
+
+- Disc 1, Index 11 (Labor am Spielanfang): Am zweiten Schild strömt rotes Gas quer unter der Decke.
+- Schuss aus der Nähe auf eine Wand: Funken und Staub fliegen aus der Wand heraus auf Jack zu.

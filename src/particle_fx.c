@@ -341,6 +341,8 @@ static float pfx_d(int i) { i &= 63; return sinf(6.2831853f * i / 64.0f) - sinf(
 static void pfx_spawn(PfxSys *S, const float W[12])          /* FUN_8c0cae12 */
 {
     const PfxPrep *q = &S->q;
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_PFX_TURN_OLD"); old = e && e[0] == '1'; }
     S->acc += q->rate;
     if (S->acc < 1.0f || S->alive >= q->count) return;
     /* (901) 0x8c0caebe..: e+0x74 = W.t - e+0x74 (Weg des Emitters seit dem
@@ -361,8 +363,17 @@ static void pfx_spawn(PfxSys *S, const float W[12])          /* FUN_8c0cae12 */
         float h = v * sinf(phi);
         float lv[3] = { h * st, v * cosf(phi), h * ct };
         for (int i = 0; i < 3; i++) {
-            p->pos[i] = W[i*4+0]*l[0] + W[i*4+1]*l[1] + W[i*4+2]*l[2] + W[i*4+3];
-            p->vel[i] = W[i*4+0]*lv[0] + W[i*4+1]*lv[1] + W[i*4+2]*lv[2];
+            /* (2084) FUN_8c0cd164 (place) and FUN_8c0cd028 (velocity): v x M,
+             * x' = x*m0 + y*m4 + z*m8, like every matrix here -- this read the
+             * rows, so each turned emitter shot along the transposed axis
+             * (S05_LAB's gas into the wall).  HH_PFX_TURN_OLD=1 = alt. */
+            if (old) {
+                p->pos[i] = W[i*4+0]*l[0] + W[i*4+1]*l[1] + W[i*4+2]*l[2] + W[i*4+3];
+                p->vel[i] = W[i*4+0]*lv[0] + W[i*4+1]*lv[1] + W[i*4+2]*lv[2];
+            } else {
+                p->pos[i] = W[i]*l[0] + W[4+i]*l[1] + W[8+i]*l[2] + W[i*4+3];
+                p->vel[i] = W[i]*lv[0] + W[4+i]*lv[1] + W[8+i]*lv[2];
+            }
             if (q->inherit) p->vel[i] += dlt[i];
         }
         p->age = 0; p->delay = q->delay;

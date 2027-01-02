@@ -79646,7 +79646,7 @@ Regression 11/15/27 err=0. Nicht eigens gemessen: der abgebrochene Kolbenhieb un
   - Korridor (61), Figur im Kegel: 46 Erfassungen, mit Flagge 96/81 keine, alte Richtung keine. Die Kamerabahnen liegen auf der Karte genau an den Wänden.
   - Lizenztest A04 (36) und Deck (74): Kegel im Bild richtig; A04 erfasst, am Deck am Startpunkt nicht.
   - F3 (78): Am Eingang vom Treppenhaus (3449, −532) streift der Strahl alle 20 s vorbei, zuerst nach gut 4 s. Die Sichtlinie ist in `_dec` frei. Der Registry-Start (3413, 202) liegt direkt unter der Lampe, gilt aber nur beim direkten Levelstart.
-- Im Korridor enthält `_dec` keinen Boden; der Strahl läuft dort bis zur Höchstreichweite 4,5. So rechnet auch das ROM.
+- ~~Im Korridor enthält `_dec` keinen Boden; der Strahl läuft dort bis zur Höchstreichweite 4,5. So rechnet auch das ROM.~~ Falsch, siehe (2098): Modus 3 fragt auch die Bodenliste ab.
 - Schalter: `HH_SEARCHLIGHT_DIR=0`, `HH_API558=0` = alt. Selbsttest 28 Zeilen ohne Abweichung, Regression 11/15/27 err=0. Nicht mit dem laufenden Original verglichen.
 
 ## (1761) Ereignis 0x0d beim Levelwechsel: 107 Skripte räumen jetzt auf
@@ -83073,8 +83073,19 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 ## (2097) Prüfrunde ohne neuen Fehler (2.1.2027)
 
 - **„JACK WADE“ auf Angelas Schiff (D2 76):** nur beim Direktstart. `SXX_SHIP_MAIN_F1` setzt „Angela Stern“ (`API[443]`), F2 setzt nichts und erbt. Mit `HH_LEVEL_CHANGE=150:SXX_SHIP_MAIN_F2` ab D2 75 steht im Menü von F2 „ANGELA STERN“, wie im Video (12074 s).
-- **Merkmale ohne Setzer im Skriptkorpus** (`.claude/work/flaggen_leser.py`): Bank 0xbe setzt die Maschine beim Räumen. Die von Skripten gelesenen Räume 4, 7, 8, 9, 19, 62, 66 melden sich im Port (Gegner per `HH_KILL_ENEMY`; Raum 62 braucht 96:63). Übrig bleiben 0x70:17 (S22_GS), 0x60:68 (LAB_CATHEDRAL), 0x60:33 (MALL_SHOP); nicht weiter verfolgt.
+- **Merkmale ohne Setzer im Skriptkorpus** (`.claude/work/flaggen_leser.py`): Bank 0xbe setzt die Maschine beim Räumen. Die von Skripten gelesenen Räume 4, 7, 8, 9, 19, 62, 66 melden sich im Port (Gegner per `HH_KILL_ENEMY`; Raum 62 braucht 96:63). Übrig bleiben 0x70:17 (S22_GS), **0x70:68** (LAB_CATHEDRAL; 96:68 war verwechselt, das setzt sie selbst) und 0x60:33 (MALL_SHOP). Auch in der Maschine setzt sie niemand (alle 50 Aufrufer von `FUN_8c070f98` durchgesehen); im Original bleiben sie also ebenso 0.
 - **Kaufhausnebel nach dem Angela-Film** (Video 6885–6924 s): D1 22 mit `HH_CONDFLAG=96:32 HH_FIRE_EVENT=0x13:40`, Szene, Nebel und Hinweistexte wie im Video. Nebelgrau Port 180, Video etwa 193. 180 ist der Wert aus dem Skript.
 - **Strom im HQ** (96:36, D1 28): schaltet im dritten Stock Licht und Plakat.
 - **Falle:** `HH_HERO_GOTO` auf D1 28 bei (-9278, 1003, -600) und (…, -420) steht außerhalb des Besprechungsraums; dann scheint die Wand zu fehlen.
 - **Regression für (2094)–(2096):** D1 12/20/27/49, D2 69/76 err=0, `HH_PAUSEMENU_TEST` 0 Abweichungen.
+
+## (2098) Scan-Kameras und Suchscheinwerfer: Lichtfleck, Kegel und Lampenkopf wie im Original
+
+Fund beim Vergleich mit dem Video (Labor-Korridor 16270 s und 16320 s, Schiffsdeck 11699 s): Der Port färbte alle Decken rot, der Fleck am Boden fehlte.
+
+- **Reichweite** (`HH_SEARCHLIGHT_GROUND_OLD`): `FUN_8c0e4aca` fragt mit Modus 3 ab (0x8c0e52f8, 0x8c0e5406), also Baum **und** Bodenliste (2080). Ohne sie lief der Strahl 4500 weit, der Fleck lag tief unter dem Boden und war 7762 groß. Jetzt Treffer bei rund 400. Damit sind alle sechs Modus-3-Aufrufer der ROM im Port.
+- **Stärke** (`HH_SEARCHLIGHT_RATE_OLD`): Der Takt addiert die Rate, weil das Objektfeld nie leer ist (0x8c095b60): 70,8 + 80 = 150,8. Der Port trug −1 ein und blieb bei 70,8.
+- **Kegel** (`HH_WM_NODES_OLD`): Modelle mit Knoten lasen die gesetzte Weltmatrix nicht. Der Kegel hing 1000 lang senkrecht herab, statt dem Strahl zu folgen. Neu `obj_world_matrix_to_nodes()`, auch für Adams Panzerteile (dort ohne sichtbaren Unterschied).
+- **Lampenkopf** (`HH_SEARCHLIGHT_LAMP_OLD`): 0x8c0e4bdc dreht ein Ziel ohne Clip mit dem Strahl. Sichtbar an den Scheinwerfern auf dem Schiffsdeck.
+- **Haltezeit** nach dem Erfassen 2,5 s (0x8c0e5068), hier stand 2,0.
+- **Gemessen:** D2 61, 74, 78 alt/neu und gegen das Video; Selbsttest 0 Abweichungen; Regression D1 12/36, D2 61/63/74/78 err=0. `HH_SEARCHLIGHT_REACH` zeigt jetzt auch Winkel und Zeit seit der Erfassung.

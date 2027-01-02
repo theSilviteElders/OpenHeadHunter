@@ -89,7 +89,6 @@ int glow_pool_add(int obj, int lightmap, float radius, float uv_scale,
     return -1;
 }
 
-#define GLOW_FIXED (-2)        /* a place, not an object */
 int glow_pool_add_at(const float pos[3], int lightmap, float radius, float uv_scale,
                      int life, float value, float rate, float accel)
 {

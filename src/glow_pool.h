@@ -76,6 +76,7 @@
 #define HH_GLOW_POOL_H
 
 #define GLOW_POOL_MAX 10
+#define GLOW_FIXED (-2)        /* a place, not an object */
 
 typedef struct {
     int   active;      /* +0x00 */

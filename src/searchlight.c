@@ -381,6 +381,8 @@ int searchlight_aim_tick(int slot, float now,
     return 1;
 }
 
+float searchlight_trigger(int slot)
+{ return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].trigger : 0.0f; }
 float searchlight_aim_yaw(int slot)
 { return (slot >= 0 && slot < SEARCHLIGHT_MAX) ? g_slot[slot].aim_yaw : 0.0f; }
 float searchlight_aim_pitch(int slot)
@@ -427,6 +429,26 @@ void searchlight_place_fx(int slot)
     m[8] = -sb * k[0];  m[9] = sa * cb * k[1];  m[10] = ca * cb * k[2];  m[11] = s->point[2];
     o->flags |= OBJ_FLAG_USE_WORLD_MATRIX;
     for (int i = 0; i < 3; i++) o->pos[i] = s->point[i];
+    obj_world_matrix_to_nodes(o);                /* (2098) */
+}
+
+/* (2098) 0x8c0e4bdc..0x8c0e4c18: a lamp object WITHOUT a clip gets the matrix
+ * FUN_8c09a69c(pitch, yaw, 0) -- the ship's spotlights turn with their beam.
+ * HH_SEARCHLIGHT_LAMP_OLD=1 = alt (they stood still). */
+void searchlight_turn_lamp(int slot)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_SEARCHLIGHT_LAMP_OLD"); old = e && e[0] == '1'; }
+    if (old || slot < 0 || slot >= SEARCHLIGHT_MAX || !g_slot[slot].used) return;
+    const SearchlightSlot *s = &g_slot[slot];
+    ObjectManager *mgr = objman_get_global();
+    GameObject *o = (mgr && s->target >= 0 && s->target < mgr->count) ? mgr->slots[s->target] : NULL;
+    if (!o || !o->aob_model || o->anim) return;
+    float sa = sinf(s->aim_pitch), ca = cosf(s->aim_pitch), sb = sinf(s->aim_yaw), cb = cosf(s->aim_yaw);
+    const float m[12] = { cb, sa * sb, ca * sb, o->pos[0],  0.0f, ca, -sa, o->pos[1],  -sb, sa * cb, ca * cb, o->pos[2] };
+    memcpy(o->world_matrix, m, sizeof m);
+    o->flags |= OBJ_FLAG_USE_WORLD_MATRIX;
+    obj_world_matrix_to_nodes(o);
 }
 
 void searchlight_aim_direction(int slot, float out[3])
@@ -571,7 +593,12 @@ void searchlight_build_glow(int slot)
      * der Strahlmatrix sind. Dieser Port fuehrt keine Matrix am Platz und
      * reicht deshalb -1 herein: die Position setzt der Aufrufer. Benannte
      * ABWEICHUNG, keine Uebersetzung. */
-    g.obj      = -1;
+    /* (2098) The entry's object is never null there, so the pool's tick adds
+     * the rate (0x8c095b60): 70.8 + 80 = 150.8 is what gets drawn.  With -1 the
+     * port skipped it and the spot was less than half as strong. */
+    {   static int old = -1;
+        if (old < 0) { const char *e = getenv("HH_SEARCHLIGHT_RATE_OLD"); old = e && e[0] == '1'; }
+        g.obj  = old ? -1 : GLOW_FIXED; }
     g.radius   = rad;
     /* Der DC rechnet 1.0/x ohne Test; bei x == 0 kaeme dort eine
      * Unendlichkeit heraus. Hier steht 0, damit sie nicht weiterlaeuft --
@@ -1087,7 +1114,7 @@ void searchlight_selftest(void)
                     "rate=%.1f beschl=%.1f  %s\n",
             gl->active, gl->lightmap, gl->obj, gl->radius,
             gl->uv_scale, gl->value, gl->life, gl->age, gl->rate, gl->accel,
-            (gl->active == 1 && gl->lightmap == 7 && gl->obj == -1 &&
+            (gl->active == 1 && gl->lightmap == 7 && gl->obj == GLOW_FIXED &&
              gl->radius > 689.0f && gl->radius < 691.0f &&
              fabsf(gl->uv_scale * gl->radius - 1.0f) < 0.0001f &&
              fabsf(gl->value - 70.8f) < 0.01f && gl->life == 3 &&

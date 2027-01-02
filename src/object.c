@@ -2038,6 +2038,28 @@ void obj_move_late(GameObject *obj, float x, float y, float z)
     aob_bone_table_sync(m);
 }
 
+/* (2098) An object placed by its own world matrix (OBJ_FLAG_USE_WORLD_MATRIX,
+ * v' = W * v) whose model has NODES: the draw path of such models reads only
+ * the nodes, and objman_update_all() builds those from pos/rot/scale -- so the
+ * matrix was lost.  The scan cameras' light cones hung straight down, 1000
+ * units long, instead of following the beam.  Called right after the matrix is
+ * written; the nodes' row-vector roots are its transpose.
+ * HH_WM_NODES_OLD=1 = alt. */
+void obj_world_matrix_to_nodes(GameObject *obj)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_WM_NODES_OLD"); old = e && e[0] == '1'; }
+    AOBModel *m = obj ? obj->aob_model : NULL;
+    if (old || !m || m->node_count == 0 || !(obj->flags & OBJ_FLAG_USE_WORLD_MATRIX)) return;
+    const float *w = obj->world_matrix;
+    const float root[12] = { w[0], w[4], w[8], w[3], w[1], w[5], w[9], w[7], w[2], w[6], w[10], w[11] };
+    for (int i = 0; i < m->node_count; i++) {
+        AOBNode *n = &m->nodes[i];
+        mul_3x4(n->world_matrix, n->local_matrix, n->parent < 0 ? root : m->nodes[n->parent].world_matrix);
+    }
+    aob_bone_table_sync(m);
+}
+
 void obj_local_to_world(const GameObject *obj, const float in[3], float out[3])
 {
     const float x = in[0], y = in[1], z = in[2];

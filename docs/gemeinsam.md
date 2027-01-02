@@ -764,3 +764,8 @@ Eine Dose gegen eine Kiste oder Flaschen schießen oder treten (z. B. `./headhun
 ## Pausemenü, Datenbankseite (todo (2095), (2096)) -- offen
 
 Reiter CASIO VM: „Database“ leuchtet wie die anderen gewählten Unterreiter, und die Zeilen „Leila Files“, „Intelligence“ … sind kräftig blau.
+
+## Überwachungskameras und Scheinwerfer (todo (2098)) -- offen
+
+- Labor-Korridor: `HH_CONDFLAG=96:68,112:71 ./headhunter --discs 2 --ahf-index 61`. Die Kameras werfen einen roten Fleck auf Boden und Wände, der mit dem Strahl wandert; die Decken sind nicht mehr durchgehend rot.
+- Schiffsdeck: `./headhunter --discs 2 --ahf-index 74`. Der Lichtkreis wandert über das Deck, die Lampenköpfe drehen sich mit. Wer hineingerät, wird festgehalten.

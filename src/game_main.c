@@ -2062,7 +2062,13 @@ static float searchlight_ray(const float from[3], const float dir[3], float len)
                     from[1] + dir[1] * len,
                     from[2] + dir[2] * len };
     ActHit hit;
-    if (rom ? !asb_dec_query_segment_rom(from, to, 1, 0x1000u, &hit)
+    /* (2098) mode 3 is the tree AND the level's ground list: in SXX_LAB_CORRIDOR
+     * _dec has no floor, so the beam ran to its full 4500 and the light spot,
+     * far below the floor and 7762 wide, lit the ceilings instead of a patch. */
+    static int nog = -1;
+    if (nog < 0) { const char *e = getenv("HH_SEARCHLIGHT_GROUND_OLD"); nog = e && e[0] == '1'; }
+    if (rom ? !(nog ? asb_dec_query_segment_rom(from, to, 1, 0x1000u, &hit)
+                    : asb_dec_query_segment_mode3(from, to, 0x1000u, &hit))
             : !asb_collision_query_segment(from, to, &hit)) return -1.0f;
     float dx = hit.point[0] - from[0];
     float dy = hit.point[1] - from[1];
@@ -2177,8 +2183,10 @@ static void searchlight_tick_all(const float hero[3])
         {   static int ev = -2; static long nfr = 0;   /* HH_SEARCHLIGHT_REACH=<n>: every n-th call */
             if (ev == -2) { const char *e = getenv("HH_SEARCHLIGHT_REACH"); ev = e ? atoi(e) : -1; }
             if (ev > 0 && (nfr++ % ev) == 0)
-                fprintf(stderr, "[searchlight] Platz %d: Strecke %.0f, Treffer %.0f, Reichweite %.3f / max %.2f\n",
-                        i, L, hit, searchlight_reach(i), searchlight_reach_max(i));
+                fprintf(stderr, "[searchlight] Platz %d: Strecke %.0f, Treffer %.0f, Reichweite %.3f / max %.2f, "
+                                "Blick %.3f / %.3f, Modus %d, seit Erfassung %.2f s\n",
+                        i, L, hit, searchlight_reach(i), searchlight_reach_max(i),
+                        searchlight_aim_yaw(i), searchlight_aim_pitch(i), searchlight_mode(i), now - searchlight_trigger(i));
         }
 
         if (searchlight_detect(i, hero, dir))
@@ -2190,6 +2198,7 @@ static void searchlight_tick_all(const float hero[3])
          * damit die Werte messbar sind. */
         searchlight_build_glow(i);
         searchlight_place_fx(i);                 /* (1760) */
+        if (!has_clip) searchlight_turn_lamp(i); /* (2098) */
     }
 }
 

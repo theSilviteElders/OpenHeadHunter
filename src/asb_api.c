@@ -37883,6 +37883,7 @@ void asb_adam_armour_tick(void)
         w[3] = M[3]; w[7] = M[7]; w[11] = M[11];
         o->pos[0] = M[3]; o->pos[1] = M[7]; o->pos[2] = M[11];
         o->flags |= OBJ_FLAG_USE_WORLD_MATRIX;
+        obj_world_matrix_to_nodes(o);            /* (2098) */
     }
 }
 

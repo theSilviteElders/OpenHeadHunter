@@ -244,10 +244,12 @@ float searchlight_angle_delta(float a, float b);
 
 /* ---- Die Ausrichtung je Bild (erste Hälfte von FUN_8c0e4ac6) ------
  *
- * Die Zeitgrenzen stehen als Literale im ROM: 0.5 / 2.0 / 3.5, und 2.5
- * als Nullpunkt des Rückwegs. */
+ * Die Zeitgrenzen stehen als Literale im ROM: 0.5 (0x8c0e4fe8) / 2.5
+ * (0x8c0e5068) / 3.5 (0x8c0e5108), und 2.5 als Nullpunkt des Rückwegs.
+ * (2098): hier stand 2.0, der Rückweg begann damit eine halbe Sekunde zu
+ * früh und mit negativem Anteil. */
 #define SEARCHLIGHT_LOCK_IN     0.5f
-#define SEARCHLIGHT_LOCK_HOLD   2.0f
+#define SEARCHLIGHT_LOCK_HOLD   2.5f
 #define SEARCHLIGHT_LOCK_OUT    3.5f
 #define SEARCHLIGHT_LOCK_MID    2.5f
 /* Der Leerlaufschwenk: sin(t/2) auf dem Gierwinkel, cos(t/11) auf der
@@ -286,7 +288,9 @@ void  searchlight_set_trigger(int slot, float t);           /* +0x84 */
 int   searchlight_aim_tick(int slot, float now,
                            const float *beam_pos, const float *target_pos,
                            int target_has_clip);
-float searchlight_aim_yaw(int slot);      /* +0x4c */
+float searchlight_aim_yaw(int slot);
+float searchlight_trigger(int slot);
+void  searchlight_turn_lamp(int slot);   /* (2098) 0x8c0e4bdc */      /* +0x4c */
 float searchlight_aim_pitch(int slot);    /* +0x50 */
 
 /* ---- Der Erfassungstest (todo.md 530) -----------------------------

@@ -83098,3 +83098,14 @@ Fund beim Vergleich mit dem Video (Labor-Korridor 16270 s und 16320 s, Schiffsde
 - **Betroffen** sind 8 von 1539 Modellen: `DSO_CORRIDOR_GLAS`, `DSO_FOYERGLAS`, `DSO_FOYERGLAS_BRED`, drei Glasbruch-Effekte, `ITEM_KEY_BRONZE`, `ITEM_KEY_SILVER`. Nur der Korridor ist mit dem Video verglichen.
 - Regression D1 12/14/22, D2 61/66 err=0.
 - **Ebenfalls mit dem Video verglichen, ohne Fund:** Gemälde, Tresorräder und Überwachungsmonitor in der Bibliothek (D2 70), Laserschranken (D2 64, 69), Operationssaal (D2 61).
+
+## (2100) Farbbank mit Deckkraft: die Gas-Anzeigetafel im Adam-Kampf war unsichtbar (`HH_COLA_BLEND_OLD`)
+
+- **Fund:** Im Labor-Bossraum (Video 16916–17018 s) hängt über dem Pult die Tafel „EMERGENCY GAS RELEASE SYSTEM“ mit dem Zustand der Ventile A und B. Im Port blieb die Wand schwarz.
+- **ROM:** Davor steht `Rectangle82`, schwarz und deckend. Seine Farbbank (`COLA`, Auslöser 55) geht über Weiß auf Farbe 00573939, also Deckkraft 0. `API[423](55)` löst sie aus, sobald Angela das Terminal benutzt (Ereignis 6, Objekt 17).
+- **Regel:** Alle vier Zeichenroutinen legen eine Fläche in die durchscheinende Liste, wenn Flag 0x10 steht **oder** das dritte Kopfwort der Farbbank (+0xdc) ungleich 0 ist (0x8c0c4554, 0x8c0c5482, 0x8c0c59aa, 0x8c0c5f34). Der Port las das Wort nicht, die Deckkraft blieb wirkungslos.
+- **Betroffen:** 7 von 1598 Farbbänken: `Rectangle82`, `Water` in drei Stadtfassungen (läuft nur fern am Horizont aus, nah gleich), `Plate01` im Foyer (**nicht angesehen**, Funkspruch davor), `Shadow_light_alpha_anim06` im HQ (Auslöser 15 betätigt kein Skript, Bild gleich), `INDICATORBG` (eigener Zeichner, nicht geändert).
+- `VALP` steht in denselben sieben Dateien, ist beim Lesen aber wirklich ohne Wirkung (0x8c0bb8bc).
+- **Gemessen:** D2 59 mit `HH_CONDFLAG=96:68 HH_FIRE_EVENT=6:316`, alt/neu. Regression D1 12/28/54, D2 59/64/66 err=0.
+- **Ebenfalls mit dem Video verglichen, ohne Fund:** Kühlraum samt Türwechsel und Bodennebel (D2 64), Adam-Kampf (D2 59).
+- **Nachtrag zu (2097):** Die Merkmale 0x80, 0x82 und 0xc1, die nur die Maschine setzt, sind ohne Belang: Kein Skript nutzt `API[316]`–`[318]` oder `API[270]`, 0xc1 liest niemand.

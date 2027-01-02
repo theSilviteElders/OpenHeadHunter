@@ -1524,7 +1524,7 @@ static void obj_render_opaque_skinned(GameObject *obj)
           /* ADDI forces the translucent path even for an opaque texture --
            * FUN_8c0c3fa4's `tst #16,r0 ; bf` at 0x8c0c4532; see the full
            * three-term condition in aob_loader.c's aob_render_with_matrix(). */
-          if (model->surf_additive[si] && amode == 0) amode = 1;
+          if ((model->surf_additive[si] || aob_cola_blend(model)) && amode == 0) amode = 1;   /* (2100) */
           if (AOB_SURF_ALPHA(model, si) != 255 && amode == 0) amode = 1;   /* (926) */
           {   /* (1366) HH_SURF_MODE_TRACE=<objektname-teil>: warum eine Flaeche wohin geht, einmal je Flaeche */
               static const char *mt = (const char *)1; static int said = 0;

@@ -467,6 +467,7 @@ typedef struct {
      * a surface's owning object (as aob_set_surface_visible_by_name() used
      * to) can never work, since slot_to_node[] is only ever populated for
      * real CHLD-tag skeleton bones, never for OBJS-created name nodes. */
+    int      cola_blend;     /* (2100) COLA head word 3 (+0xdc): the object's colours fade, see aob_cola_blend() */
     int      surf_obj_node[AOB_MAX_SURFACES];
     /* (926) `ALPA` je Unterobjekt (OBJS), 0..255 wie `model_alpha` (370):
      * der Lader sprang bisher darueber. Je Oberflaeche ueber
@@ -1245,6 +1246,19 @@ typedef struct { uint32_t h[AOB_SUM_N]; long n[AOB_SUM_N]; } AobSum;
 void aob_sum_init(AobSum *s);
 void aob_sum_accum(AobSum *s, const AOBModel *model);
 void aob_sum_print(const AobSum *s, const char *name);
+
+/* (2100) The list rule of all four DC draw functions (0x8c0c4554, 0x8c0c5482,
+ * 0x8c0c59aa, 0x8c0c5f34): translucent if the surface flag 0x10 is set OR the
+ * object's colour bank has +0xdc != 0.  Seven objects have it: the city's water
+ * (3x), the boss room's black cover, the foyer's Plate01, HQ 3's shadow light
+ * and INDICATORBG (one object, drawn by hud_sprite.c).
+ * HH_COLA_BLEND_OLD=1 = alt: opaque, their alpha did nothing. */
+static inline int aob_cola_blend(const AOBModel *m)
+{
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_COLA_BLEND_OLD"); old = (e && e[0] == '1'); }
+    return !old && m->cola_blend;
+}
 
 static inline uint32_t aob_corner_argb(const AOBModel *m, int idx, int vi)
 {

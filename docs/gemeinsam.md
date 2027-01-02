@@ -773,3 +773,7 @@ Reiter CASIO VM: „Database“ leuchtet wie die anderen gewählten Unterreiter,
 ## Glas im Labor (todo (2099)) -- offen
 
 Labor-Korridor, Mittelraum (D2 61) und Foyer (D2 66): Die Scheiben sind klar getönt, ohne grauen Schleier.
+
+## Gas-Anzeigetafel im Adam-Kampf (todo (2100)) -- offen
+
+`HH_CONDFLAG=96:68 ./headhunter --discs 2 --ahf-index 59`: Benutzt Angela das Pult in der Raummitte, blendet die schwarze Wand darüber aus und zeigt die Tafel mit den Ventilen A und B. Nach dem Öffnen eines Ventils ändert sich dessen Zeile.

@@ -3126,6 +3126,7 @@ AobCola *aob_cola_add(AOBModel *model, const uint8_t *data, int offset, int end,
         memcpy(&c->trans[q], data + offset + 16 + q * 6 + 2, 2);
         memcpy(&c->dwell[q], data + offset + 16 + q * 6 + 4, 2);
     }
+    if (hw[2]) model->cola_blend = 1;   /* (2100) */
     c->loop = hw[3] != 0; c->pp = hw[4] != 0; c->gated = hw[5] != 0;
     c->frame = hw[7]; c->cur = -1;
     if (with_rows) {
@@ -3474,7 +3475,7 @@ void aob_render_with_matrix(const AOBModel *model, const float *m)
          * 312 surfaces across RACE.AHF and HERO.AHF change list under that
          * rule.) */
         { int amode = model->surf_has_alpha[si];
-          if (model->surf_additive[si] && amode == 0) amode = 1;
+          if ((model->surf_additive[si] || aob_cola_blend(model)) && amode == 0) amode = 1;   /* (2100) */
           /* Der `param4 != 0xff`-Term, den der Kommentar oben als "not
            * modelled" fuehrt: `FUN_8c0c3fa4` erzwingt bei einer Objekt-
            * deckkraft ungleich 255 den durchscheinenden Weg, gleich ob die
@@ -3978,7 +3979,7 @@ void aob_render_skinned(const AOBModel *model)
         uint32_t vram = aob_surf_vram_now(model, si);
         /* Same list rule as the static path -- see the derivation there. */
         { int amode2 = model->surf_has_alpha[si];
-          if (model->surf_additive[si] && amode2 == 0) amode2 = 1;
+          if ((model->surf_additive[si] || aob_cola_blend(model)) && amode2 == 0) amode2 = 1;
           if (AOB_SURF_ALPHA(model, si) != 255 && amode2 == 0) amode2 = 1;   /* (926) */
           kmySetRenderContext(amode2 == 2 ? HH_CTX_PUNCHTHROUGH : amode2 == 1 ? HH_CTX_TRANS0 : base_ctx2); }
         uint32_t surf_col2 = model->surf_argb[si];

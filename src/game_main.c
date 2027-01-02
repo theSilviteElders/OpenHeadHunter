@@ -3685,7 +3685,7 @@ static int level_scene_tick(float dt)
                     } else if (!bomb) {
                         level_scene_shutdown();
                         level_scene_init();
-                        player_hp_heal(player_hp_max());
+                        player_hp_fill();
                         return 1;
                     }
                 }
@@ -4510,7 +4510,7 @@ static int level_scene_tick(float dt)
                  * a dead hero (Game Over -> MainMenu) is filled up, for the
                  * starts that skip NEWGAME's API[307].
                  * HH_LEVEL_HEAL_OLD=1 = old. */
-                if (player_hp_get() <= 0.0f || getenv("HH_LEVEL_HEAL_OLD")) player_hp_heal(player_hp_max());
+                if (player_hp_get() <= 0.0f || getenv("HH_LEVEL_HEAL_OLD")) player_hp_fill();
                 if (getenv("HH_HP_TRACE")) fprintf(stderr, "[hp] after the level change: %.2f of %.2f\n",
                                                    (double)player_hp_get(), (double)player_hp_max());
                 return 1;

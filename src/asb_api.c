@@ -2109,6 +2109,30 @@ static float nearest_walkable_centroid_y(float cx, float cy, float cz, int has_y
  * behaviour. */
 #define LEVEL_SPAWN_MAX_FLOOR_DIST 1500.0f
 
+/* (2078) THE VR MENU HAS ITS OWN START TABLE.  TAKE TEST, FUN_8c11c7a0
+ * (0x8c11c7a0..0x8c11c854), takes the entry from 0x8c154bdc -- 16 rows
+ * LICENCE_*, laid out like the registry at 0x8c14a250 -- hands it to
+ * FUN_8c0957b4 and changes the level.  Nine rows repeat the registry, these
+ * seven do not; the licences are entered no other way, so their start is
+ * this one.  Values from the ROM image.  HH_LICENCE_START_OLD=1 = alt. */
+static const SceneRegistryEntry *scene_start_row(int i)
+{
+    static const SceneRegistryEntry vr[] = {
+        { "LICENCE_C02",  8, -10200.0f,   0.0f,   140.0f,  90.0f },
+        { "LICENCE_C04",  8,    753.0f,   0.0f, -5730.0f, 180.0f },
+        { "LICENCE_B02",  8,  -4596.0f, 100.0f,   427.0f,   5.0f },
+        { "LICENCE_B04",  8,  -4585.0f,   0.0f, -1213.0f, 180.0f },
+        { "LICENCE_A02",  8,    628.0f, 200.0f,  1423.0f, -90.0f },
+        { "LICENCE_AA02", 8,     75.0f,  99.0f,  -245.0f, -90.0f },
+        { "LICENCE_AA04", 8,   9940.0f, 201.0f, -1958.0f, 180.0f },
+    };
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_LICENCE_START_OLD"); old = e && e[0] == '1'; }
+    for (int k = 0; !old && k < (int)(sizeof vr / sizeof vr[0]); k++)
+        if (strcasecmp(vr[k].name, g_scene_registry[i].name) == 0) return &vr[k];
+    return &g_scene_registry[i];
+}
+
 /* (1695) Which entrance does a level started DIRECTLY use?  The engine has its
  * own answer: the default transform of the scene table 0x8c14a250
  * (scene_registry.h).  "Closest to some floor polygon's centroid" was chance --
@@ -2124,7 +2148,7 @@ static const LevelSpawn *level_spawn_default(const char *level)
     if (old < 0) { const char *v = getenv("HH_SPAWN_PICK_OLD"); old = (v && v[0] == '1'); }
     if (old) return NULL;
     for (int i = 0; i < SCENE_REGISTRY_COUNT; i++) {
-        const SceneRegistryEntry *r = &g_scene_registry[i];
+        const SceneRegistryEntry *r = scene_start_row(i);
         if (strcasecmp(r->name, level) != 0) continue;
         if (!r->x && !r->y && !r->z && !r->yaw_deg) return NULL;   /* menu or movie */
         const LevelSpawn *best = NULL;
@@ -2238,7 +2262,7 @@ static const LevelSpawn *level_spawn_pick(const char *level)
      * room's floor is still not this room's entrance. */
     static LevelSpawn s_from_registry;
     for (int i = 0; i < SCENE_REGISTRY_COUNT; i++) {
-        const SceneRegistryEntry *r = &g_scene_registry[i];
+        const SceneRegistryEntry *r = scene_start_row(i);
         if (strcasecmp(r->name, level) != 0) continue;
         if (!r->x && !r->y && !r->z && !r->yaw_deg) break;  /* menu or movie */
 
@@ -2479,7 +2503,7 @@ static const SceneRegistryEntry *registry_entry_for(const char *archive_name)
     for (size_t i = 0; i < len; i++) level[i] = (char)toupper((unsigned char)base[i]);
     level[len] = '\0';
     for (int i = 0; i < SCENE_REGISTRY_COUNT; i++)
-        if (strcasecmp(g_scene_registry[i].name, level) == 0) return &g_scene_registry[i];
+        if (strcasecmp(g_scene_registry[i].name, level) == 0) return scene_start_row(i);
     return NULL;
 }
 
@@ -2502,7 +2526,7 @@ void asb_apply_registry_spawn(const char *archive_name)
 
     const SceneRegistryEntry *r = NULL;
     for (int i = 0; i < SCENE_REGISTRY_COUNT; i++)
-        if (strcasecmp(g_scene_registry[i].name, level) == 0) { r = &g_scene_registry[i]; break; }
+        if (strcasecmp(g_scene_registry[i].name, level) == 0) { r = scene_start_row(i); break; }
     if (!r) return;
     if (!r->x && !r->y && !r->z && !r->yaw_deg) return;   /* menu or movie */
 
@@ -10906,7 +10930,7 @@ int asb_checkpoint_restore(void)
     memcpy(g_asb_numbered_flags, g_ck_numbered, sizeof(g_ck_numbered));
     inventory_checkpoint_restore();
     if (!getenv("HH_CK_POINTS_OLD")) skillpoint_hud_restore(g_ck_points);   /* (1794) 0x8c0dcc50 */
-    player_hp_heal(player_hp_max());                 /* _DAT_8c2e1ab0 = _DAT_8c2e1aac */
+    player_hp_fill();                                /* _DAT_8c2e1ab0 = _DAT_8c2e1aac */
     /* The enemies: back to their spawn records, full health, in play. */
     /* (1888) FUN_8c0570b4 runs FUN_8c056dd8 over every enemy, the same function
      * API[170]/[171] use = asb_enemy_reset_home().  The list below had no start
@@ -25180,7 +25204,7 @@ static void api_307(asb_script_t *s)   /* [307] FUN_8c026a5c  new_game_reset_her
      * counters have no reader here. */
     (void)s;
     player_hp_set_max(100.0f);
-    player_hp_heal(100.0f);
+    player_hp_fill();                   /* (2079) */
     player_hp_armour_reset();           /* (807) ctx+0xa0 = 0, ctx+0xa4 = 50 */
     hero_weapon_new_game();             /* (807) FUN_8c11256a: the magazines zeroed */
     inventory_reset();

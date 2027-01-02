@@ -165,7 +165,7 @@ void licence_test_api(int mode, int arg2, int arg3)
             if (!(e && e[0] == '1')) g.score = 0;
         }
         g.list_up = 0; g.pending = 0; g.panel = 0;
-        player_hp_heal(player_hp_max());                       /* 0x8c2e1ab0 = 100 */
+        player_hp_fill();                                      /* 0x8c2e1ab0 = 100 */
         g.active = 1;
         font2d_set_spacing("font_terminator", -3);               /* (2057) 0x8c094268 */
         font2d_set_spacing("font_message", 3);                   /* 0x8c09427e */

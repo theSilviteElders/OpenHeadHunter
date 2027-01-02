@@ -96,6 +96,16 @@ void player_hp_set(float hp)                         /* (1777) */
     g_hp = hp < 0.0f ? 0.0f : hp > g_hp_max ? g_hp_max : hp;
 }
 
+/* (2079) the plain store `0x8c2e1ab0 = max` of a licence start, a restart and
+ * the hero's setup.  Only FUN_8c1125b0 (player_hp_heal / _damage: five call
+ * sites, aquadome, API[267], the health pack, two in the hit) starts the 5 s of
+ * the HP widget; going through it here put the bar on the screen at every
+ * licence start.  HH_HP_STORE_OLD=1 = alt. */
+void player_hp_fill(void)
+{
+    if (getenv("HH_HP_STORE_OLD")) player_hp_heal(g_hp_max); else g_hp = g_hp_max;
+}
+
 float player_hp_heal(float amount)
 {
     hud_gauge_hp_changed();                     /* (1781) */

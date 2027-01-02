@@ -712,3 +712,7 @@ Die Zeilen erscheinen jetzt zusammen mit der Stimme, vorher knapp eine Sekunde z
 ## Start der Motorradprüfungen (todo (2077)) -- offen
 
 Index 41 (B-1), 33 (A-1) und 37 (AAA-1): Jack steht beim Countdown im grünen Gitter, aber nicht mehr in einem grünen Balken. In der C-1 (Index 45) gehört der Balken dazu.
+
+## Start der Lizenzprüfungen (todo (2078)/(2079)) -- offen
+
+Am deutlichsten in der C-4 (Index 48): Jack steht beim Start mitten im Gang und ist zu sehen. Ohne Alarm ist kein Lebensbalken da.

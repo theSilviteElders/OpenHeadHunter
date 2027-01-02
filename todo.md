@@ -82927,3 +82927,18 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - Strecke 1 (Tabelle, h = π) kommt in keiner der vier Prüfungen vor und ist nicht verglichen.
 - **Außerdem:** Szenen `LAB_REDFIGHT`, `LAB_REDFIGHTWIN`, `LEILA_CUT_VR_UNIT`, `LAB_CUT05/07` mit dem Video verglichen, ohne Abweichung. Jacks Schutzweste (Flagge 189,6) wird richtig gezeigt; ein Direktstart ins Labor hat sie nicht, weil die Lizenzstufe fehlt.
 - Sonde `HH_RACE_NUDGE=dx:dz`. Regression 12/27/54: err=0. Testfahrt (`HH_RACE_TEST=1`, 20 bis 26 s) durch alle Kontrollpunkte ins Ziel: A-1 8, B-1 7, AAA-1 6, C-1 4 Punkte.
+
+## (2078) Lizenzprüfungen: eigene Starttabelle des VR-Menüs (`HH_LICENCE_START_OLD`)
+
+- **Gefunden** am Spielvideo: C-2, C-4, B-2, B-4, A-2, AAA-2 und AAA-4 begannen im Port an falscher Stelle oder mit falschem Blick. In der C-4 war Jack gar nicht zu sehen.
+- **ROM:** „TAKE TEST“ (`FUN_8c11c7a0`) holt den Eingang nicht aus dem Szenenregister 0x8c14a250, sondern aus einer eigenen Tabelle bei 0x8c154bdc (16 Zeilen, gleicher Aufbau) und gibt ihn an `FUN_8c0957b4`. Neun Zeilen sind gleich, sieben weichen ab.
+- **Gebaut:** `scene_start_row()`; alle vier Stellen, die einen Levelstart auflösen, fragen sie. `API[235]` liest weiter das allgemeine Register.
+- **Gemessen:** Startbilder neben dem Video (1988, 2087, 4790, 4891, 8184, 14431, 14562 s) gleich; B-3, A-3, A-4 waren es vorher schon. C-2 auch über das VR-Menü gestartet (`HH_VRMENU_TEST=60:g,80:d,140:a,175:a`).
+
+## (2079) Lebensbalken blieb nach jedem Lizenzstart 5 s stehen (`HH_HP_STORE_OLD`)
+
+- **Gefunden** am selben Vergleich: Im Original ist der Balken beim Start nur bei Alarm zu sehen (B-3, A-3).
+- **ROM:** Die 5-s-Uhr startet nur `FUN_8c1125b0`, mit fünf Aufrufern (Aquadome, `API[267]`, Heilpaket, zweimal Treffer). Lizenzstart, Neustart und Heldenaufbau schreiben `0x8c2e1ab0` direkt.
+- **Port:** nahm dort `player_hp_heal()`. Jetzt `player_hp_fill()` an fünf Stellen.
+- **Gemessen:** C-2, C-4, B-2, B-4, A-2, A-4 ohne Balken, B-3 mit. In AAA-2/AAA-4 steht er im Video dauernd, aber schon vorher im Leila-Büro (14286 s); vermutlich ein Rest Rüstung.
+- Regression mit `HH_FUZZ=3`: 12/15/22/38/48, Disc 2 51: err=0.

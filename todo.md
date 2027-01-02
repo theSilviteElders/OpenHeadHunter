@@ -83109,3 +83109,12 @@ Fund beim Vergleich mit dem Video (Labor-Korridor 16270 s und 16320 s, Schiffsde
 - **Gemessen:** D2 59 mit `HH_CONDFLAG=96:68 HH_FIRE_EVENT=6:316`, alt/neu. Regression D1 12/28/54, D2 59/64/66 err=0.
 - **Ebenfalls mit dem Video verglichen, ohne Fund:** Kühlraum samt Türwechsel und Bodennebel (D2 64), Adam-Kampf (D2 59).
 - **Nachtrag zu (2097):** Die Merkmale 0x80, 0x82 und 0xc1, die nur die Maschine setzt, sind ohne Belang: Kein Skript nutzt `API[316]`–`[318]` oder `API[270]`, 0xc1 liest niemand.
+
+## (2101) Nachtsichtbrille: Bild war auf das 0,3-Fache abgedunkelt (`HH_NV_SUN_OLD`)
+
+- **Fund:** Codeplatte in der Labor-Kathedrale (Video 17681 s, D2 60). Lage und Form der Platte stimmen mit dem Video überein, das Bild war viel zu dunkel.
+- **Ursache:** Die Brille schaltet das ROM-Lichtmodell ab (`hh_lighting_active()` = 0). Dann sprang in `context_flush` das alte GL-Sonnenlicht ein. `HH_LIGHTMODEL=0` ohne Brille dunkelt gleich stark ab.
+- **Gemessen** (Grünwert Boden / Scheibenmitte / Tisch / Boden rechts): Video 53/78/1/42, alt 22/30/6/17, neu 74/101/22/57. Neu = Grünanteil des Bildes ohne Brille (74/101).
+- **OFFEN, nicht gebaut:** Der Port ist jetzt etwas heller als das Video. Die ROM quadriert mit Brille den Grünwert der Levelfarben: `(g * g) & 0xff00` (0x8c0c53e0..0x8c0c541c). Das passt zur Richtung der Abweichung, ist aber nicht nachgerechnet. Der Modellrenderer schreibt dagegen je Vertex 0xff00ff00 (0x8c0c439a).
+- Regression mit `HH_NIGHT_VISION=1`: D1 12/22, D2 60 err=0.
+- **Ohne Fund verglichen:** Hologramm „Onyx Chip“ in der Kathedrale (erscheint wie im Video erst nach dem Benutzen).

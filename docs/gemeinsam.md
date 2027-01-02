@@ -777,3 +777,7 @@ Labor-Korridor, Mittelraum (D2 61) und Foyer (D2 66): Die Scheiben sind klar get
 ## Gas-Anzeigetafel im Adam-Kampf (todo (2100)) -- offen
 
 `HH_CONDFLAG=96:68 ./headhunter --discs 2 --ahf-index 59`: Benutzt Angela das Pult in der Raummitte, blendet die schwarze Wand darüber aus und zeigt die Tafel mit den Ventilen A und B. Nach dem Öffnen eines Ventils ändert sich dessen Zeile.
+
+## Helligkeit der Nachtsichtbrille (todo (2101)) -- offen
+
+`HH_CONDFLAG=112:71,112:72,189:6 HH_NIGHT_VISION=1 ./headhunter --discs 2 --ahf-index 60`: Das grüne Bild soll deutlich heller sein als mit `HH_NV_SUN_OLD=1`. Es ist noch etwas heller als im Video (bekannt).

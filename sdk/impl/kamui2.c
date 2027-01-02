@@ -1235,6 +1235,7 @@ static int trans_sort_build(const RenderContext *rc)
     return n;
 }
 
+static int g_km_night;   /* (1137) */
 static void context_flush(int ctx)
 {
     RenderContext *rc = &g_ctx[ctx];
@@ -1370,7 +1371,12 @@ static void context_flush(int ctx)
      * only.  Off while the ROM model runs; HH_GL_SUN=1 = the old way. */
     static int gl_sun = -1;
     if (gl_sun < 0) { const char *e = getenv("HH_GL_SUN"); gl_sun = (e && e[0] == '1'); }
-    int use_lighting = g_lighting_enabled && (ctx != CTX_LIST) && (gl_sun || !hh_lighting_active());
+    /* (2101) the goggles switch the ROM light model off (unlit, 0x8c0c434c);
+     * the old GL sun must not step in for it, it cut the picture to 0.3 */
+    static int nv_sun = -1;
+    if (nv_sun < 0) { const char *e = getenv("HH_NV_SUN_OLD"); nv_sun = (e && e[0] == '1'); }
+    int use_lighting = g_lighting_enabled && (ctx != CTX_LIST) && (gl_sun || !hh_lighting_active())
+                       && (nv_sun || !g_km_night);
     if (use_lighting) {
         glEnable(GL_LIGHTING);
         glEnable(GL_LIGHT0);
@@ -2007,7 +2013,6 @@ static void shadow_volume_pass(void)
     g_sv_ntri = g_sv_nvol = g_sv_lost = 0;
 }
 
-static int g_km_night;
 void kmySetNightVision(int on) { g_km_night = on ? 1 : 0; }
 int  kmyNightVision(void) { return g_km_night; }
 

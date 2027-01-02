@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1645 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -395,7 +395,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_CK_SIGHT_OLD` | `src/asb_api.c:10992`, `src/asb_api.c:35944` | (1800) FUN_8c056dd8: enemy+0xe8/+0xec = 0, the cached sight line and sphere.  Kept, they "saw" the hero from the spawn point until the enemy's next 8-tick scan.  HH_CK_SIGHT_OLD=1 = old. |
 | `HH_CLASS_STACK_OLD` | `src/asb_api.c:13217` | (2022) CLASSES 1 AND 2 (Greywolf FUN_8c06ae24, Ramirez FUN_8c06d9fc): the class-0 stack without WIGGLE.  buf = the gait pose, the FIRE clips on it with +0xbc (0x8c06dc26..ddbc), and buf over the gait with +0xb0 by the… |
 | `HH_CLASS_STACK_TRACE` | `src/asb_api.c:13218` | (2022) CLASSES 1 AND 2 (Greywolf FUN_8c06ae24, Ramirez FUN_8c06d9fc): the class-0 stack without WIGGLE.  buf = the gait pose, the FIRE clips on it with +0xbc (0x8c06dc26..ddbc), and buf over the gait with +0xb0 by the… |
-| `HH_CLEAR_FOG` | `sdk/impl/kamui2.c:2832` | (1732) The background stays BLACK: the DC's background plane is written once, FUN_8c17bfc0 at device init, three vertices of colour 0xff000000 with the TSP fog bits at "no fog"; kmSetBackGround (0x8c17c25x) has no cal… |
+| `HH_CLEAR_FOG` | `sdk/impl/kamui2.c:2837` | (1732) The background stays BLACK: the DC's background plane is written once, FUN_8c17bfc0 at device init, three vertices of colour 0xff000000 with the TSP fog bits at "no fog"; kmSetBackGround (0x8c17c25x) has no cal… |
 | `HH_CLIMB_CELL_OLD` | `src/push_grid.c:221` | (1696) The crate's OWN cell, as FUN_8c048a0a reads it for the climb mask: cells[cy * w + cx] with no bounds check (only the push and pull targets are checked).  Four shipped grids name start cells outside their own w … |
 | `HH_CLIMB_HIP_OLD` | `src/crate_push.c:61` | (1698) CLIMB_OBSTACLE carries the same 110 twice: POS2's y sum, and HGT_ 99 -> 209.  On the DC the origin IS the hip, so it moves by POS2 alone and HGT_ only says where the feet are (FUN_8c0ff994).  The port's pos is … |
 | `HH_CLIPSLOT_LOG` | `src/asb_api.c:6965` | DC: pops 3 ints (id, value, mode) and dispatches on `mode` (`0`/`1`/`2`) to one of `FUN_8c099200(value,id,0)`/ `FUN_8c0991b0(value,id)`/`FUN_8c099160(value,id)`. Two of these 3 target functions (`FUN_8c099160`/`FUN_8c… |
@@ -426,8 +426,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_CROUCH_TEST` | `src/hero_crouch.c:72` | (1871) 0x8c107e78: the roll's end asks for a released stick again void hero_crouch_need_neutral(void) { s_neutral = 0; } void hero_crouch_hold(int on) { s_hold = on; } int hero_crouch_key(int held, float mag, float si… |
 | `HH_CROUCH_TICKS30` | `src/hero_crouch.c:28` | (1962) one step a game tick: 30 a second at 60 Hz, 25 at 50 Hz. HH_CROUCH_TICKS30=1 = alt. |
 | `HH_CROUCH_TURN_OLD` | `src/hero_aim_pose.c:75` | HH_CROUCH_TURN_OLD=1 = the weight, rate and phase before (1864) |
-| `HH_CULL` | `sdk/impl/kamui2.c:1337` | (657) HH_CULL=<0..3> overrides every context's mode, for the measurement of what the DC's default -- KM_CULLCW (3) in the strip context FUN_8c091ef0 builds at 0x8c2473f4, the template every renderer's header inherits … |
-| `HH_CULL_CTX_OLD` | `sdk/impl/kamui2.c:3046` | (1652) current_cull is per context: an object renderer that switches to TRANS0/PUNCHTHROUGH for a surface and resets only its base context left the last surface's cull in those lists -- inherited by every later drawer… |
+| `HH_CULL` | `sdk/impl/kamui2.c:1338` | (657) HH_CULL=<0..3> overrides every context's mode, for the measurement of what the DC's default -- KM_CULLCW (3) in the strip context FUN_8c091ef0 builds at 0x8c2473f4, the template every renderer's header inherits … |
+| `HH_CULL_CTX_OLD` | `sdk/impl/kamui2.c:3051` | (1652) current_cull is per context: an object renderer that switches to TRANS0/PUNCHTHROUGH for a surface and resets only its base context left the last surface's cull in those lists -- inherited by every later drawer… |
 | `HH_CULL_NODE_MIRROR` | `src/object.c:1588` | (1625) a mirror inside the FILE's node chain (BikeJack's Pipe and Windshield, nodes 19/20, det -1) is baked into the strip winding by the exporter: flipping for it showed the pipe's INSIDE.  Only the object's own hand… |
 | `HH_CURVE_DUMP` | `src/positional_audio.c:1172` | Rampen zuerst: die Lautstaerke dieses Bildes soll die neue sein, nicht die des vorigen. |
 | `HH_CUTSCENE_BEAT_OFF` | `src/acm_play.c:852`, `src/acm_play.c:852` | (860) Der Cutscene-Takt, 0x8c04b940..0x8c04b964: je Bild FUN_8c0dc278(slot, 0x14, P, *P) an -2 (DAT_8c151de8) und -1 (DAT_8c151dec), P = der Szenensatz, *P = sein Bildzaehler, den FUN_8c04b1bc auf 0 setzt. Die Skripte… |
@@ -435,7 +435,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_CUT_TRACE` | `src/hero_input.c:131`, `src/hero_input.c:146` |  |
 | `HH_CW_DIGITS` | `src/asb_vm.c:2612` |  |
 | `HH_CW_TEST` | `src/asb_vm.c:2604` |  |
-| `HH_DALW_NO_TRANS2` | `sdk/impl/kamui2.c:2125` | (1318) an "always on top" object goes into the last 3D list, TRANS2 (unused otherwise), so nothing translucent recorded later in TRANS0 draws over it -- the PVR sorts its translucent list, the port does not static int… |
+| `HH_DALW_NO_TRANS2` | `sdk/impl/kamui2.c:2130` | (1318) an "always on top" object goes into the last 3D list, TRANS2 (unused otherwise), so nothing translucent recorded later in TRANS0 draws over it -- the PVR sorts its translucent list, the port does not static int… |
 | `HH_DEATH_HIT_CLIP` | `src/player_death.c:52` | (1862) the clip of a death by a hit is EXPLOSION_FRONT / _BACK on the DC, and the screen goes black after 22 ticks (the user's choice, 2026-12-23: as in the original).  HH_DEATH_HIT_CLIP=0 = always DIE, he falls forward. |
 | `HH_DECALS` | `src/decal.c:56` | (1100) the object pool: corners in the object's own frame, +0x40 the object -- the hole moves with it (a door, a can) typedef struct { int   active;              /* +0x44 int   slot;                /* +0x40, as an obj… |
 | `HH_DECAL_FILTER_OLD` | `src/decal.c:270` | 0x8c0546bc..0x8c0546ee: the local point against EVERY active object hole, whose object it is not asked -- kept for (int i = 0; i < DECAL_OBJ_POOL; i++) { if (!s_opool[i].active) continue; float dx = lp[0] - s_opool[i]… |
@@ -614,7 +614,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_FIRE_TEST` | `src/game_main.c:2718`, `src/game_main.c:3189`, `src/player_fire.c:268` | (1411) Pad A schiesst wie auf der DC (Taste 2, (711)); frei geworden, seit Pad A mit Held nicht mehr das Level neu laedt. int fire_now = g_input.keys[SDL_SCANCODE_E] \|\| (g_input.gp_buttons & GP_BTN(SDL_CONTROLLER_BU… |
 | `HH_FIRE_TRACE` | `src/player_fire.c:197`, `src/player_fire.c:252`, `src/player_fire.c:359` … | (724) the DC's aim assist (weapon_table.c): a target whose lateral offset from the aim line stays inside the distance ramp wins over one that is merely inside the cone.  Used to PREFER, never to reject -- what FUN_8c1… |
 | `HH_FIRE_WAIT_OLD` | `src/asb_api.c:9839`, `src/game_main.c:4830` | (1882) |
-| `HH_FIXED_DT` | `sdk/impl/kamui2.c:2504`, `src/positional_audio.c:72`, `src/ui_text.c:355` | `HH_FIXED_DT=<bilder je sekunde>` -- die Bildzeit NICHT von der Uhr nehmen, sondern fest. Warum das noetig war (todo.md 556): ein Bildvergleich zur Pruefung einer Renderaenderung war in diesem Projekt gar nicht moegli… |
+| `HH_FIXED_DT` | `sdk/impl/kamui2.c:2509`, `src/positional_audio.c:72`, `src/ui_text.c:355` | `HH_FIXED_DT=<bilder je sekunde>` -- die Bildzeit NICHT von der Uhr nehmen, sondern fest. Warum das noetig war (todo.md 556): ein Bildvergleich zur Pruefung einer Renderaenderung war in diesem Projekt gar nicht moegli… |
 | `HH_FLINCH_TEST` | `src/hero_hit.c:445` | (1022) kinds 0/1: 0x8c10eaf8..0x8c10ec1e -- kind 0 record 0, kind 1 FUN_8c0b6cc4(0, 2); more than 90 degrees from the facing ("behind", ctx+0x2d8) the record's own +0x1c = 3, HitBack if (light_enabled() && (kind == 0 … |
 | `HH_FLINCH_TRACE` | `src/hero_aim_pose.c:732` |  |
 | `HH_FLOAT_AUDIT` | `src/game_main.c:4162` | (1628) Verkehr VOR der Knotenrechnung: traffic_tick lief in asb_manager_execute_all, also NACH objman_update_all -- gezeichnet wurde jedes Verkehrsauto an seiner Lage des VORIGEN Bildes (26..45 Einheiten hinter pos), … |
@@ -637,9 +637,9 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_FOCUS_TEST` | `src/asb_vm.c:1418` |  |
 | `HH_FOCUS_TRACE` | `src/asb_api.c:13016`, `src/asb_api.c:23503` | (1566) also Greywolf_KillHero's strafe (FUN_8c0fe930 hands the mixer a facing != path direction); HH_GW_STRAFE_GAIT=0 = alt static int sg = -1; if (sg < 0) { const char *v = getenv("HH_GW_STRAFE_GAIT"); sg = !(v && v[… |
 | `HH_FOG_PIXEL` | `sdk/impl/kamui2.c:1015` | (1958) THE FOG TABLE PER PIXEL.  The PVR2 looks the table up with each pixel's 1/w; (919) did it per vertex, and a wall that runs from beside the camera to far away carried its far end's fog right up to the lens (S22_… |
-| `HH_FOG_TABLE` | `sdk/impl/kamui2.c:1270` | (649) LINEAR between the level's near and far distance (API[166]: 1000..6000 in S22_GS), not EXP2 on the script's density.  The PVR2 fog table FUN_8c071618 builds is 128 floats over a depth index, shaped by (near, den… |
-| `HH_FOG_TRACE` | `sdk/impl/kamui2.c:2952` | Augenpunkt = -R^T * t |
-| `HH_FOG_VOL_SQ` | `sdk/impl/kamui2.c:2936` | FUN_8c071a18 je Bild: Grundkurve neu (FUN_8c071618), dann je Volumen FUN_8c071700, gehoben (0x8c071700..0x8c0719ee): p = Kamera (G_8c148848+0x9c), Blick (sin, cos) des Kamerawinkels +0x94 acc = 0; t_alt = 0 fuer i = 0… |
+| `HH_FOG_TABLE` | `sdk/impl/kamui2.c:1271` | (649) LINEAR between the level's near and far distance (API[166]: 1000..6000 in S22_GS), not EXP2 on the script's density.  The PVR2 fog table FUN_8c071618 builds is 128 floats over a depth index, shaped by (near, den… |
+| `HH_FOG_TRACE` | `sdk/impl/kamui2.c:2957` | Augenpunkt = -R^T * t |
+| `HH_FOG_VOL_SQ` | `sdk/impl/kamui2.c:2941` | FUN_8c071a18 je Bild: Grundkurve neu (FUN_8c071618), dann je Volumen FUN_8c071700, gehoben (0x8c071700..0x8c0719ee): p = Kamera (G_8c148848+0x9c), Blick (sin, cos) des Kamerawinkels +0x94 acc = 0; t_alt = 0 fuer i = 0… |
 | `HH_FOLLOW_EARLY` | `src/follow_job.c:52` | `FUN_8c0a12dc`: den Rest nachruecken, Zaehler minus eins. |
 | `HH_FOLLOW_TEST` | `src/follow_job.c:87` | ------------------------------------------------------------------ |
 | `HH_FOLLOW_TRACE` | `src/follow_job.c:69` |  |
@@ -655,7 +655,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_FOOTSTEP_TRACE` | `src/asb_api.c:27656`, `src/footsteps.c:480` | DC: pops (tier, material) and forwards to FUN_8c076fc4, a trivial one-line indexed-array setter (`table[index] = value`) writing the 13-slot block at 0x8c240168 (memset to 0 by FUN_8c074160/API[374], i.e. cleared per … |
 | `HH_FORCE_HEAVY` | `src/hero_hit.c:272` | (2075) FUN_8c10e8b6 takes the HP, rumbles and cries at once, but the body's part is only written into ctx (state 12 at +0x198, the clip at +0x194, the light sequence at +0x2d4); the hero tick FUN_8c103168 plays it, an… |
 | `HH_FORCE_IN_PLAY` | `src/asb_api.c:19452` | HH_FORCE_IN_PLAY=<enemy>: PROBE, not ROM -- that enemy is never taken out of play (to measure goals of scripted-in bosses, 1565) |
-| `HH_FPS` | `sdk/impl/kamui2.c:2626` | `HH_FPS=<sekunden>` -- alle N Sekunden Bildrate und Bildzeit melden. Es gab bisher KEINE Messung dafuer; "es ruckelt" liess sich deshalb nicht von "es ist gedeckelt" unterscheiden. Die Zahlen kommen VOR dem Bildratend… |
+| `HH_FPS` | `sdk/impl/kamui2.c:2631` | `HH_FPS=<sekunden>` -- alle N Sekunden Bildrate und Bildzeit melden. Es gab bisher KEINE Messung dafuer; "es ruckelt" liess sich deshalb nicht von "es ist gedeckelt" unterscheiden. Die Zahlen kommen VOR dem Bildratend… |
 | `HH_FREE_AMMO` | `src/hero_weapon.c:181` | HH_FREE_AMMO=1 sets the ROM's own debug gate DAT_8c14addc (probe for cadence measurements: no reserve needed) |
 | `HH_FREE_FIRE_OLD` | `src/player_fire.c:147` | (1834) The ROM needs NO target to shoot: 0x8c1059c0..0x8c105c5c parks the press on the aim factor alone, 0x8c10f5a0..0x8c10f5c4 is the branch "no ctx+0x290 but a parked shot" (the gun comes up level), 0x8c10f784 fires… |
 | `HH_FROZEN_BLEND_OLD` | `src/object.c:362` | Advance animation by dt seconds and apply keyframes to bone hierarchy. Returns 1 if animation is still playing, 0 if finished/not playing. int obj_update_anim(GameObject *obj, float dt) { if (!obj->anim_playing \|\| !… |
@@ -689,7 +689,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_GLOW_SIZE` | `src/glow_draw.c:145` | "<radius>:<uv>" |
 | `HH_GLOW_TEST` | `src/glow_pool.c:280` |  |
 | `HH_GLOW_TRACE` | `src/glow_draw.c:131` |  |
-| `HH_GL_SUN` | `sdk/impl/kamui2.c:1372` | (1155) The fixed GL sun (asw_loader.c switches it on for every level with a SUN light, from before the ROM lighting model) used to light the objects a SECOND time on top of hh_light_vertex: back faces kept 30 % ambien… |
+| `HH_GL_SUN` | `sdk/impl/kamui2.c:1373` | (1155) The fixed GL sun (asw_loader.c switches it on for every level with a SUN light, from before the ROM lighting model) used to light the objects a SECOND time on top of hh_light_vertex: back faces kept 30 % ambien… |
 | `HH_GOAL2` | `src/asb_api.c:16227` | (928) Ziel 2 = FUN_8c0641cc, der ANGRIFFSPLANER (kein FindHero): er waehlt per enemy+0x4c84 zwischen "Action Point" (FUN_8c0638fc) und "Normal Attack" (FUN_8c064344, +0x4b7c = 120). Normal Attack stapelt (LIFO, zuerst… |
 | `HH_GOAL_ALERT_OLD` | `src/enemy_directive.c:81` | (2089) Read branch by branch (jump table 0x8c05bb4c, each up to its bra 0x8c05c208): 8 Get Up, 20 Wander and the six Greywolf goals 22..27 copy their name and write NO level -- what stood before stays.  The table abov… |
 | `HH_GOAL_FIRE_OLD` | `src/asb_api.c:17862` | (1509) Only goals whose ROM handler pushes Fire (FUN_8c0e0820) shoot here: 2 (via FIRE_FOREVER), 0xb Close_Combat, 0xd Shot_Fight_Object.  FindHero 1, Shot_Response 0xc, Alerted 0x13, Wander 0x14, GetToLastSeen 0x15 p… |
@@ -884,7 +884,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_JACK_STRAFE_PACE` | `src/game_main.c:3460` | (1134) the strafe clips' own pace: POS2 slot 0 is the velocity per frame in the body's axes -- WALK (0, -4) = 120 u/s, the port's walk; STRAFE_RIGHT (-5, 0) and the diagonals \|(3.6, 3.5)\|, \|(3.8, 3.3)\| = 5.0 = 150… |
 | `HH_KEYS` | `sdk/impl/kamui2.c:190` | HH_KEYS="<frame>:<key>[:<frames>],..." -- headless key presses by SDL scancode name ("V", "Return", "W"), held for <frames> (default 1) from the given poll; the test aid for anything a key does |
 | `HH_KILL_ENEMY` | `src/asb_api.c:35979` | (1692) HH_KILL_ENEMY="<tick>:<idx>[,...]": toetet Gegner auf dem echten Weg |
-| `HH_KMPHASE` | `sdk/impl/kamui2.c:2461` | `HH_KMPHASE=<sekunden>` -- die Unterphasen von `kmRender()` melden. `HH_PHASE` (src/scene_manager.c) hat gezeigt, dass zwei Drittel des Bildes WEDER im Aktualisieren NOCH im Zeichnen der Szene liegen; hier steht der R… |
+| `HH_KMPHASE` | `sdk/impl/kamui2.c:2466` | `HH_KMPHASE=<sekunden>` -- die Unterphasen von `kmRender()` melden. `HH_PHASE` (src/scene_manager.c) hat gezeigt, dass zwei Drittel des Bildes WEDER im Aktualisieren NOCH im Zeichnen der Szene liegen; hier steht der R… |
 | `HH_LASER` | `src/laser_sight.c:102`, `src/laser_sight.c:102` | Kontrollarm |
 | `HH_LASERGATE` | `src/laser_gate.c:35`, `src/laser_gate.c:60` | (1748) see laser_gate.h #include "hero_crouch.h" #include "laser_gate.h" #include <math.h> #include <stdio.h> #include <stdlib.h> #include <string.h> #include "asb_vm.h" #include "hero_gear.h" #include "object.h" #inc… |
 | `HH_LASERGATE_TRACE` | `src/laser_gate.c:29` | (1748) see laser_gate.h #include "hero_crouch.h" #include "laser_gate.h" #include <math.h> #include <stdio.h> #include <stdlib.h> #include <string.h> #include "asb_vm.h" #include "hero_gear.h" #include "object.h" #inc… |
@@ -1014,18 +1014,19 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_NAV_NET_OLD` | `src/asb_api.c:14381`, `src/asb_api.c:15904`, `src/asb_api.c:15958` | (2018) FUN_8c0635e0 with +0x4bac set (0x8c063690..0x8c063712), last in first out: Change_path 1, Get_To point 0 (tolerance 50), Change_path 0, then 90 ticks there.  PORT: the Go_To in between takes its target from the… |
 | `HH_NAV_STRAIGHT` | `src/asb_api.c:15996` | (932) ROM-Ausfuehrer von Get_To/Get_Within (FUN_8c0dd57c/7f0): fertig ueber FUN_8c01de98 = tol^2 > XZ-Abstand^2 zum Ziel; gelaufen wird ausschliesslich zum Knotenpunkt (+0x4b80, FUN_8c01dae6). Liefert A* den eigenen K… |
 | `HH_NEAR_CLIP` | `src/game_main.c:1707`, `src/game_main.c:4128` | (1517) The DC clips each strip at the 1/w plane 1.0 (FUN_8c010744, fcmp/gt fr0,fr8).  The port used 0.1: with far planes up to 8.5e6 (S14_FA) that cost a factor 10 of 24-bit depth precision and showed as z-fighting on… |
-| `HH_NFOG` | `sdk/impl/kamui2.c:1403` | Der Zustand des laufenden Buendels. -2 heisst "noch keiner". int b_vram = -2, b_tex = -2, b_filt = -2, b_blend = -2, b_cull = -2; uint32_t b_off = 0xffffffffu;   /* (1155) int b_nomv = -2; int b_nofog = -2;   /* (1220… |
-| `HH_NFOG_TRACE` | `sdk/impl/kamui2.c:1446` | Zustandswechsel? Dann erst das Buendel loswerden -- danach darf GL umgestellt werden, vorher nicht. int st_changed = ((int)rs->vram_addr != b_vram) \|\| (rs->tex_enabled != b_tex) \|\| (rs->filter_bilinear != b_filt) … |
+| `HH_NFOG` | `sdk/impl/kamui2.c:1409` | Der Zustand des laufenden Buendels. -2 heisst "noch keiner". int b_vram = -2, b_tex = -2, b_filt = -2, b_blend = -2, b_cull = -2; uint32_t b_off = 0xffffffffu;   /* (1155) int b_nomv = -2; int b_nofog = -2;   /* (1220… |
+| `HH_NFOG_TRACE` | `sdk/impl/kamui2.c:1452` | Zustandswechsel? Dann erst das Buendel loswerden -- danach darf GL umgestellt werden, vorher nicht. int st_changed = ((int)rs->vram_addr != b_vram) \|\| (rs->tex_enabled != b_tex) \|\| (rs->filter_bilinear != b_filt) … |
 | `HH_NGPLUS` | `src/save_game.c:200` | FUN_8c0dcb04's reload path: the state back, then the scene with the saved place as its entry transform. |
 | `HH_NGPLUS_HP_OLD` | `src/asb_api.c:10333` | (1243) Tag 2 (Lebenspunkte) += 15 N -- 0x8c06c0f8 `(float)(N*0xf)`, im Pruefstand bei N = 1/3/5 ueber alle 100 Profile bestaetigt. HH_NGPLUS_HP_OLD=1 = ohne. |
 | `HH_NIGHT_VISION` | `src/hero_gear.c:61` | hero_gear.c -- see hero_gear.h. #include "hero_gear.h" #include "dc_rng.h" #include "object.h" #include "kamui2.h" #include "quick_select.h" #include <stdlib.h> #include "aob_loader.h" #include "asb_level.h" #include … |
 | `HH_NOTICE_TRACE` | `src/asb_api.c:14637` |  |
 | `HH_NO_CHASE` | `src/game_main.c:1510` |  |
 | `HH_NO_CULL` | `sdk/impl/camera.c:395` | `HH_NO_CULL=1` schaltet die Sichtbarkeitspruefung ab. Zwei Zwecke: der Bildvergleich braucht ein Referenzbild OHNE Kullung, und wer je ein fehlendes Objekt sieht, kann in einem Lauf pruefen, ob es an dieser Pruefung l… |
-| `HH_NO_MIRROR` | `sdk/impl/kamui2.c:2148` | (661) The world is LEFT-HANDED and this port's camera is GL's right-handed look-at, so every 3D frame came out as the mirror image of the Dreamcast's: signs painted on walls read backwards from their front ("NO PARKIN… |
+| `HH_NO_MIRROR` | `sdk/impl/kamui2.c:2153` | (661) The world is LEFT-HANDED and this port's camera is GL's right-handed look-at, so every 3D frame came out as the mirror image of the Dreamcast's: signs painted on walls read backwards from their front ("NO PARKIN… |
 | `HH_NO_NOISE` | `src/asb_api.c:20085` | (947) Pruefschalter |
 | `HH_NUMFLAG` | `src/game_main.c:4404` | (891) HH_NUMFLAG="<id>:<wert>[,...]" -- setzt nummerierte Flaggen (API[274]/[275]-Raum) einmal nach 30 Bildern, z. B. 12 = Fortschritts- stufe fuer das Starttor (race_gate.h). Nach 20 Bildern, also VOR HH_FIRE_EVENT (… |
 | `HH_NUMFLAG_AT` | `src/game_main.c:4407` | (1444) HH_NUMFLAG_AT=<bild>: frueher setzen, z. B. 0 -- API[459] liest den Bombenzeitgeber (Werte 4/5) schon im Levelstart |
+| `HH_NV_SUN_OLD` | `sdk/impl/kamui2.c:1377` | (2101) the goggles switch the ROM light model off (unlit, 0x8c0c434c); the old GL sun must not step in for it, it cut the picture to 0.3 |
 | `HH_OBJECTIVES_TEST` | `src/objectives.c:414` |  |
 | `HH_OBJNAME_TEST` | `src/obj_by_name.c:140` | Je Bild, nicht einmal beim Levelstart. Die Objekte, um die es geht, entstehen aus der `.AGD`, und die laeuft nicht zwangslaeufig schon im ersten Bild -- eine Zaehlung in `level_scene_init()` haette denselben Fehler ge… |
 | `HH_OBJ_ARGB_OLD` | `src/object.c:1640` | (1153) The colour from the strip CORNER via SIND's third index, as aob_loader.c's two draw sites do (FUN_8c010744). vert_argb[] is only the fallback for geometry without a SIND ARGB stream: loadgame_frame's 3-entry AR… |
@@ -1341,10 +1342,10 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_SEQ_TRACE` | `src/seq_puzzle.c:432` |  |
 | `HH_SHADOW_KEEP_OLD` | `src/shadow_volume.c:435` | `FUN_8c03f60c`, je Bild aus der Hauptschleife `FUN_8c04d830`: in Modus 5 bekommt der Held (`_DAT_8c2e1a38`), in Modus 6 das Motorrad (`_DAT_8c2e1570`) die 12 Byte ab `obj+0xfc` als Wurfrichtung -- die Richtung seines … |
 | `HH_SHADOW_LOW_TRACE` | `src/shadow_volume.c:533` |  |
-| `HH_SHADOW_OFF` | `sdk/impl/kamui2.c:1931`, `src/shadow_volume.c:350` |  |
+| `HH_SHADOW_OFF` | `sdk/impl/kamui2.c:1937`, `src/shadow_volume.c:350` |  |
 | `HH_SHADOW_RIDER_OLD` | `src/shadow_volume.c:265` | Die Seiten: Anfangskante (0,1), gerade Kette, ungerade Kette, Endkante (n-2, n-1) -- der Rand eines Dreiecksstreifens. sv_quad(nearp[0], nearp[1], farp[0], farp[1]); for (k = 0; k + 2 < n; k += 2) sv_quad(nearp[k], ne… |
 | `HH_SHADOW_TEST` | `src/asb_vm.c:2242`, `src/shadow_volume.c:597` |  |
-| `HH_SHADOW_TRACE` | `sdk/impl/kamui2.c:1943` | Tiefe zurueck glDepthMask(GL_TRUE); bindfb(GL_READ_FRAMEBUFFER, fbo); bindfb(GL_DRAW_FRAMEBUFFER, RZ_FB); blit(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST); bindfb(GL_FRAMEBUFFER, RZ_FB); if (!g_tsh_gray_t… |
+| `HH_SHADOW_TRACE` | `sdk/impl/kamui2.c:1949` | Tiefe zurueck glDepthMask(GL_TRUE); bindfb(GL_READ_FRAMEBUFFER, fbo); bindfb(GL_DRAW_FRAMEBUFFER, RZ_FB); blit(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST); bindfb(GL_FRAMEBUFFER, RZ_FB); if (!g_tsh_gray_t… |
 | `HH_SHELL_SOUND` | `src/hero_weapon.c:347` | (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail G_8c152114, c… |
 | `HH_SHELL_TRACE` | `src/hero_weapon.c:371` | (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail G_8c152114, c… |
 | `HH_SHIP_FILL_OLD` | `src/ship_puzzle.c:196` | (2094) The columns go straight to the strip function *0x8c1899f4 with the raw depth 1.15, where larger is nearer; the models' depths come out as 1 / z (1.1 -> 0.91).  So the fill lies OVER the frame and its tick marks… |
@@ -1352,11 +1353,11 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_SHIP_PUZZLE_AUTO` | `src/ship_puzzle.c:76` | win = solves it; lose = picks 0 only, then CANCEL |
 | `HH_SHOOT_N` | `src/asb_api.c:20786` | (776) HH_SHOOT_TEST=<tick>[:<name part>] -- ten hits, ten ticks apart, on the first object with linked scripts (or the first whose name contains <name part>), damage 10, the hero as shooter, through the object-hit not… |
 | `HH_SHOOT_TEST` | `src/asb_api.c:20780` | (776) HH_SHOOT_TEST=<tick>[:<name part>] -- ten hits, ten ticks apart, on the first object with linked scripts (or the first whose name contains <name part>), damage 10, the hero as shooter, through the object-hit not… |
-| `HH_SHOT` | `sdk/impl/kamui2.c:2675` | `HH_SHOT="<bild>:<pfad>"` -- ein Bild aufnehmen, gleich welche Szene laeuft. Der Haken sass frueher in `asb_vm.c`s Bildtakt und feuerte damit NUR in der Levelszene; `--scene 0` erzeugte gar kein Bild, und genau deshal… |
+| `HH_SHOT` | `sdk/impl/kamui2.c:2680` | `HH_SHOT="<bild>:<pfad>"` -- ein Bild aufnehmen, gleich welche Szene laeuft. Der Haken sass frueher in `asb_vm.c`s Bildtakt und feuerte damit NUR in der Levelszene; `--scene 0` erzeugte gar kein Bild, und genau deshal… |
 | `HH_SHOT_AT` | `src/game_main.c:3028` | P — save screenshot (also SIGUSR1) if (g_filter_toggle_flag) { g_filter_toggle_flag = 0; kmySetFilterOverride((kmyGetFilterOverride() + 1) % 3); } {   /* (1393) HH_SHOT_AT="<frame>:<path>": one screenshot at that frame |
 | `HH_SHOT_BIT_OLD` | `src/asb_api.c:15692` | FUN_8c05a510 cases '5'/'6' (FUN_8c0e247c / FUN_8c0e2408 queue them): the enemy's TYPE word *(enemy+0x1c)+4 -> +0x50 &= ~0x1000 (0x35) or \|= 0x1000 (0x36), done at once.  +0x50 is the OR of the model's COLS masks (954… |
 | `HH_SHOT_BIT_TRACE` | `src/asb_api.c:15696` | FUN_8c05a510 cases '5'/'6' (FUN_8c0e247c / FUN_8c0e2408 queue them): the enemy's TYPE word *(enemy+0x1c)+4 -> +0x50 &= ~0x1000 (0x35) or \|= 0x1000 (0x36), done at once.  +0x50 is the OR of the model's COLS masks (954… |
-| `HH_SHOT_COUNT` | `sdk/impl/kamui2.c:2690` | HH_SHOT_COUNT=<n>: n aufeinanderfolgende Bilder, der Pfad bekommt dann .<k> angehaengt -- fuer Flimmern zwischen zwei Bildern, das ein Einzelbild nie zeigt. |
+| `HH_SHOT_COUNT` | `sdk/impl/kamui2.c:2695` | HH_SHOT_COUNT=<n>: n aufeinanderfolgende Bilder, der Pfad bekommt dann .<k> angehaengt -- fuer Flimmern zwischen zwei Bildern, das ein Einzelbild nie zeigt. |
 | `HH_SHOT_GROUND_OLD` | `src/asb_api.c:3148` | (2080) MODE 3 of FUN_8c0470da / FUN_8c046e96: besides the tree also the level's ground list (FUN_8c07a23c), the nearer of the two; its surface word is (surface & 15) \| 0xffc0 (0x8c07a412), so the ground stops every s… |
 | `HH_SHOT_GROUND_TRACE` | `src/asb_api.c:3148` | (2080) MODE 3 of FUN_8c0470da / FUN_8c046e96: besides the tree also the level's ground list (FUN_8c07a23c), the nearer of the two; its surface word is (surface & 15) \| 0xffc0 (0x8c07a412), so the ground stops every s… |
 | `HH_SHOT_OLD` | `src/player_fire.c:134` | (1711) THE SHOT, FUN_8c1000c8 0x8c100126..0x8c1004aa. S = translation, F = row 1 of the muzzle matrix ctx+0x1c8 lock and X not held: T = the target's matrix + rec+0x14, D = T - S; acos(D . F) < 15 degrees (0x8c100278)… |
@@ -1377,7 +1378,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_SKILLPOINT_TICK` | `src/skillpoint_hud.c:403` | HH_SKILLPOINT_TEST=<score>: seed the counter with a real score so the panel has something to roll to, and print what each wheel actually resolves to for the first 40 frames. A value of 1 only prints. |
 | `HH_SKILLPOINT_TRACE` | `src/skillpoint_hud.c:459` | HH_SKILLPOINT_TICK: feed the counter every frame through the ordinary award path, the same call FUN_8c0f2ff4 makes on the DC. It drives the real ramp -- it does not fake the animation. if (g_selftest_tick > 0.0f)     … |
 | `HH_SKINCULL` | `src/object.c:1508` | (708) NOT culled: this path's strips come out wound the other way round from aob_loader.c's (S05_LAB's floors and ceilings vanish under mode 2, Jack's face under mode 1) -- a handedness question in the LINK matrices t… |
-| `HH_SKIP_CTX` | `sdk/impl/kamui2.c:2099` | the mask keeps whatever red/blue lies underneath -- the clear colour (a red 154 in S37_39_MALL_SHOP) and the 2D list: zero them once, so only green remains, as on the DC GLfloat cc[4]; glGetFloatv(GL_COLOR_CLEAR_VALUE… |
+| `HH_SKIP_CTX` | `sdk/impl/kamui2.c:2104` | the mask keeps whatever red/blue lies underneath -- the clear colour (a red 154 in S37_39_MALL_SHOP) and the 2D list: zero them once, so only green remains, as on the DC GLfloat cc[4]; glGetFloatv(GL_COLOR_CLEAR_VALUE… |
 | `HH_SLEEP_MODE_OFF` | `src/asb_api.c:29045`, `src/asb_api.c:29045` | (853) Wer gerade in API[426] steht, und unter welchem Griff des Modusstapels (game_mode.h) der Modus 0x11 fuer ihn liegt. |
 | `HH_SLEEP_RUN_ON` | `src/asb_vm.c:624`, `src/asb_vm.c:624` | (853) HH_SLEEP_RUN_ON=1: the (705) behaviour, a fired handler runs over API[426]. Off by default. |
 | `HH_SLIDE_GAP` | `src/act_sweep.c:57` | 0x8c0446a6..0x8c0446e4: s = -(N.to) + N.out + (-0.1) (literal 0x8c044750 = 0xbdcccccd), P = to + N*s -- the slide plane lies 0.1 off the contact, on the hero's side.  (1273) had s without the -0.1; HH_SLIDE_GAP=0 = alt. |
@@ -1445,7 +1446,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_STEP_RNG_OLD` | `src/footsteps.c:116`, `src/footsteps.c:459` | (1582) FUN_8c0d6228 wuerfelt die Variante GENAU EINMAL mit dem DC-LCG, FUN_8c0b6cc4(0, Anzahl - 1) @0x8c0d62d8, und hat keine Wiederholungssperre (roh gelesen bis rts 0x8c0d645e; die Schleife bis 32 davor sucht einen … |
 | `HH_STICK` | `sdk/impl/kamui2.c:216` | HH_STICK="<frame>:<frames>:<x>:<y>[:<right trigger>],..." -- the left stick (and the right trigger) held from the given poll for that many polls; y = up is positive here, the SDL sign is applied.  (716): the test aid … |
 | `HH_STRAFE_MIX` | `src/hero_gait.c:171` |  |
-| `HH_STRIPCULL` | `sdk/impl/kamui2.c:3034` | HH_STRIPCULL=<n> substitutes the object renderers' mode (a measurement aid) |
+| `HH_STRIPCULL` | `sdk/impl/kamui2.c:3039` | HH_STRIPCULL=<n> substitutes the object renderers' mode (a measurement aid) |
 | `HH_STUCK_SCAN` | `src/hero_body.c:406` | (2051) HH_STUCK_SCAN="x0:x1:z0:z1:y:step": once -- random walks with the sweep itself; reports where none of 16 directions gets the sphere 10 units away. |
 | `HH_STUMBLE_DIR` | `src/asb_api.c:15108` | (1013) FUN_8c0defc0, der Stolper-Ausfuehrer, fuer Fall 0x28 und Ziel 14 (FUN_8c0656d4 schiebt Stumble(-1)): nach Jacks Stoss (+0x4c6c) Clip 37; sonst \|+0x4bc4 - Blick\| > 90 Grad (Treffer von vorn) -> Blick = Schuss … |
 | `HH_STUMBLE_FIRE_OLD` | `src/player_fire.c:344` | (1823) 0x8c105c3a parks it in hero state 0 only: while he stumbles the gun hangs down, and the port shot into the floor. HH_STUMBLE_FIRE_OLD=1 = alt. |
@@ -1463,7 +1464,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_SUN_ONE_OLD` | `src/lighting.c:344` | (1663) EINE Sonne je Objekt.  FUN_8c0c7216 nimmt als Licht 0 immer den eigenen Satz obj+0xf8 -- eine Kopie des gebundenen Satzes *(obj+0x1b0), ohne Bindung Satz 0 der benannten Lichter (FUN_8c09934a, (1654) Nachtrag) … |
 | `HH_SURF_MODE_TRACE` | `src/object.c:1531` | ADDI forces the translucent path even for an opaque texture -- FUN_8c0c3fa4's `tst #16,r0 ; bf` at 0x8c0c4532; see the full three-term condition in aob_loader.c's aob_render_with_matrix(). if ((model->surf_additive[si… |
 | `HH_SV_BOX_PROBE` | `src/shadow_volume.c:357`, `src/shadow_volume.c:380` | Kamera-y in Weltkoordinaten: die zweite Zeile der Sichtmatrix. up[0] = view[1]; up[1] = view[5]; up[2] = view[9]; n = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]); if (n == 0.0f \|\| t->shadow_tint <= 0) retur… |
-| `HH_SV_SHOW` | `sdk/impl/kamui2.c:1975`, `sdk/impl/kamui2.c:1975`, `sdk/impl/kamui2.c:1976` | HH_SV_SHOW=1: die Volumen rot; =2: Empfaenger (0x80) gruen; =3: im Schatten (0x02) gruen; =4: beides (das, was abgedunkelt wird). |
+| `HH_SV_SHOW` | `sdk/impl/kamui2.c:1981`, `sdk/impl/kamui2.c:1981`, `sdk/impl/kamui2.c:1982` | HH_SV_SHOW=1: die Volumen rot; =2: Empfaenger (0x80) gruen; =3: im Schatten (0x02) gruen; =4: beides (das, was abgedunkelt wird). |
 | `HH_SWING_TARGET_OLD` | `src/camera_script.c:1473` | (2017) 0x8c03498c..0x8c0349a0: under a swing the target camera steps with the rates 100000 / 1.0, so it stands ON its goal and looks from there. With its usual rates, and the swing's own eye written over it below, the… |
 | `HH_TARGET_DUMP` | `src/asb_api.c:35303` | Per-frame ambience-zone event dispatcher -- the other half of FUN_8c04ec14 (see asb_room_check_triggers just below for its room-trigger half). Ground-truthed by reading FUN_8c04ec14 in full: iVar1 = FUN_8c0457d8(DAT_8… |
 | `HH_TARGET_LATCH_OLD` | `src/asb_api.c:15365`, `src/asb_api.c:15727`, `src/asb_api.c:17428` … | (1529) FUN_8c0ddda4's tail: while the level/aim pose are not yet 1.0 it raises ai+0x324 and the latch ai+0x320 (the Fire subgoal itself makes the enemy acquire).  HH_FIRE_LATCH_OLD=1 = alt. |
@@ -1554,8 +1555,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_TRAFFIC_TRAIL` | `src/traffic.c:2036` | (1214) FUN_8c03ae0a 0x8c03b994..0x8c03bcbe, after BOTH the road and the junction branch: the rear point +0x24 is dragged to a fixed distance L behind the car (rear = pos + norm(rear - pos) * L, FUN_8c0a792c / FUN_8c01… |
 | `HH_TRAFFIC_TYPE_TRACE` | `src/traffic.c:701` | (1595) Diagnose: gewuerfelter Typ |
 | `HH_TRAFFIC_WATCH` | `src/traffic.c:1744` | (1610) Reisetempo +0x3c je Strasse/Kategorie (vorher lebenslang das Starttempo).  Kreuzungseintritt: Kategorietempo Strasse+0x4c+4*Kat = FUN_8c0c9164(alt, neu) (Nachbearbeitung FUN_8c0c9316 0x8c0c9368..0x8c0c93d8): u … |
-| `HH_TRANS_SHADOW` | `sdk/impl/kamui2.c:1799` |  |
-| `HH_TRANS_SHADOW_TRACE` | `sdk/impl/kamui2.c:1923` |  |
+| `HH_TRANS_SHADOW` | `sdk/impl/kamui2.c:1805` |  |
+| `HH_TRANS_SHADOW_TRACE` | `sdk/impl/kamui2.c:1929` |  |
 | `HH_TRANS_SORT` | `sdk/impl/kamui2.c:1179` | (1454) Durchscheinendes der Welt je Dreieck von hinten nach vorn. ROM: FUN_8c04e7de setzt fuer Durchgang 0 (die Welt) dwRegionArrayFlag = 0xa0, KM_PASSINFO_AUTOSORT -- der PVR2 sortiert die durchscheinende Liste je PI… |
 | `HH_TRANS_SORT_TRACE` | `sdk/impl/kamui2.c:1230` |  |
 | `HH_TURN_OVER_BODY_OLD` | `src/hero_aim_pose.c:658` | (2028) the clip of a full-body action is pushed AFTER the turning step, with ctx+0x188 (0x8c10d95c..0x8c10d978), and states 4/5 (push, silent attack) play nothing but their clip (0x8c108400..0x8c108434).  The port lai… |
@@ -1596,8 +1597,8 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1644 Variablen.
 | `HH_VR_PAUSE_OLD` | `src/licence_test.c:109` |  |
 | `HH_VR_PROGRESS_OLD` | `src/vr_menu.c:377` | (683) the score bytes: FUN_8c09c322 reads the system file when no record is pending, then the loop over the 16 licences if (arg) licence_sync_scores(g.from_title); fprintf(stderr, "[vrmenu] page 0: %d widgets%s\n", g.… |
 | `HH_VR_TEST` | `src/vr_status.c:58` | ------------------------------------------------------------------ |
-| `HH_VTX` | `sdk/impl/kamui2.c:1647` | Messsonde (`HH_VTX=1`): zaehlt je Kontext, wie viele Vertices ankommen, wie viele verworfen werden und in welchem Wertebereich sie liegen. Sie beantwortet die Frage aus todo (357) -- kommen aus der Levelszene ueberhau… |
-| `HH_VTX_AT` | `sdk/impl/kamui2.c:2034`, `sdk/impl/kamui2.c:2051` | Abdunkeln: nur Empfaenger (0x80) im Schatten (0x02). glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); if (g_cheap_on) { float f = (float)g_cheap_intensity / 255.0f; glStencilMask(0x00); glStencilFunc(GL_EQUAL, 0x82, 0… |
+| `HH_VTX` | `sdk/impl/kamui2.c:1653` | Messsonde (`HH_VTX=1`): zaehlt je Kontext, wie viele Vertices ankommen, wie viele verworfen werden und in welchem Wertebereich sie liegen. Sie beantwortet die Frage aus todo (357) -- kommen aus der Levelszene ueberhau… |
+| `HH_VTX_AT` | `sdk/impl/kamui2.c:2039`, `sdk/impl/kamui2.c:2056` | Abdunkeln: nur Empfaenger (0x80) im Schatten (0x02). glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); if (g_cheap_on) { float f = (float)g_cheap_intensity / 255.0f; glStencilMask(0x00); glStencilFunc(GL_EQUAL, 0x82, 0… |
 | `HH_WALK_DIR` | `src/game_main.c:3128` | WASD if (g_input.keys[SDL_SCANCODE_W] \|\| g_input.keys[SDL_SCANCODE_UP] \|\| test_w) { dx += fwd_x; dz += fwd_z; } {   /* (1055) HH_WALK_DIR="<von>:<bis>:<dx>:<dz>" -- gehen in eine feste WELTrichtung, unabhaengig vo… |
 | `HH_WALK_MAP` | `src/hero_body.c:273` | (2051) HH_WALK_MAP="x0:x1:z0:z1:y:step": once -- where the hero's sphere is free ('.', letter = ground height in steps of 25 from y), touches (#), or no ground (space). |
 | `HH_WALK_TEST` | `src/game_main.c:3102` | HH_WALK_TEST=1: hold W from frame 150 to 450 (headless check of footsteps, run clip and facing). |

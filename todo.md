@@ -83027,3 +83027,11 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Ganzer Bestand geprüft:** Alle festen Zeichenketten in `src/*.c` gegen die Tabelle gehalten. Die übrigen Treffer sind nur Ersatz, falls die Tabelle fehlt. „CHECKPOINTS“, „JACK WADE“, „KMH“ und „I must slow him down near the pipes“ sind auch in der ROM fest englisch.
 - **Ressourcennamen:** 224 Namen der ROM kommen im Port nicht wörtlich vor. Stichproben: aus Mustern gebaut (`GasPipe_%d`, `RATSWILD%d`, `BulletBy%d`) oder ohne Datei bzw. ohne Abspielstelle ((1781) ff.).
 - **Nur mit `HH_FMV=0`:** Die Untertitel des übersprungenen Films laufen über dem Kampf weiter. Beim Überspringen im Spiel endet die Spur mit dem Film (Protokoll „subtitle track stopped with the film“).
+
+## (2091) VR-Menü: Abschlussprüfung wird nach drei Trainings frei, Lizenzstufe steigt (`HH_VR_PROGRESS_OLD`)
+
+- **Fortschrittsfehler**, gefunden mit einer Suche nach Port-Funktionen, die nur der Selbsttest aufruft: `licence_progress_evaluate()` (= `FUN_8c11aeda`) war seit (309) gebaut und gemessen, aber nie ins Spiel eingehängt. Nach drei bestandenen Trainings blieb die vierte Prüfung gesperrt, und nach bestandener Prüfung blieb die Stufe (Nummernflagge 12) stehen. Damit wäre auch das nächste Punkteziel ausgeblieben.
+- **ROM:** Beim Öffnen der Lizenzseite (`API[529](1,1)` → 0x8c118ed8 → `FUN_8c11b44e`) stellt das Spiel den Cursor auf die Gruppe der Stufe (−1/3 → 0, 0 → 4, 1 → 8, 2 → 12) und ruft dann `FUN_8c11aeda`.
+- **Gebaut** in `vr_menu_page()`, Fall 1.
+- **Gemessen** (D1 2): zwei Trainings bestanden → Prüfung zu, drei → offen; Gruppe B samt Prüfung bestanden → Stufe 0 → 1, alt bleibt 0. Regression D1 32/34 err=0. Der ganze Weg (Prüfung spielen, zurück ins Menü, LEILA) ist nicht am Stück gelaufen.
+- Zusammen mit (2086) ist die Kette geschlossen: Punkte voll → LEILA → drei Trainings → Prüfung → Stufe +1 → neues Punkteziel.

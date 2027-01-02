@@ -748,3 +748,7 @@ Pausemenü, ITEM, z. B. das Wolfpack-Emblem irgendwo benutzen: „Can't use that
 ## Greywolf-Radar (todo (2089)) -- offen
 
 `./headhunter --ahf-index 16`: Nach der Eingangsszene bleibt das Radar blau, ohne DANGER und Störbild; Greywolfs Zeiger ist darauf zu sehen.
+
+## Lizenzstufen (todo (2091)) -- offen
+
+Bei LEILA die drei Trainings einer Stufe bestehen: Danach ist Prüfung 4 im VR-Menü blau und wählbar. Nach bestandener Prüfung steht der Cursor beim nächsten Öffnen in der nächsten Spalte, und das Punkteziel auf dem Motorrad ist das nächsthöhere.

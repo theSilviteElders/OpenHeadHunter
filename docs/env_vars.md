@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1631 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1632 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -442,10 +442,10 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1631 Variablen.
 | `HH_DECAL_RANDOM_TURN` | `src/decal.c:124` | the quad in the surface plane; 0 for a degenerate normal. (1100) CORRECTED: no random turn.  FUN_8c098b88(&G_8c23fc74, zero, normal) takes the normal's yaw atan2(nx, nz) (dz == 0: +-pi/2) and pitch (roll 0), FUN_8c09a… |
 | `HH_DECAL_RING` | `src/decal.c:147` | (1100) both pools place the hole at the ring pointer ALWAYS -- their loop (0x8c0542c4..0x8c054328 / 0x8c0546b2..0x8c054718) only runs the stacking test and ends at N, so the "== N" branch is taken every time -- advanc… |
 | `HH_DECAL_TRACE` | `src/decal.c:185`, `src/decal.c:242` | 0x8c0542ce..0x8c054302: inside an active hole's radius -> none for (int i = 0; i < DECAL_POOL; i++) { if (!s_pool[i].active) continue; float dx = p[0] - s_pool[i].centre[0], dy = p[1] - s_pool[i].centre[1], dz = p[2] … |
-| `HH_DECK_BOSS` | `src/deck_boss.c:60` | (1747) see deck_boss.h #include "deck_boss.h" #include <math.h> #include <stdio.h> #include <stdlib.h> #include <string.h> #include <strings.h> #include "agd_loader.h" #include "anim_state.h" #include "asb_level.h" #i… |
-| `HH_DECK_LURE` | `src/deck_boss.c:395` | HH_DECK_TEST="<tick>[:<every>]": from that tick on Jack's shots, out of the air 400 units before their target: the four spotlights, then Ramirez. static void test_tick(void) { static int from = -2, every = 10, n = 0, … |
-| `HH_DECK_TEST` | `src/deck_boss.c:399` | HH_DECK_TEST="<tick>[:<every>]": from that tick on Jack's shots, out of the air 400 units before their target: the four spotlights, then Ramirez. static void test_tick(void) { static int from = -2, every = 10, n = 0, … |
-| `HH_DECK_TRACE` | `src/deck_boss.c:66` |  |
+| `HH_DECK_BOSS` | `src/deck_boss.c:61` | (1747) see deck_boss.h #include "deck_boss.h" #include <math.h> #include <stdio.h> #include <stdlib.h> #include <string.h> #include <strings.h> #include "agd_loader.h" #include "anim_state.h" #include "asb_level.h" #i… |
+| `HH_DECK_LURE` | `src/deck_boss.c:398` | HH_DECK_TEST="<tick>[:<every>]": from that tick on Jack's shots, out of the air 400 units before their target: the four spotlights, then Ramirez. static void test_tick(void) { static int from = -2, every = 10, n = 0, … |
+| `HH_DECK_TEST` | `src/deck_boss.c:402` | HH_DECK_TEST="<tick>[:<every>]": from that tick on Jack's shots, out of the air 400 units before their target: the four spotlights, then Ramirez. static void test_tick(void) { static int from = -2, every = 10, n = 0, … |
+| `HH_DECK_TRACE` | `src/deck_boss.c:67` |  |
 | `HH_DEPTH_INFO` | `src/game_main.c:1709` | (1517) The DC clips each strip at the 1/w plane 1.0 (FUN_8c010744, fcmp/gt fr0,fr8).  The port used 0.1: with far planes up to 8.5e6 (S14_FA) that cost a factor 10 of 24-bit depth precision and showed as z-fighting on… |
 | `HH_DEV_PAD` | `src/game_main.c:2749` | (1411) Die Entwicklertasten dieses Blocks wirkten auch mit Held -- im Spiel und im Hauptmenue (das einen unsichtbaren Helden hat): Pad A bzw. Taste A (= WASD links!) lud das Level neu, LB/Leertaste wechselte das Archi… |
 | `HH_DIE_SCENE_OLD` | `src/obj_tween.c:220` | (1716) The delay of a death blink stands for the Fall_Down subgoal before it, which runs in the enemy tick FUN_8c0582f4. That tick skips an enemy a cutscene holds (FUN_8c04ad62 clears his word +0), so he finishes dyin… |
@@ -1579,10 +1579,11 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1631 Variablen.
 | `HH_VRMENU_DUMP` | `src/vr_menu.c:349` | (683) the score bytes: FUN_8c09c322 reads the system file when no record is pending, then the loop over the 16 licences |
 | `HH_VRMENU_MASK` | `src/vr_menu.c:133` | HH_VRMENU_MASK=<bits>: only these widgets, whatever the page |
 | `HH_VRMENU_STACK_OLD` | `src/vr_menu.c:299` | (2056) All widgets share one depth on the DC, so its list order decides: the opaque ones first, the additive backdrop over them.  That is why the black field round A and B is not seen there.  The z ladder put them in … |
-| `HH_VRMENU_TEST` | `src/vr_menu.c:425` | (683) the score bytes: FUN_8c09c322 reads the system file when no record is pending, then the loop over the 16 licences if (arg) licence_sync_scores(g.from_title); fprintf(stderr, "[vrmenu] page 0: %d widgets%s\n", g.… |
+| `HH_VRMENU_TEST` | `src/vr_menu.c:439` | (683) the score bytes: FUN_8c09c322 reads the system file when no record is pending, then the loop over the 16 licences if (arg) licence_sync_scores(g.from_title); fprintf(stderr, "[vrmenu] page 0: %d widgets%s\n", g.… |
 | `HH_VR_GLOW` | `src/asb_api.c:15860` | (1751) 0x8c0933a0..: in the VR tests a spot of that colour under him |
 | `HH_VR_PAUSE_HP_OLD` | `src/licence_test.c:103` | (1813) FUN_8c09308a 0x8c0930..: _DAT_8c247668 = _DAT_8c2e1ab0 (the hero's health) on opening; FUN_8c09317c row 0 writes it back. HH_VR_PAUSE_HP_OLD=1 = not saved. |
 | `HH_VR_PAUSE_OLD` | `src/licence_test.c:109` |  |
+| `HH_VR_PROGRESS_OLD` | `src/vr_menu.c:377` | (683) the score bytes: FUN_8c09c322 reads the system file when no record is pending, then the loop over the 16 licences if (arg) licence_sync_scores(g.from_title); fprintf(stderr, "[vrmenu] page 0: %d widgets%s\n", g.… |
 | `HH_VR_TEST` | `src/vr_status.c:58` | ------------------------------------------------------------------ |
 | `HH_VTX` | `sdk/impl/kamui2.c:1647` | Messsonde (`HH_VTX=1`): zaehlt je Kontext, wie viele Vertices ankommen, wie viele verworfen werden und in welchem Wertebereich sie liegen. Sie beantwortet die Frage aus todo (357) -- kommen aus der Levelszene ueberhau… |
 | `HH_VTX_AT` | `sdk/impl/kamui2.c:2034`, `sdk/impl/kamui2.c:2051` | Abdunkeln: nur Empfaenger (0x80) im Schatten (0x02). glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); if (g_cheap_on) { float f = (float)g_cheap_intensity / 255.0f; glStencilMask(0x00); glStencilFunc(GL_EQUAL, 0x82, 0… |

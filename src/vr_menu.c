@@ -368,6 +368,20 @@ void vr_menu_page(int page, int arg)
         if (!g.active) vr_menu_page(0, 1);
         licence_commit_record();            /* a pending record -> H_HUNTER_SYS */
         g.page = 0;
+        {   /* (2091) FUN_8c11b44e, run when the page opens (0x8c118ed8): the cursor
+             * to the group of the licence tier (0x8c11b494), then FUN_8c11aeda --
+             * three training runs done opens the exam, a passed exam raises the
+             * tier and hands out its documents.  Before, only the self-test
+             * called it: no exam ever opened.  HH_VR_PROGRESS_OLD=1 = alt. */
+            static int old = -1;
+            if (old < 0) { const char *e = getenv("HH_VR_PROGRESS_OLD"); old = e && e[0] == '1'; }
+            if (!old) {
+                int t = (signed char)asb_numbered_flag_query(12);
+                g.sel = t == 0 ? 4 : t == 1 ? 8 : t == 2 ? 12 : (t == 3 || t == -1) ? 0 : g.sel;
+                int after = licence_progress_evaluate();
+                fprintf(stderr, "[vrmenu] licence tier %d -> %d, cursor on %d\n", t, after, g.sel);
+            }
+        }
         apply_cells();
         screen_fade_start(0, 0x14, 0);
         fprintf(stderr, "[vrmenu] page 1: the licence page, %d licences available\n",

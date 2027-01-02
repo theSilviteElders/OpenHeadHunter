@@ -731,6 +731,7 @@ Disc 2, Index 33: Überschriften in Groß- und Kleinschreibung („Director of P
 
 - Disc 1, Index 11 (Labor am Spielanfang): Am zweiten Schild strömt rotes Gas quer unter der Decke.
 - Schuss aus der Nähe auf eine Wand: Funken und Staub fliegen aus der Wand heraus auf Jack zu.
+- Motorrad: Funken beim Schleifen gehen nach beiden Seiten. (Reifenrauch im Bild geprüft, nach hinten.)
 
 ## Hilfefenster im Training (todo (2085)) -- offen
 

@@ -82979,7 +82979,7 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Port:** `pfx_spawn()` las die Matrix andersherum. Jede gedrehte Quelle stieß entlang der transponierten Achse aus, die Gasquelle nach +z in die Wand statt nach −z in den Gang. Quellen ohne Drehung sind nicht betroffen.
 - **Folge auch für Einschläge:** In allen fünf *_HIT_FX zeigt die Quelle im Knoten nach −z, und die ROM legt die z-Achse in die Wand ((1100)). Funken und Splitter fliegen also aus der Wand heraus, bisher hinein. Das ist gerechnet, nicht im Bild geprüft: Auf Schussweite sind sie zu klein.
 - **Gemessen:** S05_LAB (D1 11), Bild 100–112 gleich dem Video. Regression mit `HH_FUZZ=8`: Disc 1 11/12/15/27, Disc 2 51/63: err=0.
-- **Bestand:** 231 von 395 Quellen in 53 Modellen haben einen gedrehten Knoten, darunter Jack, alle Wachen, Greywolf, Adam und das Motorrad. Beispiel BIKEJACK, Hinterrad: Rauchrichtung neu (−0,76 0 0,65), alt (1 0 0), also bisher nach vorn. Die Funken links/rechts sind neu spiegelbildlich (±0,46), alt beide −1.
+- **Bestand:** 231 von 395 Quellen in 53 Modellen haben einen gedrehten Knoten, darunter Jack, alle Wachen, Greywolf, Adam und das Motorrad. Beispiel BIKEJACK, Hinterrad: Rauchrichtung im Knoten neu (−0,76 0 0,65), alt (1 0 0). **Im Bild** (D1 54, `HH_BIKE_TEST=13`, Bild 440–480) geht der Rauch in beiden Fassungen nach hinten, neu etwas schmaler; der Schluss „bisher nach vorn“ war falsch. Die Funken links/rechts sind neu spiegelbildlich (±0,46), alt beide −1.
 - Aufzuglevel (D2 64): Der Dampf am rechten Rohr bläst jetzt sichtbar in den Raum.
 
 ## (2085) Hilfefenster im Training: Zeilenabstand des Textkörpers (`HH_LEILA_STEP_OLD`)

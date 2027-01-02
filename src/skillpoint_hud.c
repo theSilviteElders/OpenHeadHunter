@@ -44,7 +44,7 @@ static float g_base_uv[SP_UVSLOTS][2];
 static int   g_have_base;
 
 static float g_cur;                   /* DAT_8c149f38 -- displayed value */
-static float g_target;                /* DAT_8c149f3c -- tier target */
+static float g_target = 350.0f;       /* DAT_8c149f3c -- tier target; 350 is the ROM image's value (2088) */
 static float g_ramp;                  /* DAT_8c149f30 -- accumulated rate */
 static float g_peak;                  /* DAT_8c149f2c -- peak intensity */
 static float g_reach_stamp;           /* _DAT_8c20c3c4 -- see integrate() */
@@ -170,7 +170,8 @@ void  skillpoint_hud_restore(float value)
     if (value != g_cur) fprintf(stderr, "[skillpoint] %.1f -> %.1f (snapshot)\n", g_cur, value);
     g_cur = value;
 }
-void  skillpoint_hud_new_game(void)     { g_cur = 0.0f; g_ramp = 0.0f; }
+/* FUN_8c048f90: points, ramp, target 350 (2088); its 0x8c149f54 = 0 has no reader */
+void  skillpoint_hud_new_game(void)     { g_cur = 0.0f; g_ramp = 0.0f; g_target = 350.0f; }
 
 /* FUN_8c049978 */
 void skillpoint_hud_award(float x)

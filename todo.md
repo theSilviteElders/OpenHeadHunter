@@ -83008,3 +83008,7 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Port vorher:** keine Meldung. Außerdem schloss das Menü bei jedem Skript, das Ereignis 17 überhaupt kennt, auch wenn es ablehnte.
 - **Gebaut:** `pause_menu.c`; `API[300]`/`API[552]` melden sich über `pause_menu_item_taken()`/`_ok()`.
 - **Gemessen:** D1 27 Medaillon ohne Ziel → Meldung. D1 14 an der Stanzmaschine → Menü zu, Stanze offen (wie vorher); am Aufzugsknopf → Meldung, Menü bleibt offen. Nachtsichtgerät: D2 69 angelegt, D1 14 Meldung. Regression D1 12/27, D2 69 err=0.
+
+## (2088) STAT: Punkteziel vor dem ersten Motorradabschnitt 350 statt 0
+
+`FUN_8c048f90` (neues Spiel, New Game Plus) setzt neben Punkten und Rampe auch das Ziel 0x8c149f3c auf 350; derselbe Wert steht im Abbild. Der Port begann mit 0 und zeigte auf der STAT-Seite „0 / 0“. Jetzt „0 / 350“ (D1 27). Sobald ein Motorradabschnitt den Zähler aufbaut, gilt wie bisher die Stufentabelle. Kein Schalter (reiner Anfangswert).

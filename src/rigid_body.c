@@ -11,6 +11,8 @@
 #include <string.h>
 
 #include "act_loader.h"
+#include "grenade_pool.h"
+#include "projectile.h"
 #include "asb_fire.h"
 #include "asb_level.h"
 #include "asb_vm.h"
@@ -730,7 +732,32 @@ static void dc_vertex(const RigidBodyDef *def, const DcState *S, int i, float ou
  * down.  Here the normal is turned to the side of the body's centre, and a
  * crossing counts only when the vertex moves AGAINST it, i.e. into the
  * surface from the body's own side; leaving it is no contact. */
-static int dc_collide(const RigidBodyDef *def, const DcState *A, const DcState *B, DcHit *h)
+/* (2092) A GRENADE against the props.  0x8c0a5726..0x8c0a57ba: a prop with
+ * scripts whose hull word is material 9 (glass) without bit 0x1000 gets event
+ * 29 (object, 0) -- the glass scripts read 0 as "durability gone" -- and the
+ * grenade flies on; any other prop is a contact like the world.  The ROM asks
+ * this way for every body; the port only for grenades so far (the cans stand
+ * on props and are approved as they are).  HH_GRENADE_PROPS_OLD=1 = alt:
+ * grenades passed through every prop. */
+static int dc_prop_hit(int self, const float a[3], const float b[3], float tmax, ActHit *hit)
+{
+    static int old = -1, said;
+    if (old < 0) { const char *e = getenv("HH_GRENADE_PROPS_OLD"); old = e && e[0] == '1'; }
+    if (old || !grenade_pool_is_grenade(self)) return 0;
+    float t, n[3]; unsigned w = 0;
+    int o = projectile_prop_on_segment(a, b, 0x3000u, &t, n, &w);
+    if (o < 0 || t >= tmax) return 0;
+    GameObject *ob = objman_get(objman_get_global(), o);
+    int glass = (w & 15u) == 9 && !(w & 0x1000u) && ob && ob->linked_script_count > 0;
+    if (said < 40) { said++; fprintf(stderr, "[grenade] prop %d '%s' word 0x%04x: %s\n", o, ob ? ob->name : "?", w, glass ? "glass, event 29" : "bounce"); }
+    if (glass) { asb_broadcast_event_to_object(o, 29, (uint32_t)o, 0); return 0; }
+    memset(hit, 0, sizeof *hit);
+    for (int k = 0; k < 3; k++) { hit->point[k] = a[k] + (b[k] - a[k]) * t; hit->normal[k] = n[k]; }
+    hit->t = t; hit->poly_index = -1; hit->surface_mask = (uint16_t)w; hit->material = w & 0x3fu;
+    return 1;
+}
+
+static int dc_collide(int self, const RigidBodyDef *def, const DcState *A, const DcState *B, DcHit *h)
 {
     s_query_lift = 0.0f;
     const float c[3] = { A->x[0] * 100.0f, A->x[1] * 100.0f, A->x[2] * 100.0f };
@@ -739,7 +766,9 @@ static int dc_collide(const RigidBodyDef *def, const DcState *A, const DcState *
         dc_vertex(def, A, i, a);
         dc_vertex(def, B, i, b);
         ActHit hit;
-        if (!rb_world_query(a, b, &hit)) continue;
+        int got = rb_world_query(a, b, &hit);
+        if (dc_prop_hit(self, a, b, got ? hit.t : 2.0f, &hit)) got = 1;       /* (2092) */
+        if (!got) continue;
         {
             float n[3] = { hit.normal[0], hit.normal[1], hit.normal[2] };
             float cp[3] = { c[0] - hit.point[0], c[1] - hit.point[1], c[2] - hit.point[2] };
@@ -848,7 +877,7 @@ static void dc_step_world(SimWorld *world, float T)
         if (++iter > 10) break;
         if (dc_integrate(world, def, &cur, tEnd - t0, &nxt) < 0) goto reset;
         DcHit h;
-        if (!dc_collide(def, &cur, &nxt, &h)) { cur = nxt; t0 = tEnd; tEnd = T; continue; }
+        if (!dc_collide(world->object_slot, def, &cur, &nxt, &h)) { cur = nxt; t0 = tEnd; tEnd = T; continue; }
         float sp = v_len(cur.v);
         if (sp > maxsp) { maxsp = sp; hit_any = 1; }
         hit_mat = h.mat;
@@ -857,7 +886,7 @@ static void dc_step_world(SimWorld *world, float T)
             float mid = (lo + hi) * 0.5f;
             DcHit h2;
             if (dc_integrate(world, def, &cur, mid - t0, &tmp) < 0) goto reset;
-            if (dc_collide(def, &cur, &tmp, &h2)) { hi = mid; h = h2; }
+            if (dc_collide(world->object_slot, def, &cur, &tmp, &h2)) { hi = mid; h = h2; }
             else lo = mid;
         }
         if (dc_integrate(world, def, &cur, lo - t0, &nxt) < 0) goto reset;

@@ -52,6 +52,7 @@ int  grenade_pool_throw_spin(const float pos[3], const float vel[3], int owner, 
 int  grenade_pool_explode_by_handle(int object_handle);                      /* slot or -1 */
 void grenade_pool_tick(float dt);
 void grenade_pool_reset(void);
+int  grenade_pool_is_grenade(int object_slot);       /* (2092) */
 int  grenade_pool_deactivate_all(void);              /* (1778) FUN_8c077280 */
 
 /* For the danger scan (FUN_8c07772e): slot active and not yet exploded;

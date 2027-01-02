@@ -640,6 +640,34 @@ int projectile_object_on_segment_but(const float a[3], const float b[3], int but
     return sweep_objects(a, b, 0.0f, but, t, p);
 }
 
+/* (2092) The props' COLS hulls for a rigid body (FUN_8c0a538a's `_dec` query,
+ * mask 0x3000, exclusion list = hero, enemies, every rigid body's object).
+ * Returns the nearest prop or -1; word = its hull word, n = the normal
+ * towards a. */
+int projectile_prop_on_segment(const float a[3], const float b[3], unsigned mask, float *t_out, float n_out[3], unsigned *word)
+{
+    ObjectManager *mgr = objman_get_global();
+    int best = -1; float bt = 2.0f;
+    if (!mgr) return -1;
+    for (int i = 0; i < mgr->count; i++) {
+        GameObject *o = mgr->slots[i];
+        if (!o || !(o->flags & OBJ_FLAG_ACTIVE) || (o->flags & OBJ_FLAG_STATIC) || !(o->flags & OBJ_FLAG_VISIBLE)) continue;
+        if (o->render_mode == 2 || o->hit_off || !o->aob_model || o->aob_model->hull_count <= 0) continue;
+        if (i == asb_get_player_slot() || asb_enemy_index_for_object(i) >= 0 || rb_world_for_object(i) >= 0) continue;
+        float c[3], r = object_sphere(o, i, c), t = closest_t_on_segment(a, b, c), d2 = 0.0f;
+        for (int k = 0; k < 3; k++) { float q = a[k] + (b[k] - a[k]) * t - c[k]; d2 += q * q; }
+        if (d2 > r * r) continue;
+        unsigned keep = s_hull_mask; float tp;
+        s_hull_mask = mask;
+        int hit = prop_hull_hit(o, a, b, &tp) == 1;
+        s_hull_mask = keep;
+        if (!hit || tp >= bt) continue;
+        bt = tp; best = i; *word = s_hull_flags; memcpy(n_out, s_hull_normal, sizeof s_hull_normal);
+    }
+    *t_out = bt;
+    return best;
+}
+
 /* (1085) THE IMPACT SOUNDS of FUN_8c0d8410.  Group 33 (G_8c240108,
  * filled at 0x8c0762de): 0 PunchGun, 1 PunchGun2, 2 ConcreteImpact1,
  * 3 MetalImpact1, 4 FleshImpact1, 5 GlassImpact1.  Each use has its own

@@ -2,6 +2,7 @@
  * what is and is not ported. */
 
 #include "grenade_pool.h"
+int asb_get_player_slot(void);
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,6 +194,13 @@ int grenade_pool_explode_by_handle(int object_handle)
 /* FUN_8c07746c. */
 void grenade_pool_tick(float dt)
 {
+    {   /* HH_GRENADE_TEST="<tick>:<x>:<y>:<z>:<vx>:<vy>:<vz>" -- one throw at a place (2092) */
+        static const char *e; static int parsed, n;
+        if (!parsed) { parsed = 1; e = getenv("HH_GRENADE_TEST"); }
+        int f; float p[3], v[3];
+        if (e && sscanf(e, "%d:%f:%f:%f:%f:%f:%f", &f, &p[0], &p[1], &p[2], &v[0], &v[1], &v[2]) == 7 && ++n == f)
+            grenade_pool_throw(p, v, asb_get_player_slot());
+    }
     if (s_ready != 1) return;
     for (int i = 0; i < GRENADE_POOL_SLOTS; i++) {
         GrenadeSlot *sl = &s_slots[i];
@@ -233,4 +241,13 @@ void grenade_pool_reset(void)
     memset(s_slots, 0, sizeof(s_slots));
     s_ready = 0;
     s_lightmap = -1;
+}
+
+/* (2092) is this object one of the pool's grenades (0x8c077948: the body's
+ * definition against the pool's) */
+int grenade_pool_is_grenade(int object_slot)
+{
+    for (int i = 0; i < (int)(sizeof s_slots / sizeof s_slots[0]); i++)
+        if (s_slots[i].grenade == object_slot && object_slot > 0) return 1;
+    return 0;
 }

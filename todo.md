@@ -83037,3 +83037,12 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 - **Am Stück gelaufen** (D1 48, `HH_LICENCE_TEST=100:c,200:d,220:a HH_VRMENU_TEST=60:b`): C-4 bestanden („C LICENSE GRANTED“) → Menü, Stufe −1 → 0 → LEILA → Film `SCENE19.4XM` (Hank Redwood, Video 2940 s). Diese Szene hängt an der Stufe und konnte vorher nie kommen. Im Video steht danach das Punkteziel 500 (3012 s), passend zu Stufe 0.
 - **Suche abgeschlossen:** Die übrigen nie aufgerufenen Funktionen sind Abfragen, Ausgaben oder überholte Fassungen. Ereignis 0x1c (kein Gegner lebt mehr) behandelt kein Skript der Disc.
 - Zusammen mit (2086) ist die Kette geschlossen: Punkte voll → LEILA → drei Trainings → Prüfung → Stufe +1 → neues Punkteziel.
+
+## (2092) Granate zerschlägt Fenster beim Durchflug und prallt an Gegenständen ab (`HH_GRENADE_PROPS_OLD`)
+
+- **Gefunden** beim Abgleich aller Stellen, an denen die Maschine Ereignisse an Skripte schickt (`FUN_8c0dc278`/`FUN_8c0dc7e4`, 100 Aufrufe): Für 0x8c0a57b6 gab es kein Gegenstück.
+- **ROM** (`FUN_8c0a538a`, 0x8c0a5726..0x8c0a57ba): Trifft eine Granate einen Gegenstand mit Skript, dessen Hülle Material 9 (Glas) ohne Bit 0x1000 trägt, bekommt er Ereignis 29 (Objekt, 0), und die Granate fliegt ohne Aufprall weiter. Die Glasskripte lesen die 0 als „Haltbarkeit weg“. Alles andere ist ein gewöhnlicher Aufprall.
+- **Hüllenwörter:** zerbrechen Tankstelle (0x6849), HQ-Fenster (0x64..0x6f09), vier der fünf Bankscheiben (0x6009); Abprall an Kaufhaus (0x7009), Foyer, Korridor und `BANKGLAS_HALV`.
+- **Port vorher:** Starrkörper fragten nur den Levelbaum; Granaten flogen durch jeden Gegenstand.
+- **Gebaut:** `projectile_prop_on_segment()`, `dc_prop_hit()`. Nur für Granaten. **Offen:** Die ROM fragt so für alle Starrkörper, auch Dosen; die sind im Port unverändert.
+- **Gemessen** (Sonde `HH_GRENADE_TEST=<Takt>:x:y:z:vx:vy:vz`): D1 12 Ladenfenster zerspringt beim Durchflug, gleiche Landestelle wie alt; D1 22 Schaufenster, Abprall von beiden Seiten. Regression D1 12/22/27, D2 72 err=0; dort warf allerdings niemand eine Granate an einen Gegenstand.

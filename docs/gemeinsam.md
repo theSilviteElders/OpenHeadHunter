@@ -752,3 +752,7 @@ Pausemenü, ITEM, z. B. das Wolfpack-Emblem irgendwo benutzen: „Can't use that
 ## Lizenzstufen (todo (2091)) -- offen
 
 Bei LEILA die drei Trainings einer Stufe bestehen: Danach ist Prüfung 4 im VR-Menü blau und wählbar. Nach bestandener Prüfung steht der Cursor beim nächsten Öffnen in der nächsten Spalte, und das Punkteziel auf dem Motorrad ist das nächsthöhere.
+
+## Granate und Glas (todo (2092)) -- offen
+
+Tankstelle (`./headhunter --ahf-index 12`): eine Granate durch ein Ladenfenster werfen; die Scheibe zerspringt beim Durchflug. Im Kaufhaus (Index 22) prallt sie am Schaufenster ab und zerstört es erst mit der Explosion.

@@ -24920,6 +24920,7 @@ static void api_300(asb_script_t *s)   /* [300] FUN_8c0265c4  clear_ingame_menu_
 }
 static void asb_menu_state_clear(void)
 {
+    pause_menu_item_taken();                       /* (2087) DAT_8c14b738 = 0, DAT_8c151490 = 0 */
     int n0 = map_hud_icon_count(), m0 = pos_audio_get_mode();
     map_hud_release_icon(0);
     map_hud_release_icon(1);
@@ -34229,6 +34230,7 @@ static void api_552(asb_script_t *s)   /* [552] FUN_8c029c34  set_goggles_visibl
     int32_t on = asb_pop_int(s);
     /* (818) the flag DAT_8c147b54, not a one-off: the hero tick re-applies
      * the three surfaces every frame (hero_gear.h); not in mode 2 */
+    pause_menu_item_ok();                          /* (2087) DAT_8c151490 = 0 */
     hero_gear_set_goggles(on != 0, game_mode_get());
     int ps = asb_get_player_slot();
     GameObject *player = (ps >= 0) ? objman_get(objman_get_global(), ps) : NULL;

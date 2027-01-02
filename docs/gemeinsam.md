@@ -740,3 +740,7 @@ Disc 1, Index 49: Der Text im Hilfefenster steht etwas enger als vorher, wie auf
 ## Punktzahl erreicht (todo (2086)) -- offen
 
 Auf dem Motorrad die Punkte des Kapitels voll machen (250, 500, 800, 1300): „LEVEL REACHED! GO TO LEILA!“ erscheint, Radar und Karte zeigen den Weg zu LEILA, und dort sind die nächsten drei Prüfungen wählbar.
+
+## Gegenstand am falschen Ort (todo (2087)) -- offen
+
+Pausemenü, ITEM, z. B. das Wolfpack-Emblem irgendwo benutzen: „Can't use that here“ erscheint gut eine Sekunde, das Menü bleibt offen. An der Stanzmaschine (Disc 1, Index 14) öffnet sich wie bisher die Eingabe.

@@ -82998,5 +82998,13 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
   - die drei Trainingsprüfungen des Kapitels werden verfügbar (0–2, 4–6, 8–10, 12–14).
 - **Außerdem fehlte** die Überschrift „Skill points“ (Zeile 12, `Font_EstileSmall`, mittig bei 125/400) über den Ziffern.
 - **Gebaut** in `skillpoint_hud.c`. Zeile 112 ist in den anderen Sprachen zweizeilig, deutsch geprüft.
-- **Gemessen:** S14_FA (52, Stufe −1) Gruppe 0, S31_FA (59, nach Hawkes Funkspruch) Gruppe 1, S47_BA (69) Gruppe 2; Radarmarke erscheint. Gruppe 3 (S83, Disc 2) ist nicht gelaufen. Regression 12/37/54 err=0.
+- **Gemessen:** S14_FA (52, Stufe −1) Gruppe 0, S31_FA (59, nach Hawkes Funkspruch) Gruppe 1, S47_BA (69) Gruppe 2, S83_FA (Disc 2, Stufe 2) Gruppe 3; Radarmarke erscheint. Regression 12/37/54 err=0.
 - Sonden: `HH_NUMFLAG=12:-1 HH_SKILLPOINT_TEST=249 HH_SKILLPOINT_TICK=0.01`.
+
+## (2087) ITEM-Seite: „Can't use that here“, und das Menü bleibt offen, wenn das Skript den Gegenstand ablehnt (`HH_ITEM_CANT_OLD`)
+
+- **Gefunden** durch Abgleich: Welche Zeilen der `STRING_COLLECTION` benutzt die ROM, welche der Port? Zeile 113 fehlte.
+- **ROM:** `FUN_8c09e400` (Gegenstand an einem Objekt) und `FUN_8c090262` (Nachtsichtgerät) setzen `DAT_8c151490` = 1 und schicken Ereignis 17. Nimmt ein Skript den Gegenstand an, löscht es das Merkmal: `API[300]` (schließt auch das Menü) oder `API[552]` (Menü bleibt offen). Steht es beim Zeichnen der ITEM-Seite noch (0x8c085fca), erscheint Zeile 113 in `Font_Menu`, mittig bei (Anker + 355, 240), 35 Takte lang.
+- **Port vorher:** keine Meldung. Außerdem schloss das Menü bei jedem Skript, das Ereignis 17 überhaupt kennt, auch wenn es ablehnte.
+- **Gebaut:** `pause_menu.c`; `API[300]`/`API[552]` melden sich über `pause_menu_item_taken()`/`_ok()`.
+- **Gemessen:** D1 27 Medaillon ohne Ziel → Meldung. D1 14 an der Stanzmaschine → Menü zu, Stanze offen (wie vorher); am Aufzugsknopf → Meldung, Menü bleibt offen. Nachtsichtgerät: D2 69 angelegt, D1 14 Meldung. Regression D1 12/27, D2 69 err=0.

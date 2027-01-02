@@ -1199,6 +1199,28 @@ static int pm_is_stat_title(int i)
 {
     return !pm_flash_old() && k_text_slots[i].tab == PM_TAB_STAT && k_text_slots[i].x == 92 && k_text_slots[i].y == 100;
 }
+/* (2087) "Can't use that here": FUN_8c09e400 sets DAT_8c151490 = 1 before it
+ * sends event 17; a script that takes the item calls API[300] first, which
+ * clears it and the menu.  Still set when the ITEM page draws next (0x8c085fca)
+ * -> row 113 in Font_Menu, centred at (anchor + 355, 240), white, 35 ticks.
+ * HH_ITEM_CANT_OLD=1 = alt: silent, and the menu closed for any script that
+ * merely has the handler. */
+static void  pause_menu_used(int id);
+static int   g_use_wait;                     /* DAT_8c151490 while the event is out */
+static float g_cant_t;                       /* ticks left */
+static int item_cant_old(void)
+{
+    static int o = -1;
+    if (o < 0) { const char *e = getenv("HH_ITEM_CANT_OLD"); o = e && e[0] == '1'; }
+    return o;
+}
+static void pm_draw_cant(void)
+{
+    if (g_cant_t <= 0.0f || g_tab != PM_TAB_ITEM) return;
+    const char *t = locale_table_row("STRING_COLLECTION", 113);
+    if (t) pm_text_at("Font_Menu", 355.0f + (g_anchor_hold != 0.0f ? g_anchor_hold : g_anchor), 240.0f, 0xffffffffu, t, PM_ALIGN_C);
+}
+
 static void pm_draw_stat_title(void)
 {
     for (int i = 0; i < PM_TEXT_SLOTS; i++) {
@@ -1891,6 +1913,7 @@ static void pause_menu_draw(void)
     g_tab = keep_tab; g_anchor = keep_anchor; g_pm_old_pass = 0;
     }
   }
+    pm_draw_cant();                               /* (2087) */
 
     glEnable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
@@ -3349,7 +3372,10 @@ static void pm_item_use(int id, int tr)
         if (tr) fprintf(stderr, "[pause-item] use %d (%s): DAT_8c14da50 = 1 -- on an object\n", id, inventory_item_name(id));
         return;
     }
+    /* (2087) FUN_8c090262 (the goggles) raises DAT_8c151490 around its event 17 too */
+    if (id == 50 && !item_cant_old()) g_use_wait = id;
     int had = quick_select_use_item(id);
+    if (g_use_wait) { g_use_wait = 0; g_cant_t = 35.0f; fprintf(stderr, "[pause] Gegenstand %d hier nicht benutzbar (Zeile 113)\n", id); }
     if (tr) fprintf(stderr, "[pause-item] use %d (%s): %s, %d left\n", id, inventory_item_name(id),
                     had ? "callback" : "callback not in the port", inventory_count(id));
     if (inventory_count(id) < 1) inventory_rings_rebuild();          /* DAT_8c14d770 */
@@ -3721,14 +3747,12 @@ void pause_menu_tick(float dt)
         int ps = asb_get_player_slot();
         const GameObject *hero = (om && ps >= 0 && ps < MAX_OBJECTS) ? om->slots[ps] : NULL;
         int sc = obj_use_item_find(hero, id, &arg);
-        if (sc >= 0) {
-            if (game_mode_get() == PAUSE_MENU_GAME_MODE) {
-                pm_clock_close();                 /* (1358) */
-                hero_gear_pause_close();          /* FUN_8c08a948 */
-                game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
-                fprintf(stderr, "[pause] zu (Gegenstand %d benutzt) -- Modus %d\n", id, game_mode_get());
-            }
-            obj_use_item_fire(sc, arg, id);
+        if (item_cant_old()) {
+            if (sc >= 0) { pause_menu_used(id); obj_use_item_fire(sc, arg, id); }
+        } else {
+            g_use_wait = id;
+            if (sc >= 0) obj_use_item_fire(sc, arg, id);      /* API[300] -> pause_menu_item_taken() */
+            if (g_use_wait) { g_use_wait = 0; g_cant_t = 35.0f; fprintf(stderr, "[pause] Gegenstand %d hier nicht benutzbar (Zeile 113)\n", id); }
         }
     }
     /* (834) ...and those are DC frames, 30 a second (the title screen's
@@ -3745,6 +3769,7 @@ void pause_menu_tick(float dt)
         if (steps > 4) { steps = 4; acc = 0.0f; } else acc -= (float)steps;
     }
     for (int st = 0; st < steps; st++) pm_anchor_step();
+    if (g_cant_t > 0.0f) g_cant_t -= (float)steps;
 }
 
 /* ------------------------------------------------------------------ */
@@ -3752,6 +3777,25 @@ void pause_menu_tick(float dt)
 static int g_pm_fail;
 static void pm_chk(int ok, const char *what)
 { if (!ok) { g_pm_fail++; fprintf(stderr, "[pause-test] ABWEICHUNG: %s\n", what); } }
+
+static void pause_menu_used(int id)
+{
+    if (game_mode_get() != PAUSE_MENU_GAME_MODE) return;
+    pm_clock_close();                 /* (1358) */
+    hero_gear_pause_close();          /* FUN_8c08a948 */
+    game_mode_set(g_saved_mode >= 0 ? g_saved_mode : 5);
+    fprintf(stderr, "[pause] zu (Gegenstand %d benutzt) -- Modus %d\n", id, game_mode_get());
+}
+/* (2087) API[552] clears DAT_8c151490 only (0x8c029c3a); the menu stays */
+void pause_menu_item_ok(void) { g_use_wait = 0; }
+/* (2087) API[300] out of the item's own event: the script took it */
+void pause_menu_item_taken(void)
+{
+    if (!g_use_wait) return;
+    int id = g_use_wait;
+    g_use_wait = 0;
+    pause_menu_used(id);
+}
 
 /* HH_PAUSEMENU_TEST=1.
  *

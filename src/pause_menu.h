@@ -235,6 +235,8 @@ void pause_menu_reset(void);
  * `HH_PAUSEMENU_FORCE=1` zeichnet auch ohne Spielmodus 2 -- ohne das
  * waere Stufe 2 nicht zu sehen, solange der Start-Knopf fehlt. */
 int  pause_menu_drawn_widgets(void);
+void pause_menu_item_ok(void);         /* (2087) API[552] during the goggles' event 17 */
+void pause_menu_item_taken(void);      /* (2087) API[300] during the item's event 17 */
 
 /* HH_PAUSEMENU_TEST=1 */
 void pause_menu_selftest(void);

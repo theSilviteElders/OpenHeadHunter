@@ -1,7 +1,7 @@
 # HH_*-Umgebungsvariablen des Ports
 
 Erzeugt von `tools/env_vars.py` aus jedem `getenv("HH_...")` in `src/` und `sdk/impl/`;
-der Kommentar ist der, der im Code neben der Abfrage steht. 1636 Variablen.
+der Kommentar ist der, der im Code neben der Abfrage steht. 1637 Variablen.
 
 | Variable | Fundstelle | Kommentar im Code |
 |---|---|---|
@@ -1341,6 +1341,7 @@ der Kommentar ist der, der im Code neben der Abfrage steht. 1636 Variablen.
 | `HH_SHADOW_TRACE` | `sdk/impl/kamui2.c:1943` | Tiefe zurueck glDepthMask(GL_TRUE); bindfb(GL_READ_FRAMEBUFFER, fbo); bindfb(GL_DRAW_FRAMEBUFFER, RZ_FB); blit(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST); bindfb(GL_FRAMEBUFFER, RZ_FB); if (!g_tsh_gray_t… |
 | `HH_SHELL_SOUND` | `src/hero_weapon.c:347` | (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail G_8c152114, c… |
 | `HH_SHELL_TRACE` | `src/hero_weapon.c:371` | (1069) THE SHELL ON THE FLOOR.  The fire executor FUN_8c1000c8, for weapons 1..5 and 10 (0x8c1005a0..0x8c1005dc), queues a sound in a 100-slot ring (0x8c2e2158: due time, +4: index; head G_8c152118, tail G_8c152114, c… |
+| `HH_SHIP_FILL_OLD` | `src/ship_puzzle.c:196` | (2094) The columns go straight to the strip function *0x8c1899f4 with the raw depth 1.15, where larger is nearer; the models' depths come out as 1 / z (1.1 -> 0.91).  So the fill lies OVER the frame and its tick marks… |
 | `HH_SHIP_PUZZLE` | `src/ship_puzzle.c:35` | (1745) ship_puzzle.c -- see ship_puzzle.h. #include <math.h> #include <stdio.h> #include <stdlib.h> #include <string.h> #include <GL/gl.h> #include <SDL2/SDL.h> #include "ship_puzzle.h" #include "asb_vm.h" #include "a… |
 | `HH_SHIP_PUZZLE_AUTO` | `src/ship_puzzle.c:76` | win = solves it; lose = picks 0 only, then CANCEL |
 | `HH_SHOOT_N` | `src/asb_api.c:20786` | (776) HH_SHOOT_TEST=<tick>[:<name part>] -- ten hits, ten ticks apart, on the first object with linked scripts (or the first whose name contains <name part>), damage 10, the hero as shooter, through the object-hit not… |

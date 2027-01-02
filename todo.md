@@ -83051,3 +83051,11 @@ Gegnerzustand 0x16 (`Stealth_Attacked`) löscht Bit 2 und 6 (0x8c0fca9c, 0x8c0fc
 
 - **ROM:** `FUN_8c0a538a` fragt für jeden Starrkörper auch die Trefferhüllen der Gegenstände ab (Ausschluss: Held, Gegner, andere Starrkörper). Seit (2092) tat der Port das nur für Granaten; Dosen flogen durch Flaschen, Kisten und Möbel mit Hülle.
 - **Gemessen:** Ruhelage unverändert, alt/neu gleich für alle 530 (D1 12) und 823 Objekte (D1 15) nach 280 Bildern. Mit Stoß (Sonde `HH_RB_KICK=<Aufruf>:<Objekt>:x:y:z`, D1 15, Dose 806 gegen `DSO_Bottle_4`): alt fliegt sie hindurch bis x −9372, neu prallt sie ab und ruht bei −9684; langsam gestoßen bleibt sie daneben liegen, ohne Zittern. Regression D1 12/15/24/27 err=0.
+
+## (2094) Chemikalienmischer: Füllung liegt über den Teilstrichen (`HH_SHIP_FILL_OLD`)
+
+- **Gefunden** am Video (12500 s): Die farbige Füllung verdeckt die Teilstriche und 1 Punkt des linken Rahmens; im Port lagen die Striche darüber.
+- **ROM:** `FUN_8c0ab9a8` gibt die Säulen mit Rohtiefe 1,15 direkt an die Streifenfunktion `*0x8c1899f4`. Dort ist größer näher. Die Modelle (`FUN_8c0c57ec`, Rahmen 1,1) kommen als Kehrwert an (0,91), liegen also dahinter.
+- **Gemessen** (D2 76, `HH_CONDFLAG=96:68,134:42 HH_FIRE_EVENT=0x1e:1 HH_SHIP_PUZZLE_AUTO=win`): deckungsgleich mit dem Video.
+- **Alle 30 Nutzer von `*0x8c1899f4` durchgesehen:** Die übrigen haben ein Gegenstück, das schon mit dem Video verglichen ist. `FUN_8c0af1e0` ruft niemand auf.
+- **Ohne Fund geprüft:** 123 Zahlentabellen in `src/` gegen die ROM (`.claude/work/tabellen.py`), alle 30 im Korpus benutzten Platzhalter-APIs, alle Spielmodi.

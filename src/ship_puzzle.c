@@ -188,10 +188,21 @@ void ship_puzzle_draw(void)
     if (!g_open) return;
     float el = g_now - g_picked;
     part("ship_back");                           /* depth 1.2 */
-    column(168.0f, g_pick, el > 1.0f ? 1.0f : el);   /* 1.15 */
-    column(218.0f, g_sample, 1.0f);
-    part("ship_frame");                          /* 1.1 */
-    part("ship_frame01");
+    /* (2094) The columns go straight to the strip function *0x8c1899f4 with the
+     * raw depth 1.15, where larger is nearer; the models' depths come out as
+     * 1 / z (1.1 -> 0.91).  So the fill lies OVER the frame and its tick marks
+     * (video 12500 s).  HH_SHIP_FILL_OLD=1 = alt: under them. */
+    static int old = -1;
+    if (old < 0) { const char *e = getenv("HH_SHIP_FILL_OLD"); old = e && e[0] == '1'; }
+    for (int k = 0; k < 2; k++) {
+        if ((k == 0) == old) {
+            column(168.0f, g_pick, el > 1.0f ? 1.0f : el);
+            column(218.0f, g_sample, 1.0f);
+        } else {
+            part("ship_frame");
+            part("ship_frame01");
+        }
+    }
     if (g_cursor < 3) {
         float x = 49.0f * (float)g_cursor;
         hud_model_2d_scaled(&g_mod[M_OFF].g, 0.0f, 112.0f, 1.0f, 0xffffffffu);
